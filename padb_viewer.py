@@ -562,6 +562,9 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
   <div style="padding:6px 14px;background:#eef4ff;font-size:12px">
     <b id="vtitle">Band view</b> <span id="vstatus" style="color:#666"></span>
     <button onclick="document.getElementById('viewwrap').style.display='none'" style="float:right">Close</button>
+    <button id="savebtn" onclick="saveView()" style="float:right;margin-right:8px"
+      title="Save this band view as ONE html file (plotting library included) beside the parquet, so it opens from a share with no server. It is a snapshot of the page as built for the current window and filters; adjustments you make inside the page are not saved.">Save view</button>
+    <span id="savemsg" style="float:right;margin-right:10px;color:#060"></span>
   </div>
   <div style="position:relative">
     <div id="vbusy" style="display:none;position:absolute;inset:0;z-index:5;background:rgba(247,247,248,.92);
@@ -1190,6 +1193,17 @@ function _onRelayout(ed){
     update();
   }
 }
+var _lastViewQS='';
+async function saveView(){
+  var m=document.getElementById('savemsg'); if(!_lastViewQS){ m.textContent=''; return; }
+  m.style.color='#666'; m.textContent='saving...';
+  try{
+    var r=await (await fetch('/api/save-view?'+_lastViewQS)).json();
+    m.style.color=r.ok?'#060':'#c00';
+    m.textContent=r.ok?('saved: '+r.path):('not saved: '+(r.error||'error'));
+    m.title=r.ok?('Sidecar (filters, window, bands): '+r.sidecar):'';
+  }catch(e){ m.style.color='#c00'; m.textContent='not saved: '+e; }
+}
 function openView(v){
   _curView=v;   // remember which band view is open so a band change (zoom/Update) can refresh it
   const flo=document.getElementById('flo').value, fhi=document.getElementById('fhi').value;
@@ -1204,7 +1218,8 @@ function openView(v){
   const f=document.getElementById('vframe');
   f.onload=()=>{document.getElementById('vstatus').textContent='rendered ('+(full?'full: all points, Site check':'lite: exact boxes/stats, no overlay')+').';
     var _vb=document.getElementById('vbusy'); if(_vb) _vb.style.display='none';};
-  f.src='/view?view='+encodeURIComponent(v)+'&full='+full+specQS(flo,fhi);
+  _lastViewQS='view='+encodeURIComponent(v)+'&full='+full+specQS(flo,fhi);
+  f.src='/view?'+_lastViewQS;
   wrap.scrollIntoView({behavior:'smooth'});
 }
 async function update(){
@@ -1700,6 +1715,49 @@ def api_view():
     if not path or not os.path.exists(path):
         return Response("<pre>render produced no output</pre>", mimetype="text/html", status=500)
     return Response(Path(path).read_text(encoding="utf-8"), mimetype="text/html")
+
+
+def _save_view_files(view: str, spec: FilterSpec, full: bool, html_path: str, n: int) -> tuple[Path, Path]:
+    """Write the band view as ONE self-contained html (the viewer's /plotly.js reference replaced by the library itself)
+    plus a sidecar json saying exactly what it was built from. Returns (html, sidecar)."""
+    outdir = Path(DS.path).parent / "saved_views"
+    outdir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", "%s_%g_%g_%s" % (view, spec.lo, spec.hi, stamp))
+    text = Path(html_path).read_text(encoding="utf-8")
+    ref = '<script src="/plotly.js"></script>'
+    if ref in text:
+        i = text.index(ref)
+        text = text[:i] + "<script>" + _PLOTLY + "</script>" + text[i + len(ref):]
+    html = outdir / (stem + ".html")
+    html.write_text(text, encoding="utf-8")
+    side = outdir / (stem + ".json")
+    side.write_text(json.dumps({
+        "view": view, "render": "full" if full else "lite", "saved": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "parquet": Path(DS.path).name, "engine": type(DS).__name__, "rows_in_band": int(n),
+        "filters": spec.to_dict(), "bands_file": str(BANDS_PATH) if BANDS_PATH else None,
+        "limit_overrides": _limits_list(DS), "self_contained": ref not in text,
+        "note": "Snapshot of the page as built for these filters; adjustments made inside the page are not part of it.",
+    }, indent=2, default=str), encoding="utf-8")
+    return html, side
+
+
+@app.route("/api/save-view")
+def api_save_view():
+    view = request.args.get("view", "boxplot")
+    try:
+        spec = _spec_from_request()
+    except _BadSpec as exc:
+        return jsonify({"ok": False, "error": "bad filter spec: %s" % exc}), 400
+    full = request.args.get("full", "0") in ("1", "true", "True")
+    try:
+        path, n = _render_view_band(view, spec.lo, spec.hi, full=full, filt=_filt_of(spec))
+        if not path or not os.path.exists(path):
+            return jsonify({"ok": False, "error": "render produced no output"}), 500
+        html, side = _save_view_files(view, spec, full, path, n)
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    return jsonify({"ok": True, "path": str(html), "sidecar": str(side), "bytes": html.stat().st_size})
 
 
 def main(argv=None):

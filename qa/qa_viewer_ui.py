@@ -8,6 +8,8 @@ checked against an independent pandas oracle over the same parquet:
   INV-COND   unticking a condition value -> plotted n_total == oracle row count
   INV-SITE   Site/Temp checkboxes apply on change (no Update click)
   INV-GROUP  group-by traces partition the same points (one trace per distinct value)
+  INV-SAVE   Save view: one self-contained html + sidecar under <results>/saved_views; opens from disk with the network refused
+             and draws the same filtered points; a bad spec is refused; the button reports the file
   INV-SERIAL a Serial Number FILTER (dropdown beside Site / Temperature): lists every serial with its points, narrowing == the
              oracle row count, none ticked -> no rows, survives a fresh load, "reset" re-ticks it, hidden without DuckDB, and
              the band view opened afterwards holds ONLY the ticked serials (the filter reaches every custom plot)
@@ -684,6 +686,58 @@ def main() -> int:
         check("INV-BAND-SERIAL: band views opened under a Serial Number filter hold only the ticked serial(s): scatter n == oracle for one (%d) and for two (%d), and the box plot's points all belong to that one serial"
               % (ser_n[sers[0]], ser_n[sers[0]] + ser_n[sers[1]]),
               n_sc == ser_n[sers[0]] and n_sc2 == ser_n[sers[0]] + ser_n[sers[1]] and bs == [sers[0]], (n_sc, n_sc2, bs))
+
+        # INV-SAVE: Save view writes ONE self-contained html (+ sidecar). Opened from disk with every network request refused, it
+        # still draws the same filtered points; the sidecar records what it was built from.
+        sv = json.dumps({"lo": 0, "hi": 400, "serials": [sers[0]]})
+        sres = json.loads(urllib.request.urlopen(base + "/api/save-view?view=scatter&full=0&spec=" + urllib.parse.quote(sv), timeout=600).read())
+        sp_html, sp_json = Path(sres.get("path", "x")), Path(sres.get("sidecar", "x"))
+        check("INV-SAVE: the save call reports ok and writes the html and its sidecar into <results>/saved_views",
+              sres.get("ok") is True and sp_html.exists() and sp_json.exists() and sp_html.parent == tmp / "saved_views", sres)
+        txt = sp_html.read_text(encoding="utf-8")
+        check("INV-SAVE: the file embeds the plotting library (no reference to the viewer's /plotly.js) and is several MB",
+              '<script src="/plotly.js">' not in txt and sp_html.stat().st_size > 1_000_000, sp_html.stat().st_size)
+        ctx2 = browser.new_context()
+        reqs = []
+        ctx2.route("http://**/*", lambda route: (reqs.append(route.request.url), route.abort()))
+        ctx2.route("https://**/*", lambda route: (reqs.append(route.request.url), route.abort()))
+        sp2p = ctx2.new_page()
+        serrs = []
+        sp2p.on("pageerror", lambda e: serrs.append(str(e)))
+        sp2p.goto(sp_html.as_uri(), timeout=600000)
+        sp2p.wait_for_selector("#plot .main-svg", timeout=180000)
+        sp2p.wait_for_timeout(600)
+        sn = sp2p.evaluate("() => ({n: DATA.length, v: DATA.map(x => x.Frequency_MHz + ':' + x.Value).sort()})")
+        bp.goto(base + "/view?view=scatter&full=0&spec=" + urllib.parse.quote(sv), timeout=600000)
+        bp.wait_for_selector("#plot .main-svg", timeout=180000)
+        live_v = bp.evaluate("() => DATA.map(x => x.Frequency_MHz + ':' + x.Value).sort()")
+        check("INV-SAVE: opened from disk with the network refused, it draws the same filtered points (n == oracle, identical to the live view), with no requests and no page errors",
+              sn["n"] == ser_n[sers[0]] and sn["v"] == live_v and not reqs and not serrs, (sn["n"], reqs[:3], serrs[:2]))
+        ctx2.close()
+        side = json.loads(sp_json.read_text(encoding="utf-8"))
+        check("INV-SAVE: the sidecar records the view, the render, the parquet and the filters (serial restriction and window)",
+              side.get("view") == "scatter" and side.get("render") == "lite" and side.get("parquet", "").endswith(".parquet")
+              and side.get("filters", {}).get("serials") == [sers[0]] and side.get("self_contained") is True, side)
+        try:
+            urllib.request.urlopen(base + "/api/save-view?view=scatter&spec=" + urllib.parse.quote("{nope"), timeout=60)
+            bad_code = 200
+        except urllib.error.HTTPError as e:
+            bad_code = e.code
+        check("INV-SAVE: a malformed filter spec is refused (400), nothing is written", bad_code == 400, bad_code)
+        # the button: open a band view on the main page, press Save view -> the message names the new file
+        mp = browser.new_page()
+        mp.goto(base + "/", timeout=60000)
+        mp.wait_for_selector("#plot .main-svg", timeout=120000)
+        mp.evaluate("() => openView('scatter')")
+        mp.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0", timeout=300000)
+        before = len(list((tmp / "saved_views").glob("*.html")))
+        mp.click("#savebtn")
+        mp.wait_for_function("() => document.getElementById('savemsg').textContent.indexOf('saved:') === 0", timeout=300000)
+        msg = mp.inner_text("#savemsg")
+        after = sorted((tmp / "saved_views").glob("*.html"))
+        check("INV-SAVE: the Save view button saves the open view and says where (one more file, named in the message)",
+              len(after) == before + 1 and any(Path(msg.split("saved:", 1)[1].strip()).name == x.name for x in after), (msg, before, len(after)))
+        mp.close()
 
         # the same band through the ONE-spec form (what the UI now sends)
         bp.goto(base + "/view?view=scatter&full=0&spec=" + urllib.parse.quote(json.dumps(
