@@ -17,6 +17,7 @@ the bands is exercised).
   TR-LOAD    the loader keeps the limits per row and drops nothing
   TR-FAIL    failing / passing counts in the REAL scatter page (browser) equal the truth, edge cells included
   TR-STATS   per-frequency n / mean / s / quartiles / whiskers / tolerance interval equal an independent recompute
+  TR-BANDBTN a button per named band beside Segment by (disabled when empty); a click steps to that band in every view
   TR-BANDS   a named-band step shows exactly the points inside [lo, hi] (both edges inclusive), band by band; the viewer
              engines (DuckDB, pandas) count the same rows; the spec-segment edges are the truth's step positions
   TR-LIMITS  a limit override (edges inclusive, later range wins) gives the effective limit the truth says
@@ -404,8 +405,53 @@ def check_browser(B, br):
         gf = page.evaluate(_COUNT_JS)
         page.evaluate(_PF_JS, "all")
         check("TR-BANDS[%s]: band %-4s failing points == truth (%d)" % (tag, name, int(exp["fail"].sum())), gf == int(exp["fail"].sum()), (gf, int(exp["fail"].sum())))
+    # TR-BANDBTN: one button per band of the band file, in file order; a band with no point is disabled; a click steps to that band
+    # (same points as the stepper) and the active band is highlighted
+    page.reload()
+    page.wait_for_function("() => document.getElementById('plot') && document.getElementById('plot').data", timeout=60000)
+    page.wait_for_timeout(500)
+    info = page.evaluate("() => [...document.querySelectorAll('.padb_band_btn')].map(b => ({n: b.dataset.band, off: b.disabled}))")
+    all_names = [b[0] for b in BANDS_MHZ]
+    ne_names = [b[0] for b in non_empty]
+    check("TR-BANDBTN[%s]: one button per band in file order (%s); exactly the empty bands are disabled (%s)" % (tag, all_names, [n for n in all_names if n not in ne_names]),
+          [i["n"] for i in info] == all_names and [i["n"] for i in info if i["off"]] == [n for n in all_names if n not in ne_names], info)
+    for name, lo, hi in non_empty:
+        page.evaluate("(n) => document.querySelector('.padb_band_btn[data-band=\"' + n + '\"]').click()", name)
+        page.wait_for_timeout(500)
+        exp = band_rows(t, lo, hi, scale)
+        got = page.evaluate(_COUNT_JS)
+        act = page.evaluate("() => [...document.querySelectorAll('.padb_band_btn')].filter(b => b.style.background.indexOf('0, 102, 204') >= 0 || b.style.backgroundColor === 'rgb(0, 102, 204)').map(b => b.dataset.band)")
+        basis = page.evaluate("() => document.getElementById('segKeySel').value")
+        check("TR-BANDBTN[%s]: clicking %-4s selects Named bands, shows %d points == truth, and highlights only that band" % (tag, name, len(exp)),
+              got == len(exp) and act == [name] and basis == "bands", (got, len(exp), act, basis))
+    page.evaluate("() => document.querySelector('.padb_band_btn[disabled]') && document.querySelector('.padb_band_btn[disabled]').click()")
+    page.wait_for_timeout(300)
+    check("TR-BANDBTN[%s]: clicking a disabled (empty) band changes nothing" % tag, page.evaluate(_COUNT_JS) == len(band_rows(t, non_empty[-1][1], non_empty[-1][2], scale)))
     check("TR-FAIL[%s]: no page errors" % tag, not errs, errs[:2])
     page.close()
+    # every view with the stepper offers the same buttons and a click moves its frequency window to the band
+    for f in sorted(B["res"].glob("*.html")):
+        if f.name == "index.html":
+            continue
+        pg = br.new_page()
+        verrs = []
+        pg.on("pageerror", lambda e: verrs.append(str(e)))
+        pg.goto(f.as_uri())
+        pg.wait_for_timeout(2500)
+        if not pg.evaluate("() => !!document.getElementById('segKeySel')"):
+            pg.close()
+            continue
+        names = pg.evaluate("() => [...document.querySelectorAll('.padb_band_btn')].filter(b => !b.disabled).map(b => b.dataset.band)")
+        view = f.stem.split("_")[-1]
+        first = ne_names[0]
+        pg.evaluate("(n) => document.querySelector('.padb_band_btn[data-band=\"' + n + '\"]').click()", first)
+        pg.wait_for_timeout(1200)
+        w = pg.evaluate("() => { var lo = document.getElementById('freq_lo_txt') || document.getElementById('box_freq_lo'), hi = document.getElementById('freq_hi_txt') || document.getElementById('box_freq_hi'); return [lo && lo.value, hi && hi.value, document.getElementById('segKeySel').value]; }")
+        b0 = [b for b in BANDS_MHZ if b[0] == first][0]
+        check("TR-BANDBTN[%s]: view %s offers the non-empty bands as enabled buttons and a click on %s selects Named bands with its frequency window inside [%g..%g]"
+              % (tag, f.stem, first, b0[1], b0[2]),
+              names == ne_names and w[2] == "bands" and w[0] not in (None, "") and float(w[0]) >= b0[1] * scale - 1e-3 * scale and float(w[1]) <= b0[2] * scale + 1e-3 * scale and not verrs, (names, w, verrs[:1]))
+        pg.close()
 
 
 def check_limits(B):

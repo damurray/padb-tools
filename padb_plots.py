@@ -4528,9 +4528,50 @@ function PADB_ensureBandOption(){
   if(!sel._padbBandTipHook){ sel._padbBandTipHook=true;
     sel.addEventListener('change',function(){ sel.title=(sel.value==='bands')?PADB_bandTip():''; }); }
   sel.title=(sel.value==='bands')?tip:'';
-  for(var i=0;i<sel.options.length;i++){ if(sel.options[i].value==='bands'){ sel.options[i].title=tip; return; } }
-  var o=document.createElement('option'); o.value='bands'; o.textContent='Named bands';
-  o.title=tip; sel.appendChild(o);
+  var have=false;
+  for(var i=0;i<sel.options.length;i++){ if(sel.options[i].value==='bands'){ sel.options[i].title=tip; have=true; break; } }
+  if(!have){ var o=document.createElement('option'); o.value='bands'; o.textContent='Named bands';
+    o.title=tip; sel.appendChild(o); }
+  PADB_bandButtons();
+}
+function PADB_bandButtons(){
+  /* One button per named band (the SAME band file as the viewer's main-page Bands buttons, in file order), next to the
+     "Segment by" control. A band with no data in this view is greyed out and disabled (the viewer greys the same bands).
+     Click = Segment by "Named bands" + step to that band, through the normal stepper (segKeyChange/segTab), so the
+     frequency window, plot and tables stay coupled exactly as with Prev/Next. Rebuilt on every segment recompute, so the
+     active band is highlighted. typeof-guarded: a no-op where the stepper is absent. */
+  if(!PADB_hasNamedBands()) return;
+  var sel=document.getElementById('segKeySel'); if(!sel) return;
+  var host=document.getElementById('padb_band_btns');
+  if(!host){
+    host=document.createElement('span'); host.id='padb_band_btns';
+    host.style.cssText='margin-left:8px;font-size:12px;white-space:nowrap';
+    var lbl=(sel.closest?sel.closest('label'):null)||sel.parentNode;
+    if(lbl&&lbl.parentNode) lbl.parentNode.insertBefore(host,lbl.nextSibling); else sel.parentNode.appendChild(host);
+  }
+  var live=PADB_bandSegs(), liveNames={};
+  live.forEach(function(s){ liveNames[s.name]=true; });
+  var act=(typeof _segKey!=='undefined'&&_segKey==='bands'&&typeof _specSegments!=='undefined'&&typeof _segIdx!=='undefined'&&_specSegments[_segIdx])?_specSegments[_segIdx].name:null;
+  var h='<b>Bands:</b> ';
+  NAMED_BANDS.forEach(function(b,i){
+    var nm=String(b.name||''), ok=!!liveNames[nm], on=(act!==null&&act===nm);
+    h+='<button type="button" class="padb_band_btn" data-band="'+nm.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'" '+(ok?'':'disabled ')+
+       'title="'+(ok?('Step to the '+nm+' band ('+Number(b.lo)+' to '+Number(b.hi)+')'):('No data in the '+nm+' band in this view'))+'" '+
+       'style="margin-right:3px;padding:1px 8px;border:1px solid '+(on?'#0066cc':'#aaa')+';border-radius:3px;background:'+(on?'#0066cc':'#fff')+';color:'+(on?'#fff':(ok?'#222':'#aaa'))+';cursor:'+(ok?'pointer':'not-allowed')+'">'+
+       nm.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>';
+  });
+  host.innerHTML=h;
+  host.querySelectorAll('.padb_band_btn').forEach(function(btn){
+    btn.onclick=function(){ PADB_pickBand(btn.getAttribute('data-band')); };
+  });
+}
+function PADB_pickBand(name){
+  var sel=document.getElementById('segKeySel');
+  if(sel&&sel.value!=='bands'){ sel.value='bands'; segKeyChange(); }
+  else if(typeof _recomputeSpecSegments==='function'&&typeof _segIdxPinned!=='undefined'){ _segIdxPinned=false; _recomputeSpecSegments(); }
+  var segs=(typeof _specSegments!=='undefined')?_specSegments:[];
+  for(var i=0;i<segs.length;i++){ if(segs[i].name===name){ _segIdx=i; break; } }
+  if(segs.length&&typeof segTab==='function') segTab(0);
 }
 """
 # Active-filters chip helper (David 2026-09-25): a per-view status line that makes the
