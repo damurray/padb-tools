@@ -3185,6 +3185,7 @@ def _build_av_freq_html(df: pd.DataFrame, cfg: dict, title: str) -> str:
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
     ])
 
@@ -4108,12 +4109,33 @@ function PADB_spinnerHtml(msg){ return '<div style="padding:14px;color:#555;font
 function PADB_deferRender(el,buildFn,msg){ if(!el){ buildFn(); return; }
   el.innerHTML=PADB_spinnerHtml(msg);
   requestAnimationFrame(function(){ requestAnimationFrame(buildFn); }); }
+/* Shared x-axis range (viewer band views): the parquet viewer passes the main plot's window as X_WINDOW=[lo,hi]; a frequency-x
+   view opens on exactly that range, so the custom plot and the main plot show the same x-axis. Only where the view has the
+   frequency filter (scatter / stat_summary / summary / env_coverage -- not the categorical box plot, the value-axis views or
+   histogram), once, at first render (these views set their own explicit range then; a later zoom is the user's), log-aware. Display only. */
+function PADB_applyXWindow(){
+  if(typeof X_WINDOW==='undefined'||!X_WINDOW||X_WINDOW.length!==2) return;
+  if(!document.getElementById('freq_lo_txt')) return;
+  var gd=document.getElementById('plot'); if(!gd||!gd._fullLayout) return;
+  var xa=gd._fullLayout.xaxis; if(!xa) return;
+  var lo=Number(X_WINDOW[0]), hi=Number(X_WINDOW[1]);
+  if(!(isFinite(lo)&&isFinite(hi)&&hi>lo)) return;
+  if(xa.type==='log'){ if(lo<=0) return; lo=Math.log10(lo); hi=Math.log10(hi); }
+  else if(xa.type!=='linear') return;
+  /* the views whose relayout handler syncs the frequency boxes (and would pull the range back to the data's extent) have a
+     re-entrancy guard; hold it while this one programmatic relayout runs */
+  var guards=['_ssBandRelayouting','_ecBandRelayouting'].filter(function(n){ return typeof window[n]!=='undefined'; });
+  guards.forEach(function(n){ window[n]=true; });
+  var pr=Plotly.relayout(gd,{'xaxis.range':[lo,hi]});
+  var done=function(){ guards.forEach(function(n){ window[n]=false; }); };
+  if(pr&&pr.then) pr.then(done,done); else done();
+}
 (function(){
   var ids=['plot','kde_plot'],tries=0;
   function rendered(){ for(var i=0;i<ids.length;i++){ var gd=document.getElementById(ids[i]);
     if(gd&&gd._fullLayout&&(gd.querySelector('.main-svg')||gd.querySelector('.gl-container'))) return true; } return false; }
   function poll(){ tries++;
-    if(rendered()){ requestAnimationFrame(function(){ requestAnimationFrame(PADB_busyHide); }); return; }
+    if(rendered()){ try{ PADB_applyXWindow(); }catch(e){} requestAnimationFrame(function(){ requestAnimationFrame(PADB_busyHide); }); return; }
     if(tries>600){ PADB_busyHide(); return; }
     setTimeout(poll,100); }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){setTimeout(poll,50);});
@@ -6138,6 +6160,7 @@ def _build_env_distribution_html(df: pd.DataFrame, cfg: dict, title: str) -> str
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var RAW_ABS={json.dumps(raw_abs)};",
         f"var RAW_DELTA={json.dumps(raw_delta)};",
@@ -10936,6 +10959,7 @@ def _build_stat_summary_html(
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var PRIMARY_SITE={json.dumps(primary_site if site_compare_enabled else None)};",
     ])
@@ -13601,6 +13625,7 @@ def _build_env_coverage_html(
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var TITLE={json.dumps(title)};",
         f"var PRIMARY_SITE={json.dumps(primary_site)};",
@@ -18885,6 +18910,7 @@ def _build_box_interactive_html(
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var PADB_FIELD_PREFIX={json.dumps(padb_field_prefix)};",
         f"var PADB_FREQ_FIELD={json.dumps(padb_freq_field)};",
@@ -21921,6 +21947,7 @@ def _build_summary_html(
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var PRIMARY_SITE={json.dumps(primary_site)};",
     ])

@@ -1665,6 +1665,7 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
         "publish_to": "",          # never publish a scratch render
         "export_parquet": False,   # don't re-emit a parquet for the slice
     }
+    cfg["_x_window"] = [float(flo), float(fhi)]   # the plots open on the main plot's x range
     if view == "boxplot" and not full:
         cfg["box_drop_points"] = True   # lite: exact stats, no per-point overlay
     if len(DS.sites) >= 2:

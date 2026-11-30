@@ -8,6 +8,7 @@ checked against an independent pandas oracle over the same parquet:
   INV-COND   unticking a condition value -> plotted n_total == oracle row count
   INV-SITE   Site/Temp checkboxes apply on change (no Update click)
   INV-GROUP  group-by traces partition the same points (one trace per distinct value)
+  INV-XWIN   a band view opens on the main plot's x range (the window) in every frequency-x view
   INV-SAVE   Save view: one self-contained html + sidecar under <results>/saved_views; opens from disk with the network refused
              and draws the same filtered points; a bad spec is refused; the button reports the file
   INV-SERIAL a Serial Number FILTER (dropdown beside Site / Temperature): lists every serial with its points, narrowing == the
@@ -686,6 +687,24 @@ def main() -> int:
         check("INV-BAND-SERIAL: band views opened under a Serial Number filter hold only the ticked serial(s): scatter n == oracle for one (%d) and for two (%d), and the box plot's points all belong to that one serial"
               % (ser_n[sers[0]], ser_n[sers[0]] + ser_n[sers[1]]),
               n_sc == ser_n[sers[0]] and n_sc2 == ser_n[sers[0]] + ser_n[sers[1]] and bs == [sers[0]], (n_sc, n_sc2, bs))
+
+        # INV-XWIN: a band view opens on the SAME x range as the main plot (the window), in every frequency-x view
+        xw = json.dumps({"lo": 0, "hi": 150})
+        xr = {}
+        for vname in ("scatter", "stat_summary", "summary"):
+            bp.goto(base + "/view?view=%s&full=0&spec=%s" % (vname, urllib.parse.quote(xw)), timeout=600000)
+            bp.wait_for_selector("#plot .main-svg", timeout=180000)
+            bp.wait_for_timeout(1500)
+            xr[vname] = bp.evaluate("() => ({r: document.getElementById('plot')._fullLayout.xaxis.range.map(Number), chip: (document.getElementById('padb_filter_chip') || {style: {}}).style.display})")
+        check("INV-XWIN: scatter, stat_summary and summary open on exactly the main window [0, 150] (not the data's own extent), with no 'filtered subset' chip",
+              all(abs(v["r"][0] - 0) < 1e-6 and abs(v["r"][1] - 150) < 1e-6 and v["chip"] == "none" for v in xr.values()), xr)
+        bp.goto(base + "/view?view=scatter&full=0&spec=" + urllib.parse.quote(json.dumps({"lo": 150, "hi": 320})), timeout=600000)
+        bp.wait_for_selector("#plot .main-svg", timeout=180000)
+        bp.wait_for_timeout(1500)
+        r2 = bp.evaluate("() => document.getElementById('plot')._fullLayout.xaxis.range.map(Number)")
+        check("INV-XWIN: a different window follows it (150..320)", abs(r2[0] - 150) < 1e-6 and abs(r2[1] - 320) < 1e-6, r2)
+        bp.evaluate("() => Plotly.relayout('plot', {'xaxis.autorange': true})")
+        bp.wait_for_timeout(500)
 
         # INV-SAVE: Save view writes ONE self-contained html (+ sidecar). Opened from disk with every network request refused, it
         # still draws the same filtered points; the sidecar records what it was built from.
