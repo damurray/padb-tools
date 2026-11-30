@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 # Config-unit -> Hz scale (for converting a band file's `unit` to the data unit).
@@ -190,13 +191,28 @@ def write_preset_bands(path: Path, preset: str = "sg6311a") -> None:
     Path(path).write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
 
+def _is_offset_axis(x_label) -> bool:
+    return "offset" in str(x_label or "").lower()
+
+
+def _unedited_starter(path) -> bool:
+    """True for a band file this tool auto-generated and nobody has touched: flagged _auto_generated AND every band still
+    has the starter's own name ("Band 3 (10000000-15000000 Hz)"). A renamed or re-ranged band means a person wrote it."""
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    names = [str(b.get("name", "")) for b in (d.get("bands") or []) if isinstance(b, dict)]
+    return bool(d.get("_auto_generated")) and bool(names) and all(re.match(r"^Band \d+ \(", n) for n in names)
+
+
 def find_or_create_bands(freqs, x_unit, search_dirs, allow_create=True, target=4, x_label=""):
     """Resolve the named bands for a dataset.
 
     1. Look for an existing band file (BAND_FILENAMES) in each of `search_dirs`.
     2. If none and `allow_create`: for a swept-RF-*carrier* x-axis (`is_rf_carrier`) write the
        canonical SG6311A carrier preset (the DEFAULT for carrier sweeps, David 2026-09-24);
-       otherwise auto-generate a data-derived log/linear starter (e.g. phase-noise offset).
+       an OFFSET axis (phase noise) gets NO bands; any other sweep gets a data-derived log/linear starter.
 
     Returns (bands_in_data_units, path_or_None, created_bool). `bands` is [] when the data has
     no usable swept x and nothing could be created.
@@ -206,8 +222,15 @@ def find_or_create_bands(freqs, x_unit, search_dirs, allow_create=True, target=4
         for fn in BAND_FILENAMES:
             p = d / fn
             if p.exists():
+                if _is_offset_axis(x_label) and _unedited_starter(p):
+                    # an auto-generated even split of an OFFSET axis (made by an earlier version) means nothing -- no bands
+                    return [], None, False
                 return load_bands_file(p, x_unit), p, False
     if not allow_create or not dirs:
+        return [], None, False
+    if _is_offset_axis(x_label):
+        # A phase-noise / offset sweep has no instrument bands: the SG6311A carrier bands belong to the RF carrier (a condition,
+        # e.g. Center Frequency), and an even split of an offset axis is meaningless. A band file a person writes still loads.
         return [], None, False
     out = dirs[0] / "padb_viewer_bands.json"
     if is_rf_carrier(freqs, x_unit, x_label):

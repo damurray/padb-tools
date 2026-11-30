@@ -8,6 +8,8 @@ checked against an independent pandas oracle over the same parquet:
   INV-COND   unticking a condition value -> plotted n_total == oracle row count
   INV-SITE   Site/Temp checkboxes apply on change (no Update click)
   INV-GROUP  group-by traces partition the same points (one trace per distinct value)
+  INV-XUNIT  a Hz-offset sweep: band views name the real axis/unit (not the MHz default); a 'Center Frequency' condition is a main-page filter
+  INV-UNITS  frequency x values read in Hz/kHz/MHz/GHz/THz on the main window (buttons, tooltips, stepper, view title); other axes keep their unit
   INV-INHERIT every custom plot opens with a strip naming the main-page filters it inherited
   INV-XWIN   a band view opens on the main plot's x range (the window) in every frequency-x view
   INV-SAVE   Save view: one self-contained html + sidecar under <results>/saved_views; opens from disk with the network refused
@@ -707,6 +709,73 @@ def main() -> int:
         bp.evaluate("() => Plotly.relayout('plot', {'xaxis.autorange': true})")
         bp.wait_for_timeout(500)
 
+        # INV-XUNIT: a Hz OFFSET sweep with a 'Center Frequency' condition: the band views name the real axis and unit (Hz), not the
+        # "Frequency (MHz)" default, and the carrier is a selectable filter on the main page
+        d3 = tmp / "d3"
+        d3.mkdir()
+        import pandas as _pd3
+        rows3 = []
+        for cf in (1000, 2000, 3000):
+            for ser in ("US1", "US2"):
+                for off in (1000, 10000, 100000, 1000000):
+                    rows3.append({"Group": "Center Frequency (MHz): %d  Serial Number: %s  Frequency Offset (Hz): %d" % (cf, ser, off),
+                                  "Frequency Offset (Hz)": float(off), "Phase Noise (dBc/Hz)": -100.0 - off / 1e5 - cf / 1e3,
+                                  "Upper Limit": -90.0, "Test Step": "Room"})
+        _pd3.DataFrame(rows3).to_parquet(d3 / "d3.parquet")
+        srv3 = subprocess.Popen([sys.executable, str(HERE / "padb_viewer.py"), str(d3), "--port", "8797", "--no-open"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE))
+        try:
+            b3 = "http://127.0.0.1:8797"
+            for _ in range(60):
+                try:
+                    urllib.request.urlopen(b3 + "/api/meta", timeout=5).read()
+                    break
+                except Exception:  # noqa: BLE001
+                    time.sleep(0.5)
+            m3 = json.loads(urllib.request.urlopen(b3 + "/api/meta").read())
+            cfd = [d for d in m3["all_dims"] if d["name"] == "Center Frequency (MHz)"]
+            check("INV-XUNIT: the swept axis is the Hz offset, and 'Center Frequency (MHz)' is a condition that is exposed as a filter by default (it is not the x-axis)",
+                  m3["x_unit"] == "Hz" and m3["x_label"].startswith("Frequency Offset") and len(cfd) == 1 and cfd[0]["exposed"] and cfd[0]["auto"]
+                  and "Frequency Offset (Hz)" not in [d["name"] for d in m3["all_dims"]], (m3["x_label"], m3["x_unit"], cfd))
+            p3 = browser.new_page()
+            p3.goto(b3 + "/")
+            p3.wait_for_selector("#plot .main-svg", timeout=60000)
+            p3.wait_for_timeout(800)
+            bar3 = p3.evaluate("() => ({meta: (META.bands || []).length, shown: document.getElementById('bandbar').style.display})")
+            check("INV-XUNIT: a Hz-offset dataset (phase noise) shows NO Bands bar -- no band buttons to confuse (meta has 0 bands)",
+                  bar3["meta"] == 0 and bar3["shown"] == "none", bar3)
+            p3.close()
+            sp3 = urllib.parse.quote(json.dumps({"lo": 1000, "hi": 1000000}))
+            got3 = {}
+            for vname in ("scatter", "stat_summary", "summary"):
+                h3 = urllib.request.urlopen(b3 + "/view?view=%s&full=0&spec=%s" % (vname, sp3), timeout=600).read().decode()
+                import re as _re3
+                got3[vname] = (_re3.findall(r'var X_LABEL=[^;\n]*', h3), _re3.findall(r'var X_UNIT=[^;\n]*', h3),
+                               _re3.findall(r'id="freq_hi_txt"[^>]*>&nbsp;([A-Za-z]+)', h3), "Frequency (MHz)" in h3.split("var DATA", 1)[0].split("<body", 1)[-1][:60000])
+            check("INV-XUNIT: every band view (scatter, stat_summary, summary) says 'Frequency Offset (Hz)' / Hz on its title axis, its freq max box and its constants -- never the MHz default",
+                  all(v[0] == ['var X_LABEL="Frequency Offset (Hz)"'] and v[1] == ['var X_UNIT="Hz"'] and v[2] == ["Hz"] for v in got3.values()), got3)
+        finally:
+            srv3.terminate()
+
+        # INV-UNITS: readable x values on the main window (frequency axes rescale to Hz/kHz/MHz/GHz/THz; others keep their unit)
+        fx = page.evaluate("""() => { var out = {}, keep = META.x_unit;
+          META.x_unit = 'MHz'; out.mhz = [0.009, 8, 375, 1000, 26000, 0, 1500.5, 0.0005, 12345].map(fmtX);
+          out.range = fmtRange(0.009, 8);
+          META.x_unit = 'Hz'; out.hz = [0, 999, 1000, 1500000, 20000000000, 1e12].map(fmtX);
+          META.x_unit = 'GHz'; out.ghz = [0.001, 26].map(fmtX);
+          META.x_unit = 'V'; out.v = [0.5, 1000, 123456789].map(fmtX);
+          META.x_unit = ''; out.none = fmtX(1234.5);
+          META.x_unit = keep; return out; }""")
+        check("INV-UNITS: MHz data -> 9 kHz, 8 MHz, 375 MHz, 1 GHz, 26 GHz, 0 MHz, 1.5005 GHz, 500 Hz, 12.345 GHz; a range reads '9 kHz - 8 MHz'",
+              fx["mhz"] == ["9 kHz", "8 MHz", "375 MHz", "1 GHz", "26 GHz", "0 MHz", "1.5005 GHz", "500 Hz", "12.345 GHz"] and fx["range"] == "9 kHz – 8 MHz", fx)
+        check("INV-UNITS: Hz data -> 0 Hz, 999 Hz, 1 kHz, 1.5 MHz, 20 GHz, 1 THz; GHz data -> 1 MHz, 26 GHz",
+              fx["hz"] == ["0 Hz", "999 Hz", "1 kHz", "1.5 MHz", "20 GHz", "1 THz"] and fx["ghz"] == ["1 MHz", "26 GHz"], fx)
+        check("INV-UNITS: a non-frequency axis keeps its own unit untouched (0.5 V, 1000 V, 123456789 V; no unit -> bare number)",
+              fx["v"] == ["0.5 V", "1000 V", "123456789 V"] and fx["none"] == "1234.5", fx)
+        bt = page.evaluate("() => [...document.querySelectorAll('#bands button')].map(b => ({t: b.textContent, h: b.title}))")
+        check("INV-UNITS: every band button shows its range in readable units (no raw edge numbers) and its tooltip too",
+              bt and all(("MHz" in b["t"] or "kHz" in b["t"] or "GHz" in b["t"]) and "toPrecision" not in b["h"] and "MHz" in b["h"] + "MHz" for b in bt), bt)
+
         # INV-INHERIT: every custom plot says what it inherited from the main page
         asp = json.dumps({"lo": 0, "hi": 150, "serials": [sers[0]], "conds": {aid: ["TRUE"]}, "pf": "fail"})
         inh = {}
@@ -880,7 +949,7 @@ def main() -> int:
               live["band_counts"][1] != meta["band_counts"][1], (live["band_counts"], meta["band_counts"]))
         btns = page.evaluate("[...document.querySelectorAll('#bands button')].map(b=>b.textContent)")
         check("INV-BANDEDIT: band buttons rebuilt live with the new names and counts",
-              len(btns) == 4 and btns[1].startswith("Mid-narrow (%d" % live["band_counts"][1]) and any("Top" in b for b in btns), btns)
+              len(btns) == 4 and btns[1].startswith("Mid-narrow 150 MHz") and btns[1].endswith("(%d)" % live["band_counts"][1]) and any("Top" in b for b in btns), btns)
         # the Named-bands stepper walks the NEW bands, window by window
         page.select_option("#segbasis", "band")
         page.evaluate("_segIdx=-1")

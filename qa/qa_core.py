@@ -403,6 +403,21 @@ def main() -> int:
           and "60 values" in reg["Run"]["reason"], {n: r["reason"] for n, r in reg.items()})
     check("CORE-FILTERS: Site and the x-axis can NEVER be exposed here (they have dedicated filters)",
           {u["name"] for u in fds.index.unavailable} == {"Site", "Frequency (MHz)"}, fds.index.unavailable)
+    from padb_core.conditions import classify_key as _ck
+    _few = {"1000", "2000", "3000"}
+    check("CORE-FILTERS: a 'Center Frequency' / 'Carrier Frequency' condition is a selectable filter (it is not the x-axis); the x column's own key is not",
+          _ck("Center Frequency (MHz)", _few, "frequency") == (True, True, "") and _ck("Carrier Frequency", _few, "frequency offset") == (True, True, "")
+          and _ck("Frequency (MHz)", _few, "frequency")[0] is False and _ck("Frequency Offset (Hz)", _few, "frequency offset")[0] is False
+          and _ck("Frequency (MHz)", _few, "")[0] is False and _ck("Center Frequency (MHz)", _few, "")[0] is True,
+          [_ck("Center Frequency (MHz)", _few, "frequency"), _ck("Frequency (MHz)", _few, "frequency"), _ck("Center Frequency (MHz)", _few, "")])
+    from padb_core.conditions import GroupIndex as _GI
+    _gs = ["Serial Number: US1  Center Frequency (MHz): %d  Frequency Offset (Hz): %d  Port: RF%d" % (cf, off, pt)
+           for cf in (1000, 2000, 3000) for off in (10, 100, 1000, 10000) for pt in (1, 2)]
+    _ix = _GI.build(_gs, x_col="Frequency Offset (Hz)")
+    _rg = {r["name"]: r for r in _ix.registry}
+    check("CORE-FILTERS: on an offset sweep the carrier ('Center Frequency') is in the registry and offered by default; the offset (x) is not",
+          "Center Frequency (MHz)" in _rg and _rg["Center Frequency (MHz)"]["auto"] and "Frequency Offset (Hz)" not in _rg
+          and any(u["name"] == "Frequency Offset (Hz)" for u in _ix.unavailable), (list(_rg), _ix.unavailable))
     ids0 = {n: r["id"] for n, r in reg.items()}
     check("CORE-FILTERS: ids = the v2.5 ids for the automatic keys (AlcState 0, Port 1), the others follow by name",
           ids0 == {"AlcState": 0, "Port": 1, "Mode": 2, "Run": 3, "Serial Number": 4}, ids0)

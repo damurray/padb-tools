@@ -97,6 +97,23 @@ def main() -> None:
 
     check("DataSet: both sites detected", set(V.DS.sites) >= {"SR", "AMC"}, str(V.DS.sites))
     check("DataSet: x_unit is MHz", V.DS.x_unit == "MHz", V.DS.x_unit)
+    # BAND-OFFSET: a phase-noise / offset axis has NO instrument bands (the carrier bands belong to the RF carrier, an even split of an
+    # offset axis is meaningless); a person's own band file still loads; any other axis still gets a starter
+    import padb_bands as _PB, tempfile as _tf, json as _js
+    from pathlib import Path as _P
+    _xs = [1.0, 10.0, 100.0, 1000.0, 1e4, 1e5, 1e6, 1e7]
+    _d1, _d2 = _P(_tf.mkdtemp()), _P(_tf.mkdtemp())
+    _b_off = _PB.find_or_create_bands(_xs, "Hz", [_d1], x_label="Frequency Offset (Hz)")
+    check("bands: an OFFSET axis is given no bands and no file is written", _b_off[0] == [] and _b_off[1] is None and not list(_d1.iterdir()), str(_b_off))
+    check("bands: a non-offset axis still gets an auto starter (4 bands)", len(_PB.find_or_create_bands(_xs, "Hz", [_P(_tf.mkdtemp())], x_label="Time (s)")[0]) == 4)
+    _PB.write_auto_bands(_d2 / "padb_viewer_bands.json", _PB.auto_bands(_xs, "Hz", target=4), "Hz")
+    check("bands: an old UNEDITED auto-generated file is ignored on an offset axis, still used on another axis",
+          _PB.find_or_create_bands(_xs, "Hz", [_d2], x_label="Frequency Offset (Hz)")[0] == []
+          and len(_PB.find_or_create_bands(_xs, "Hz", [_d2], x_label="Time (s)")[0]) == 4)
+    _j = _js.loads((_d2 / "padb_viewer_bands.json").read_text()); _j["bands"][0]["name"] = "Close-in"
+    (_d2 / "padb_viewer_bands.json").write_text(_js.dumps(_j))
+    check("bands: a file a person edited (one band renamed) still loads on an offset axis",
+          len(_PB.find_or_create_bands(_xs, "Hz", [_d2], x_label="Frequency Offset (Hz)")[0]) == 4)
     check("bands: 2 loaded", len(V.DS.bands) == 2, str(V.DS.bands))
     check("bands: Hz->MHz converted (Low.hi ~= mid MHz)",
           V.DS.bands and abs(V.DS.bands[0]["hi"] - mid) < 1e-6,
@@ -273,10 +290,15 @@ def main() -> None:
           and any("DAC" in b["name"] for b in bands), str((created, bp, bands[:1])))
     # find_or_create: OFFSET / non-carrier x -> data-derived auto log-split (editable, not preset).
     off = Path(tempfile.mkdtemp(prefix="qa_bands_off_"))
-    ob, obp, oc = B.find_or_create_bands([1, 10, 100, 1000, 1e6, 1e8], "Hz", [off],
-                                         allow_create=True, x_label="Offset Frequency (Hz)")
+    ob0, obp0, oc0 = B.find_or_create_bands([1, 10, 100, 1000, 1e6, 1e8], "Hz", [off],
+                                            allow_create=True, x_label="Offset Frequency (Hz)")
+    check("padb_bands: an OFFSET x gets NO bands (phase noise has no instrument bands) -- superseded the old auto log-split",
+          ob0 == [] and obp0 is None and not oc0 and not list(off.iterdir()), str((ob0, obp0, oc0)))
+    off = Path(tempfile.mkdtemp(prefix="qa_bands_nonrf_"))
+    ob, obp, oc = B.find_or_create_bands([1, 10, 100, 1000, 1e6], "Hz", [off],
+                                         allow_create=True, x_label="Frequency (Hz)")
     _otxt = Path(obp).read_text(encoding="utf-8") if obp else ""
-    check("padb_bands: offset x -> auto log-split (not carrier preset)",
+    check("padb_bands: a non-carrier, non-offset x -> data-derived auto log-split (not carrier preset)",
           oc and obp and '"_auto_generated": true' in _otxt and '"_preset"' not in _otxt
           and "EDIT ME" in _otxt, str((oc, obp)))
     # Second call finds the just-written file (does NOT regenerate -> respects edits).

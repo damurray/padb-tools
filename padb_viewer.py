@@ -671,11 +671,24 @@ async function loadState(){
     if(o.segIdx>=0 && o.segIdx<_segs.length){
       _segIdx=o.segIdx; var s=_segs[_segIdx];
       document.getElementById('seginfo').textContent='segment '+(_segIdx+1)+'/'+_segs.length+
-        (s.name?(' ('+s.name+')'):'')+': '+(+s.lo).toPrecision(5)+' .. '+(+s.hi).toPrecision(5)+' '+(META.x_unit||'')+_segSpecStr(s);
+        (s.name?(' ('+s.name+')'):'')+': '+fmtRange(s.lo,s.hi)+_segSpecStr(s);
     }
   }catch(e){}
 }
 function resetAll(){ try{ localStorage.removeItem(_stKey()); }catch(e){} location.reload(); }
+// ---- readable x values: a frequency axis is shown in the unit that keeps the number between 1 and 1000 (9 kHz, 8 MHz, 26 GHz);
+// any other axis keeps its own unit. Display only -- the boxes, the band file and every query stay in the data's unit.
+var _HZ={Hz:1,kHz:1e3,MHz:1e6,GHz:1e9,THz:1e12};
+function fmtX(v){
+  v=+v; var u=META.x_unit||'';
+  if(!isFinite(v)) return String(v);
+  if(!(u in _HZ)) return String(parseFloat(v.toPrecision(10)))+(u?' '+u:'');
+  var hz=v*_HZ[u], a=Math.abs(hz);
+  if(a===0) return '0 '+u;
+  var best='Hz'; ['Hz','kHz','MHz','GHz','THz'].forEach(function(k){ if(a>=_HZ[k]*0.9999995) best=k; });
+  return String(parseFloat((hz/_HZ[best]).toPrecision(6)))+' '+best;
+}
+function fmtRange(lo,hi){ return fmtX(lo)+' – '+fmtX(hi); }
 function buildBands(){
   const bb=document.getElementById('bands'); bb.innerHTML='';
   const bar=document.getElementById('bandbar');
@@ -685,10 +698,10 @@ function buildBands(){
     const btn=document.createElement('button');
     const n=(META.band_counts&&META.band_counts[i])||b.count||0;
     const heavy=n>slow;
-    btn.textContent=b.name+(n?(' ('+n.toLocaleString()+(heavy?' ⚠':'')+')'):' (0)');
-    btn.title=n?('Set range to '+b.lo.toPrecision(5)+' .. '+b.hi.toPrecision(5)+' '+(META.x_unit||'')+
+    btn.textContent=b.name+' '+fmtRange(b.lo,b.hi)+(n?(' ('+n.toLocaleString()+(heavy?' ⚠':'')+')'):' (0)');
+    btn.title=n?('Set range to '+fmtRange(b.lo,b.hi)+
       '  ('+n.toLocaleString()+' points'+(heavy?' -- band views may load slowly':'')+')')
-      :('No points of this data lie in '+b.lo.toPrecision(5)+' .. '+b.hi.toPrecision(5)+' '+(META.x_unit||'')+' -- nothing to show, so this band is greyed out');
+      :('No points of this data lie in '+fmtRange(b.lo,b.hi)+' -- nothing to show, so this band is greyed out');
     if(heavy) btn.style.color='#b26a00';
     btn.style.marginRight='6px';
     if(!n){ btn.disabled=true; btn.classList.add('band-empty'); btn.style.opacity='0.45'; btn.style.cursor='not-allowed'; }
@@ -850,7 +863,7 @@ async function _segStep(d){
   document.getElementById('flo').value=s.lo;
   document.getElementById('fhi').value=s.hi;
   document.getElementById('seginfo').textContent='segment '+(_segIdx+1)+'/'+_segs.length+
-    (s.name?(' ('+s.name+')'):'')+': '+(+s.lo).toPrecision(5)+' .. '+(+s.hi).toPrecision(5)+' '+(META.x_unit||'')+
+    (s.name?(' ('+s.name+')'):'')+': '+fmtRange(s.lo,s.hi)+
     _segSpecStr(s);
   update();
 }
@@ -1210,7 +1223,7 @@ function openView(v){
   const full=document.getElementById('fullrender').checked?1:0;
   const wrap=document.getElementById('viewwrap');
   wrap.style.display='block';
-  document.getElementById('vtitle').textContent=v+'  ['+flo+' .. '+fhi+' '+META.x_label+']'+(full?'  (full)':'  (lite)');
+  document.getElementById('vtitle').textContent=v+'  ['+fmtRange(flo,fhi)+']'+(full?'  (full)':'  (lite)');
   document.getElementById('vstatus').textContent=(full?'full':'lite')+' render for this band'+(full?' (embeds all points -- may take a while)...':'...');
   var vb=document.getElementById('vbusy');
   if(vb){ vb.style.display='flex'; var bt=document.getElementById('vbusytxt');
@@ -1701,6 +1714,14 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
         "publish_to": "",          # never publish a scratch render
         "export_parquet": False,   # don't re-emit a parquet for the slice
     }
+    # the page must name the REAL swept axis and unit (a Hz offset sweep must not fall back to "Frequency (MHz)")
+    _m = DS.meta()
+    if getattr(DS, "x_col", None):
+        cfg["x_col"] = DS.x_col
+    if _m.get("x_label"):
+        cfg["x_label"] = _m["x_label"]
+    if _m.get("x_unit"):
+        cfg["x_unit"] = _m["x_unit"]
     cfg["_x_window"] = [float(flo), float(fhi)]   # the plots open on the main plot's x range
     if view == "boxplot" and not full:
         cfg["box_drop_points"] = True   # lite: exact stats, no per-point overlay

@@ -1408,7 +1408,7 @@ function _segLabelText(seg,i,n){
   var parts=[];
   if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
   if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
-  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
+  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 /* Narrow every condition-dim dropdown (SpurType, Upper/Lower Limit/Spec/
    Uncertainty, etc.) to only the value(s) actually present among rows
@@ -4503,6 +4503,39 @@ function PADB_lockReadSP(dims,serialClass,portClass,tempClass){
 # _COMMON_JS) are unaffected when the shared replace_all touches their duplicated
 # segment functions.
 _BANDSEG_JS = r"""
+/* Readable x values (same rule as the parquet viewer's main window): a frequency axis (unit Hz/kHz/MHz/GHz/THz) is shown in the unit that
+   keeps the number between 1 and 1000 -- 9 kHz, 8 MHz, 26 GHz. Any other axis keeps its own unit. DISPLAY ONLY: the boxes, filters and
+   data stay in the data's unit. */
+var PADB_HZ={Hz:1,kHz:1e3,MHz:1e6,GHz:1e9,THz:1e12};
+function PADB_fmtX(v){
+  v=+v; var u=(typeof X_UNIT!=='undefined')?X_UNIT:'';
+  if(!isFinite(v)) return String(v);
+  if(!(u in PADB_HZ)) return String(parseFloat(v.toPrecision(10)))+(u?' '+u:'');
+  var hz=v*PADB_HZ[u], a=Math.abs(hz);
+  if(a===0) return '0 '+u;
+  var best='Hz'; ['Hz','kHz','MHz','GHz','THz'].forEach(function(k){ if(a>=PADB_HZ[k]*0.9999995) best=k; });
+  return String(parseFloat((hz/PADB_HZ[best]).toPrecision(6)))+' '+best;
+}
+function PADB_fmtRange(lo,hi){ return PADB_fmtX(lo)+'–'+PADB_fmtX(hi); }
+/* A small grey "= 9 kHz" beside the frequency min/max boxes, kept in step with them (the boxes are written by many code paths, so it
+   follows their value instead of hooking each one). Only for a frequency unit that is not already the readable one. */
+function PADB_freqHints(){
+  if(typeof X_UNIT==='undefined'||!(X_UNIT in PADB_HZ)) return;
+  ['freq_lo_txt','freq_hi_txt','box_freq_lo','box_freq_hi'].forEach(function(id){
+    var el=document.getElementById(id); if(!el) return;
+    var h=document.getElementById(id+'_hint');
+    if(!h){ h=document.createElement('span'); h.id=id+'_hint'; h.className='padb_fhint';
+      h.style.cssText='color:#777;font-size:11px;margin-left:4px;white-space:nowrap';
+      var host=el.closest?el.closest('label'):null; (host||el.parentNode).appendChild(h); }
+    var v=el.value; if(h._v===v) return; h._v=v;
+    var x=parseFloat(v), s=isFinite(x)?PADB_fmtX(x):'';
+    var plain=isFinite(x)?(String(parseFloat(x.toPrecision(6)))+' '+X_UNIT):'';
+    h.textContent=(s&&s!==plain)?('= '+s):'';
+  });
+}
+(function(){ function go(){ try{ PADB_freqHints(); }catch(e){} } 
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ go(); setInterval(go,300); });
+  else { go(); setInterval(go,300); } })();
 function PADB_hasNamedBands(){ return typeof NAMED_BANDS!=='undefined'&&NAMED_BANDS&&NAMED_BANDS.length>0; }
 function PADB_bandSegs(){
   /* Named-band "segments" for the segment stepper, clamped to the data's x range
@@ -6744,7 +6777,7 @@ function _segLabelText(seg,i,n){
   var parts=[];
   if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
   if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
-  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
+  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 function segTab(dir){
   if(!_specSegments.length) return;
@@ -9994,7 +10027,7 @@ function _segLabelText(seg,i,n){
   var parts=[];
   if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
   if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
-  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
+  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 function segTab(dir){
   if(!_specSegments.length) return;
@@ -17978,7 +18011,7 @@ function _segLabelText(seg,i,n){
   var parts=[];
   if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
   if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
-  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
+  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 /* Narrow the condition filter (longform checkboxes, or the per-dimension
    Upper/Lower Limit/Spec/Uncertainty dropdowns when longform isn't
@@ -21301,7 +21334,7 @@ function _segLabelText(seg,i,n){
   var parts=[];
   if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
   if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
-  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
+  return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 function segTab(dir){
   if(!_specSegments.length) return;

@@ -427,6 +427,18 @@ def check_browser(B, br):
     page.evaluate("() => document.querySelector('.padb_band_btn[disabled]') && document.querySelector('.padb_band_btn[disabled]').click()")
     page.wait_for_timeout(300)
     check("TR-BANDBTN[%s]: clicking a disabled (empty) band changes nothing" % tag, page.evaluate(_COUNT_JS) == len(band_rows(t, non_empty[-1][1], non_empty[-1][2], scale)))
+    # TR-UNITS: the segment label and the frequency min/max boxes read in an appropriate unit (9 kHz, 8 MHz), whatever the data's unit
+    click_band = "(n) => document.querySelector('.padb_band_btn[data-band=\"' + n + '\"]').click()"
+    page.evaluate(click_band, "DAC")
+    page.wait_for_timeout(900)
+    lab = page.evaluate("() => document.getElementById('segTabLabel').textContent")
+    hints = page.evaluate("() => [document.getElementById('freq_lo_txt_hint'), document.getElementById('freq_hi_txt_hint')].map(e => e ? e.textContent : null)")
+    check("TR-UNITS[%s]: the DAC step label reads 9 kHz to 8 MHz and the min/max boxes carry a readable hint only where the box is not already readable (MHz data: 8 needs none)" % tag,
+          "9 kHz" in lab and "8 MHz" in lab and hints == (["= 9 kHz", ""] if tag == "MHz" else ["= 9 kHz", "= 8 MHz"]), (lab, hints))
+    page.evaluate(click_band, "High")
+    page.wait_for_timeout(900)
+    lab2 = page.evaluate("() => document.getElementById('segTabLabel').textContent")
+    check("TR-UNITS[%s]: the High step label reads in MHz/GHz (not raw numbers)" % tag, "GHz" in lab2 or "MHz" in lab2, lab2)
     check("TR-FAIL[%s]: no page errors" % tag, not errs, errs[:2])
     page.close()
     # every view with the stepper offers the same buttons and a click moves its frequency window to the band

@@ -2107,7 +2107,10 @@ def _write_index(output_dir: Path, prefix: str, html_files: list[Path], cfg: dic
         _max_html_mb = max((p.stat().st_size / 1e6 for p in _view_htmls), default=0.0)
         _auto_open = _max_html_mb >= VIEW_SIZE_WARN_MB or bool(cfg.get("_viewer_only_note"))
         _open_attr = " open" if _auto_open else ""
-        _big_note = (f' &mdash; <span style="color:#b02a37;font-weight:600">large pages '
+        _big_note = (' &mdash; <span style="color:#b02a37;font-weight:600">too big for HTML pages; '
+                     'use the viewer</span>'
+                     if cfg.get("_viewer_only_note") else
+                     f' &mdash; <span style="color:#b02a37;font-weight:600">large pages '
                      f'detected (~{_max_html_mb:.0f} MB); use the viewer</span>'
                      if _auto_open else
                      ' <span style="font-weight:400;color:#888">&mdash; only needed if a '

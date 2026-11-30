@@ -75,7 +75,11 @@ def classify_key(name: str, values, xb: str = "", max_values: int = MAX_DIM_VALU
     kl = name.lower()
     if kl == "site" or "temp" in kl:
         return False, False, "has its own dedicated filter"
-    if "frequency" in kl or (xb and kl.split("(")[0].strip() == xb):
+    base = kl.split("(")[0].strip()
+    # The x-axis is the key whose name IS the x column's name. A different frequency key ("Center Frequency", "Carrier
+    # Frequency") is a CONDITION -- a sweep's carrier -- and must stay selectable; only when the x column is unknown do we
+    # fall back to the plain names a sweep's own frequency key uses.
+    if (xb and base == xb) or (not xb and base in ("frequency", "x value")):
         return False, False, "is the x-axis"
     n = len(values)
     if n > EXPOSE_MAX_VALUES:

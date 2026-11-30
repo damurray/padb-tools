@@ -9,11 +9,11 @@
       "failed": 4
     },
     "qa_viewer": {
-      "passed": 91,
+      "passed": 96,
       "failed": 0
     },
     "qa_viewer_ui": {
-      "passed": 166,
+      "passed": 173,
       "failed": 0
     },
     "qa_limits_views": {
@@ -33,7 +33,7 @@
       "failed": 0
     },
     "qa_core": {
-      "passed": 93,
+      "passed": 95,
       "failed": 0
     },
     "qa_limits": {
@@ -109,11 +109,11 @@
       "failed": 0
     },
     "qa_bigdata": {
-      "passed": 74,
+      "passed": 75,
       "failed": 0
     },
     "qa_truth": {
-      "passed": 197,
+      "passed": 203,
       "failed": 0
     },
     "qa_jobs_table": {

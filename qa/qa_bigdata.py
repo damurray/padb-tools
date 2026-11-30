@@ -224,6 +224,8 @@ def main() -> int:
     check("BD-GUARD: ... it builds the viewer objects instead: the parquet beside an index that says no pages were built and offers the viewer",
           list(vo.glob("*.parquet")) and (vo / "viewer_only.json").is_file() and "no pages were built" in idx_t and "Open in viewer" in idx_t
           and list(vo.glob("*.parquet"))[0].name in idx_t, (list(vo.iterdir()), idx_t[:200]))
+    check("BD-GUARD: ... the viewer section's heading says the data is too big for HTML pages -- it must NOT claim 'large pages detected (~0 MB)' when no page exists",
+          "too big for HTML pages" in idx_t and "large pages detected" not in idx_t and "~0 MB" not in idx_t, idx_t[idx_t.find("Large-dataset"):][:260])
     job["too_big_viewer"] = False
     job["results_dir"] = str(tmp / "v2out_refused2")
     jp.write_text(json.dumps(job))
