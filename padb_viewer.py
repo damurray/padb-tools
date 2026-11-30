@@ -1601,6 +1601,42 @@ def _band_guard_html(view: str, n: int, flo: float, fhi: float) -> str:
     )
 
 
+def _inherited_html(spec) -> str:
+    """The strip shown at the top of every custom plot: what it inherited from the main page. The data in the page IS already
+    limited to these (window, sites, temperatures, serials, conditions, pass/fail); filters inside the plot narrow it further."""
+    import html as _h
+    try:
+        m = DS.meta()
+    except Exception:
+        m = {}
+    parts = ["window %g to %g %s" % (spec.lo, spec.hi, _h.escape(str(m.get("x_unit") or m.get("x_label") or "")))]
+    if spec.sites:
+        parts.append("Site: " + _h.escape(", ".join(spec.sites)))
+    if spec.temps:
+        parts.append("Temperature: " + _h.escape(", ".join(spec.temps)))
+    if spec.serials:
+        tot = len(m.get("serials") or [])
+        real = [s for s in spec.serials if s != "__PADB_NO_SERIAL__"]
+        parts.append("Serial Number: %d%s" % (len(real), (" of %d" % tot) if tot else ""))
+    names = {d["id"]: d.get("name", "dim%s" % d["id"]) for d in (m.get("all_dims") or m.get("dims") or [])}
+    for k, vals in sorted(spec.conds.items()):
+        vv = [v for v in vals if v != "\u0000"]
+        parts.append("%s: %s" % (_h.escape(str(names.get(k, "dim%s" % k))), _h.escape(", ".join(vv)) if vv else "none"))
+    if spec.pf != "all":
+        parts.append("Pass/fail: " + _h.escape("passing only" if spec.pf == "pass" else "failing only"))
+    narrowed = len(parts) > 1
+    return ('<div id="padb_inherited" style="font:12px system-ui,Segoe UI,sans-serif;background:#eef4ff;border-bottom:1px solid #c5d8f5;'
+            'color:#234;padding:4px 12px"><b>Inherited from the main page:</b> ' + " &middot; ".join(parts) +
+            ('' if narrowed else ' &middot; no other filters') +
+            ' <span style="color:#667">-- this plot holds only that data; filters inside it narrow it further.</span></div>')
+
+
+def _with_inherited(text: str, spec) -> str:
+    """Put the inherited-filters strip right after <body ...> (a page without one is returned unchanged)."""
+    m = re.search(r"<body[^>]*>", text, re.I)
+    return text if not m else text[:m.end()] + _inherited_html(spec) + text[m.end():]
+
+
 def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
                       filt=None) -> tuple[str, int]:
     """Render `view` (e.g. 'boxplot') for the frequency band [flo,fhi] via the
@@ -1715,7 +1751,7 @@ def api_view():
         return Response(f"<pre>render error: {exc}</pre>", mimetype="text/html", status=500)
     if not path or not os.path.exists(path):
         return Response("<pre>render produced no output</pre>", mimetype="text/html", status=500)
-    return Response(Path(path).read_text(encoding="utf-8"), mimetype="text/html")
+    return Response(_with_inherited(Path(path).read_text(encoding="utf-8"), spec), mimetype="text/html")
 
 
 def _save_view_files(view: str, spec: FilterSpec, full: bool, html_path: str, n: int) -> tuple[Path, Path]:
@@ -1725,7 +1761,7 @@ def _save_view_files(view: str, spec: FilterSpec, full: bool, html_path: str, n:
     outdir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", "%s_%g_%g_%s" % (view, spec.lo, spec.hi, stamp))
-    text = Path(html_path).read_text(encoding="utf-8")
+    text = _with_inherited(Path(html_path).read_text(encoding="utf-8"), spec)
     ref = '<script src="/plotly.js"></script>'
     if ref in text:
         i = text.index(ref)

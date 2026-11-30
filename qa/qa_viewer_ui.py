@@ -8,6 +8,7 @@ checked against an independent pandas oracle over the same parquet:
   INV-COND   unticking a condition value -> plotted n_total == oracle row count
   INV-SITE   Site/Temp checkboxes apply on change (no Update click)
   INV-GROUP  group-by traces partition the same points (one trace per distinct value)
+  INV-INHERIT every custom plot opens with a strip naming the main-page filters it inherited
   INV-XWIN   a band view opens on the main plot's x range (the window) in every frequency-x view
   INV-SAVE   Save view: one self-contained html + sidecar under <results>/saved_views; opens from disk with the network refused
              and draws the same filtered points; a bad spec is refused; the button reports the file
@@ -706,6 +707,22 @@ def main() -> int:
         bp.evaluate("() => Plotly.relayout('plot', {'xaxis.autorange': true})")
         bp.wait_for_timeout(500)
 
+        # INV-INHERIT: every custom plot says what it inherited from the main page
+        asp = json.dumps({"lo": 0, "hi": 150, "serials": [sers[0]], "conds": {aid: ["TRUE"]}, "pf": "fail"})
+        inh = {}
+        for vname in ("scatter", "boxplot", "stat_summary", "summary"):
+            bp.goto(base + "/view?view=%s&full=0&spec=%s" % (vname, urllib.parse.quote(asp)), timeout=600000)
+            bp.wait_for_selector("#plot .main-svg", timeout=180000)
+            inh[vname] = bp.evaluate("() => { var e = document.getElementById('padb_inherited'); return e ? e.textContent : null; }")
+        want = ["window 0 to 150", "Serial Number: 1 of 3", "AlcState: TRUE", "failing only"]
+        check("INV-INHERIT: every view opens with the strip naming the window, the serial restriction (1 of 3), the condition and failing-only (and never claims 'no other filters')",
+              all(v and all(w in v for w in want) and "no other filters" not in v for v in inh.values()), inh)
+        bp.goto(base + "/view?view=scatter&full=0&spec=" + urllib.parse.quote(json.dumps({"lo": 0, "hi": 400})), timeout=600000)
+        bp.wait_for_selector("#plot .main-svg", timeout=180000)
+        plain = bp.evaluate("() => { var e = document.getElementById('padb_inherited'); return e ? e.textContent : null; }")
+        check("INV-INHERIT: with no filter the strip says so (window only, 'no other filters') and does not invent any",
+              plain and "no other filters" in plain and "Serial" not in plain and "Site:" not in plain and "failing" not in plain, plain)
+
         # INV-SAVE: Save view writes ONE self-contained html (+ sidecar). Opened from disk with every network request refused, it
         # still draws the same filtered points; the sidecar records what it was built from.
         sv = json.dumps({"lo": 0, "hi": 400, "serials": [sers[0]]})
@@ -714,6 +731,7 @@ def main() -> int:
         check("INV-SAVE: the save call reports ok and writes the html and its sidecar into <results>/saved_views",
               sres.get("ok") is True and sp_html.exists() and sp_json.exists() and sp_html.parent == tmp / "saved_views", sres)
         txt = sp_html.read_text(encoding="utf-8")
+        check("INV-INHERIT: a saved view carries the strip (so a shared copy says what it holds)", 'id="padb_inherited"' in txt and "Serial Number: 1 of 3" in txt)
         check("INV-SAVE: the file embeds the plotting library (no reference to the viewer's /plotly.js) and is several MB",
               '<script src="/plotly.js">' not in txt and sp_html.stat().st_size > 1_000_000, sp_html.stat().st_size)
         ctx2 = browser.new_context()
