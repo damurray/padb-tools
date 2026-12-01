@@ -2142,20 +2142,20 @@ def _write_index(output_dir: Path, prefix: str, html_files: list[Path], cfg: dic
     # Suppress per-job description when multiple jobs share the same output dir
     desc = cfg.get("description", "") if not existing else ""
     _vo = cfg.get("_viewer_only_note")
-    viewer_only_html = ("<p style='background:#fde8e8;border:2px solid #c0392b;padding:8px 12px;border-radius:4px'>"
+    viewer_only_html = ("<p style='background:#fde8e8;border:2px solid #c0392b;padding:8px 12px;border-radius:4px;overflow-wrap:anywhere;word-break:break-word;'>"
                         "<b>Too big for HTML pages on this machine &mdash; no pages were built.</b> The data is ready in the "
                         "parquet viewer below. " + _html.escape(str(_vo)) + "</p>") if _vo else ""
     _ln = cfg.get("_limits_note")
-    lim_note_html = ("<p style='background:#fff3cd;border:1px solid #e0b84a;padding:6px 10px;border-radius:4px'>"
+    lim_note_html = ("<p style='background:#fff3cd;border:1px solid #e0b84a;padding:6px 10px;border-radius:4px;overflow-wrap:anywhere;word-break:break-word;'>"
                      "<b>Limit overrides active.</b> " + _html.escape(_ln) + "</p>") if _ln else ""
     _tn = (cfg.get("_tier") or {})
     if _tn.get("notes"):
-        lim_note_html += ("<p style='background:#fff3cd;border:1px solid #e0b84a;padding:6px 10px;border-radius:4px'>"
+        lim_note_html += ("<p style='background:#fff3cd;border:1px solid #e0b84a;padding:6px 10px;border-radius:4px;overflow-wrap:anywhere;word-break:break-word;'>"
                           "<b>Size tier: " + _html.escape(str(_tn.get("tier"))) + ".</b> "
                           + _html.escape(" ".join(_tn["notes"])) + "</p>")
     _fn = cfg.get("_filters_note")
     if _fn:
-        lim_note_html += ("<p style='background:#fff3cd;border:1px solid #e0b84a;padding:6px 10px;border-radius:4px'>"
+        lim_note_html += ("<p style='background:#fff3cd;border:1px solid #e0b84a;padding:6px 10px;border-radius:4px;overflow-wrap:anywhere;word-break:break-word;'>"
                           "<b>Filter configuration active.</b> " + _html.escape(_fn) + "</p>")
     html = f"""<!DOCTYPE html>
 <html>

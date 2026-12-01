@@ -114,6 +114,21 @@ def main() -> None:
     (_d2 / "padb_viewer_bands.json").write_text(_js.dumps(_j))
     check("bands: a file a person edited (one band renamed) still loads on an offset axis",
           len(_PB.find_or_create_bands(_xs, "Hz", [_d2], x_label="Frequency Offset (Hz)")[0]) == 4)
+    # BAND-AXIS: a band file naming a CONDITION axis is not a set of x-windows
+    _d3 = _P(_tf.mkdtemp())
+    _axf = _d3 / "padb_viewer_bands.json"
+    _axf.write_text(_js.dumps({"unit": "Hz", "axis": "Frequency (MHz)", "bands": [
+        {"name": "Mid", "lo": 375e6, "hi": 3.6e9}, {"name": "High", "lo": 3.6e9 + 0.01, "hi": 20e9}]}), encoding="utf-8")
+    _ra = _PB.read_axis_file(_axf)
+    check("bands: read_axis_file returns the axis, the file's unit and the bands as written",
+          _ra and _ra["axis"] == "Frequency (MHz)" and _ra["unit"] == "Hz" and [b["name"] for b in _ra["bands"]] == ["Mid", "High"]
+          and _ra["bands"][0]["lo"] == 375e6, str(_ra))
+    check("bands: an ordinary x-axis band file has no axis (read_axis_file -> None)", _PB.read_axis_file(_d2 / "padb_viewer_bands.json") is None)
+    check("bands: a carrier-axis file gives NO x-window bands (load_bands_file == [], find_or_create_bands == [] but keeps the path, never overwrites it)",
+          _PB.load_bands_file(_axf, "Hz") == [] and _PB.find_or_create_bands(_xs, "Hz", [_d3], x_label="Frequency (Hz)")[:2] == ([], _axf)
+          and "axis" in _axf.read_text(encoding="utf-8"), str(_PB.find_or_create_bands(_xs, "Hz", [_d3], x_label="Frequency (Hz)")))
+    check("bands: axis_unit reads the unit from a condition's name ('Frequency (MHz)' -> MHz; no unit -> default)",
+          _PB.axis_unit("Frequency (MHz)") == "MHz" and _PB.axis_unit("Port", "x") == "x" and _PB.axis_unit("Power (dBm)") == "dBm")
     check("bands: 2 loaded", len(V.DS.bands) == 2, str(V.DS.bands))
     check("bands: Hz->MHz converted (Low.hi ~= mid MHz)",
           V.DS.bands and abs(V.DS.bands[0]["hi"] - mid) < 1e-6,

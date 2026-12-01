@@ -104,8 +104,32 @@ def load_bands_file(path: Path, data_unit: str) -> list[dict]:
         return _clean_bands(cfg, 1.0)
     if not isinstance(cfg, dict):
         return []
+    if str(cfg.get("axis") or "").strip():
+        return []                        # a CONDITION-axis file (e.g. the RF carrier): not bands on the swept x
     scale = unit_scale(cfg.get("unit", data_unit), data_unit)
     return _clean_bands(cfg.get("bands"), scale)
+
+
+def read_axis_file(path):
+    """A band file that names the axis it applies to -- {"axis": "<condition name>", "unit": ..., "bands": [...]} -- so the
+    bands select values of that CONDITION (the RF carrier, say) instead of a window of the swept x. Returns
+    {"axis", "unit", "bands"} (bands as written, in the file's unit) or None for an ordinary x-axis file / any problem."""
+    try:
+        cfg = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cfg, dict):
+        return None
+    axis = str(cfg.get("axis") or "").strip()
+    if not axis:
+        return None
+    return {"axis": axis, "unit": str(cfg.get("unit") or ""), "bands": _clean_bands(cfg.get("bands"), 1.0)}
+
+
+def axis_unit(axis_name, default=""):
+    """The unit in a condition's name: 'Frequency (MHz)' -> 'MHz'."""
+    m = re.search(r"[(]([^)]+)[)]\s*$", str(axis_name or ""))
+    return m.group(1).strip() if m else default
 
 
 def _round_sig(x: float, sig: int = 3) -> float:

@@ -226,6 +226,22 @@ def main() -> int:
           and list(vo.glob("*.parquet"))[0].name in idx_t, (list(vo.iterdir()), idx_t[:200]))
     check("BD-GUARD: ... the viewer section's heading says the data is too big for HTML pages -- it must NOT claim 'large pages detected (~0 MB)' when no page exists",
           "too big for HTML pages" in idx_t and "large pages detected" not in idx_t and "~0 MB" not in idx_t, idx_t[idx_t.find("Large-dataset"):][:260])
+    # the box must CONTAIN its own text: the message carries an unbreakable path, which used to run out past the border
+    _probe = ("import json,sys\nfrom playwright.sync_api import sync_playwright\n"
+              "with sync_playwright() as pw:\n    b = pw.chromium.launch(); pg = b.new_page(viewport={'width': 900, 'height': 700})\n"
+              "    pg.goto(sys.argv[1]); box = pg.query_selector('p[style*=\"c0392b\"]')\n"
+              "    print(json.dumps(box.evaluate('e => ({sw: e.scrollWidth, cw: e.clientWidth, right: e.getBoundingClientRect().right, "
+              "page: document.documentElement.clientWidth})') if box else None)); b.close()\n")
+    try:
+        _pr = subprocess.run([sys.executable, "-c", _probe, (vo / "index.html").as_uri()], capture_output=True, text=True, timeout=120)
+        _m = json.loads(_pr.stdout.strip().splitlines()[-1]) if _pr.returncode == 0 and _pr.stdout.strip() else None
+    except Exception:  # noqa: BLE001
+        _m = None
+    if _m is None:
+        print("  ok*  BD-GUARD: viewer-only box containment (no browser available here -- skipped)")
+    else:
+        check("BD-GUARD: ... the viewer-only box contains its own text (a long unbreakable path wraps inside the border: scrollWidth <= clientWidth, "
+              "right edge inside the page)", _m["sw"] <= _m["cw"] + 1 and _m["right"] <= _m["page"] + 1, _m)
     job["too_big_viewer"] = False
     job["results_dir"] = str(tmp / "v2out_refused2")
     jp.write_text(json.dumps(job))

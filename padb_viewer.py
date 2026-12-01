@@ -281,6 +281,7 @@ class PandasDataSet:
             "serials": (self.serial_list() if hasattr(self, "serial_list") else []),   # the Serial Number filter is a DuckDB-engine feature (as are the conditions)
             "x_unit": self.x_unit,
             "bands": self.bands,
+            "band_axis": getattr(self, "band_axis", None),
             "band_counts": self.band_counts,
             "max_band_rows": self.max_band_rows,
             "band_cap": _effective_band_cap(self),
@@ -553,6 +554,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
   <span id="viewbtns"></span>
   <label style="margin-left:10px" title="Full render embeds every point -- enables Show-points, live serial/Y re-filtering, and the Site Population Check, but is slower and larger. Off (default) = fast lite render: exact boxes/stats/outliers, no per-point overlay.">
     <input type="checkbox" id="fullrender"> Full render (all points / Site check &mdash; slower)</label>
+  <label style="margin-left:10px" title="A band over the row cap normally gets a 'band too large' page instead of a plot. Tick this to render it anyway -- it can take a long time and a lot of memory. Not remembered: it is off again next time you open the viewer."><input type="checkbox" id="forcerender"> Render even if too large</label>
 </div>
 <div id="bandbar" style="padding:6px 14px;background:#f0f6ff;border-bottom:1px solid #ddd;display:none;font-size:12px">
   <b>Bands:</b> <span id="bands"></span>
@@ -591,6 +593,11 @@ async function boot(){
     document.querySelectorAll('input[name="pf"]').forEach(function(r){ if(r.value!=='all'){ r.disabled=true; }});
     var pfb=document.getElementById('pfbox'); if(pfb){ pfb.style.opacity='0.5'; pfb.title='No per-point limit in this data -- pass/fail filtering is unavailable.'; }
     var sbsel=document.getElementById('segbasis'); if(sbsel){ sbsel.querySelector('option[value="spec"]').disabled=true; sbsel.value='band'; }
+  }
+  if(META.band_axis){   // the bands select a CONDITION's values, not x-windows: the window stepper has no named bands to walk
+    var sbx=document.getElementById('segbasis');
+    if(sbx){ var ob=sbx.querySelector('option[value="band"]'); if(ob){ ob.disabled=true; ob.title='The band file names a condition axis ('+META.band_axis.axis+'): use the Bands buttons.'; }
+      if(sbx.value==='band'&&META.has_limits) sbx.value='spec'; }
   }
   const sb=document.getElementById('sites');
   META.sites.forEach(s=>{
@@ -679,8 +686,8 @@ function resetAll(){ try{ localStorage.removeItem(_stKey()); }catch(e){} locatio
 // ---- readable x values: a frequency axis is shown in the unit that keeps the number between 1 and 1000 (9 kHz, 8 MHz, 26 GHz);
 // any other axis keeps its own unit. Display only -- the boxes, the band file and every query stay in the data's unit.
 var _HZ={Hz:1,kHz:1e3,MHz:1e6,GHz:1e9,THz:1e12};
-function fmtX(v){
-  v=+v; var u=META.x_unit||'';
+function fmtX(v,unit){
+  v=+v; var u=(typeof unit==='string')?unit:(META.x_unit||'');   // a unit is only ever a string (so .map(fmtX) cannot pass the index in)
   if(!isFinite(v)) return String(v);
   if(!(u in _HZ)) return String(parseFloat(v.toPrecision(10)))+(u?' '+u:'');
   var hz=v*_HZ[u], a=Math.abs(hz);
@@ -688,24 +695,30 @@ function fmtX(v){
   var best='Hz'; ['Hz','kHz','MHz','GHz','THz'].forEach(function(k){ if(a>=_HZ[k]*0.9999995) best=k; });
   return String(parseFloat((hz/_HZ[best]).toPrecision(6)))+' '+best;
 }
-function fmtRange(lo,hi){ return fmtX(lo)+' – '+fmtX(hi); }
+function fmtRange(lo,hi,unit){ return fmtX(lo,unit)+' – '+fmtX(hi,unit); }
 function buildBands(){
   const bb=document.getElementById('bands'); bb.innerHTML='';
   const bar=document.getElementById('bandbar');
   if(!(META.bands && META.bands.length)){ bar.style.display='none'; return; }
   const slow=META.slow_band_rows||25000;
+  const ax=META.band_axis||null;     // a band file that names a CONDITION (the RF carrier): its bands select that condition's values
+  const bu=ax?ax.unit:undefined;
+  if(ax){ bb.insertAdjacentHTML('beforeend','<span style="color:#555;margin-right:6px" title="These bands select values of the condition '+
+    String(ax.axis).replace(/"/g,'&quot;')+' (not a window of the x-axis).">'+String(ax.axis).replace(/</g,'&lt;')+':</span>'); }
   META.bands.forEach((b,i)=>{
     const btn=document.createElement('button');
     const n=(META.band_counts&&META.band_counts[i])||b.count||0;
-    const heavy=n>slow;
-    btn.textContent=b.name+' '+fmtRange(b.lo,b.hi)+(n?(' ('+n.toLocaleString()+(heavy?' ⚠':'')+')'):' (0)');
-    btn.title=n?('Set range to '+fmtRange(b.lo,b.hi)+
+    const heavy=!ax&&n>slow;
+    btn.textContent=b.name+' '+fmtRange(b.lo,b.hi,bu)+(n?(' ('+n.toLocaleString()+(heavy?' ⚠':'')+')'):' (0)');
+    btn.title=ax?(n?('Select '+ax.axis+' = '+b.values.join(', ')+'  ('+n.toLocaleString()+' points)')
+                   :('No value of '+ax.axis+' lies in '+fmtRange(b.lo,b.hi,bu)+' -- nothing to show, so this band is greyed out'))
+      :(n?('Set range to '+fmtRange(b.lo,b.hi)+
       '  ('+n.toLocaleString()+' points'+(heavy?' -- band views may load slowly':'')+')')
-      :('No points of this data lie in '+fmtRange(b.lo,b.hi)+' -- nothing to show, so this band is greyed out');
+      :('No points of this data lie in '+fmtRange(b.lo,b.hi)+' -- nothing to show, so this band is greyed out'));
     if(heavy) btn.style.color='#b26a00';
     btn.style.marginRight='6px';
     if(!n){ btn.disabled=true; btn.classList.add('band-empty'); btn.style.opacity='0.45'; btn.style.cursor='not-allowed'; }
-    else btn.onclick=()=>setBand(b.lo,b.hi);
+    else btn.onclick=ax?(()=>setCarrierBand(i)):(()=>setBand(b.lo,b.hi));
     bb.appendChild(btn);
   });
   if(META.slow_band_warn){
@@ -731,16 +744,17 @@ function _beRow(b){
 }
 function renderBandEdit(bands){
   var p=document.getElementById('bandedit');
-  p.innerHTML='<b>Named bands</b> <span style="color:#666">(x in '+(META.x_unit||'data units')+'; edges are inclusive. '+
+  var _ax=META.band_axis||null;
+  p.innerHTML='<b>Named bands</b> <span style="color:#666">('+(_ax?(String(_ax.axis)+' in '+(_ax.unit||'its own unit')+' -- these bands select values of that condition'):('x in '+(META.x_unit||'data units')))+'; edges are inclusive. '+
     'Apply saves <code>'+'the band file'+'</code> used by the HTML builds too)</span>'+
-    '<table id="betbl" style="margin:4px 0"><tr><th align="left">Name</th><th align="left">'+(META.x_label||'x')+' min</th><th align="left">max</th><th></th></tr>'+
+    '<table id="betbl" style="margin:4px 0"><tr><th align="left">Name</th><th align="left">'+(_ax?_ax.axis:(META.x_label||'x'))+' min</th><th align="left">max</th><th></th></tr>'+
     bands.map(_beRow).join('')+'</table>'+
     '<button onclick="beAdd()">Add band</button> <button onclick="beApply()" style="font-weight:600">Apply</button> '+
     '<button onclick="renderBandEdit(META.bands||[])">Revert</button> <button onclick="toggleBandEdit()">Close</button> '+
     '<span id="bemsg" style="margin-left:8px"></span>';
 }
 function beAdd(){
-  var t=document.getElementById('betbl'); t.insertAdjacentHTML('beforeend',_beRow({name:'New band',lo:META.x_min,hi:META.x_max}));
+  var t=document.getElementById('betbl'); t.insertAdjacentHTML('beforeend',_beRow(META.band_axis?{name:'New band',lo:META.band_axis.vmin,hi:META.band_axis.vmax}:{name:'New band',lo:META.x_min,hi:META.x_max}));
 }
 function beRead(){
   return [...document.querySelectorAll('#betbl .berow')].map(function(r){
@@ -754,7 +768,7 @@ async function beApply(){
     j=await r.json();
   }catch(e){ msg.style.color='#c00'; msg.textContent='could not reach the server'; return; }
   if(!j.ok){ msg.style.color='#c00'; msg.textContent=j.error||'rejected'; return; }
-  ['bands','band_counts','max_band_rows','band_cap','slow_band_warn'].forEach(function(k){ META[k]=j[k]; });
+  ['bands','band_axis','band_counts','max_band_rows','band_cap','slow_band_warn'].forEach(function(k){ META[k]=j[k]; });
   buildBands();
   _segIdx=-1; await _segLoad(true);
   renderBandEdit(META.bands);
@@ -826,6 +840,14 @@ async function _lePost(list){
 }
 function leApply(){ return _lePost(leRead()); }
 function leClear(){ return _lePost([]); }
+// A band on a CONDITION axis: tick exactly that band's values of the condition (all other values off), through the same
+// checkboxes the Conditions dropdown uses, so the plot, the counts and every band view you open follow.
+function setCarrierBand(i){
+  var ax=META.band_axis, b=(META.bands||[])[i]; if(!ax||!b) return;
+  var on={}; (b.values||[]).forEach(function(v){ on[String(v)]=true; });
+  document.querySelectorAll('.condchk[data-dim="'+ax.dim_id+'"]').forEach(function(c){ c.checked=!!on[c.value]; });
+  syncCondRow(); update();
+}
 function setBand(lo,hi){
   document.getElementById('flo').value=lo;
   document.getElementById('fhi').value=hi;
@@ -1221,6 +1243,7 @@ function openView(v){
   _curView=v;   // remember which band view is open so a band change (zoom/Update) can refresh it
   const flo=document.getElementById('flo').value, fhi=document.getElementById('fhi').value;
   const full=document.getElementById('fullrender').checked?1:0;
+  const force=document.getElementById('forcerender').checked?1:0;
   const wrap=document.getElementById('viewwrap');
   wrap.style.display='block';
   document.getElementById('vtitle').textContent=v+'  ['+fmtRange(flo,fhi)+']'+(full?'  (full)':'  (lite)');
@@ -1231,7 +1254,7 @@ function openView(v){
   const f=document.getElementById('vframe');
   f.onload=()=>{document.getElementById('vstatus').textContent='rendered ('+(full?'full: all points, Site check':'lite: exact boxes/stats, no overlay')+').';
     var _vb=document.getElementById('vbusy'); if(_vb) _vb.style.display='none';};
-  _lastViewQS='view='+encodeURIComponent(v)+'&full='+full+specQS(flo,fhi);
+  _lastViewQS='view='+encodeURIComponent(v)+'&full='+full+(force?'&force=1':'')+specQS(flo,fhi);
   f.src='/view?'+_lastViewQS;
   wrap.scrollIntoView({behavior:'smooth'});
 }
@@ -1419,6 +1442,8 @@ def api_filters():
         except OSError as exc:
             return jsonify({"ok": False, "error": "could not save %s: %s" % (path, exc)}), 500
         unknown = DS.set_filters(cfg)
+        if AXIS_DOC:
+            _apply_axis_bands(DS, AXIS_DOC)
     return jsonify({"ok": True, "unknown": unknown, **_filters_payload()})
 
 
@@ -1473,6 +1498,48 @@ _bands_lock = threading.Lock()
 MAX_BANDS = 64
 
 
+AXIS_DOC = None      # the band file's carrier-axis document (padb_bands.read_axis_file), when it names a condition axis
+
+
+def _axis_bands(ds, axis, file_unit, raw):
+    """Bands on a CONDITION axis (the RF carrier, e.g. 'Frequency (MHz)'): for each band the condition values that fall inside
+    [lo, hi] and the rows carrying them. lo/hi are converted from the file's unit to the condition's own unit (from its name).
+    Returns (bands, info), or (None, reason) when the condition is not an exposed filter of this dataset."""
+    dim = next((d for d in (getattr(ds, "dims", None) or []) if d.get("name") == axis), None)
+    if dim is None or not hasattr(ds, "_all"):
+        return None, "the band axis '%s' is not an exposed condition filter of this dataset" % axis
+    unit = padb_bands.axis_unit(axis, file_unit)
+    scale = padb_bands.unit_scale(file_unit or unit, unit)
+    nums = {}
+    for v in dim["values"]:
+        try:
+            nums[str(v)] = float(v)
+        except (TypeError, ValueError):
+            pass
+    counts = {str(k): int(n) for k, n in ds._all("SELECT CAST(d%d AS VARCHAR), count(*) FROM pts GROUP BY 1" % dim["id"])}
+    out = []
+    for b in raw:
+        lo, hi = float(b["lo"]) * scale, float(b["hi"]) * scale
+        vals = sorted((v for v, x in nums.items() if lo <= x <= hi), key=lambda s: nums[s])
+        out.append({"name": b["name"], "lo": lo, "hi": hi, "values": vals, "count": sum(counts.get(v, 0) for v in vals)})
+    return out, {"axis": axis, "dim_id": dim["id"], "unit": unit,
+                 "vmin": min(nums.values()) if nums else 0.0, "vmax": max(nums.values()) if nums else 0.0}
+
+
+def _apply_axis_bands(ds, doc):
+    """Install the carrier-axis bands of a band file (padb_bands.read_axis_file shape) on the live dataset. Returns a note or ''."""
+    bands, info = _axis_bands(ds, doc["axis"], doc["unit"], doc["bands"])
+    if bands is None:
+        ds.band_axis = None
+        ds.bands, ds.band_counts, ds.max_band_rows = [], [], 0
+        return info
+    ds.band_axis = info
+    ds.bands = bands
+    ds.band_counts = [b["count"] for b in bands]
+    ds.max_band_rows = 0           # carrier bands do not window the x-axis, so they must not raise the band-view row cap
+    return ""
+
+
 def _validate_bands(raw):
     """-> (clean sorted band list, None) or (None, human-readable error)."""
     if not isinstance(raw, list):
@@ -1506,7 +1573,7 @@ def _validate_bands(raw):
 
 def _bands_payload():
     m = DS.meta()
-    return {"bands": m["bands"], "band_counts": m["band_counts"], "max_band_rows": m["max_band_rows"],
+    return {"bands": m["bands"], "band_axis": m.get("band_axis"), "band_counts": m["band_counts"], "max_band_rows": m["max_band_rows"],
             "band_cap": m["band_cap"], "slow_band_rows": m["slow_band_rows"],
             "slow_band_warn": m["slow_band_warn"], "x_unit": m["x_unit"],
             "path": str(BANDS_PATH or (DS.path.parent / "padb_viewer_bands.json"))}
@@ -1524,12 +1591,20 @@ def api_bands():
     with _bands_lock:
         try:
             tmp = Path(str(path) + ".part")
-            tmp.write_text(json.dumps({"unit": DS.x_unit or "", "bands": clean}, indent=2), encoding="utf-8")
+            ax = getattr(DS, "band_axis", None)
+            doc = ({"unit": ax["unit"], "axis": ax["axis"], "bands": clean} if ax
+                   else {"unit": DS.x_unit or "", "bands": clean})
+            tmp.write_text(json.dumps(doc, indent=2), encoding="utf-8")
             os.replace(tmp, path)
         except OSError as exc:
             return jsonify({"ok": False, "error": "could not save %s: %s" % (path, exc)}), 500
-        DS.bands = clean
-        DS.compute_band_counts()
+        if getattr(DS, "band_axis", None):
+            global AXIS_DOC
+            AXIS_DOC = {"axis": DS.band_axis["axis"], "unit": DS.band_axis["unit"], "bands": clean}
+            _apply_axis_bands(DS, AXIS_DOC)
+        else:
+            DS.bands = clean
+            DS.compute_band_counts()
     return jsonify({"ok": True, **_bands_payload()})
 
 
@@ -1578,7 +1653,7 @@ _band_cache: dict = {}
 # resulting iframe can be tens of MB (looks blank/broken while it grinds). Guard: above this
 # row count, serve a short "narrow the band" page for ANY band view (David 2026-09-24). The
 # main overview plot stays available (server-side decimated) for picking a band.
-VIEW_BAND_MAX_ROWS = 60000
+VIEW_BAND_MAX_ROWS = int(os.environ.get("PADB_VIEW_BAND_MAX_ROWS") or 60000)   # env override: tests / unusually big machines
 # Above this many points in the largest single named band, band views are flagged as
 # "may load slowly" in the UI (David 2026-09-24) -- the band itself still opens.
 SLOW_BAND_ROWS = 25000
@@ -1609,12 +1684,14 @@ def _band_guard_html(view: str, n: int, flo: float, fhi: float) -> str:
         "modebar Zoom on the main overview plot above (it re-queries as you zoom), or type a "
         "smaller min/max and click <b>Update</b> &mdash; then open this view again. The main "
         "overview plot itself stays fast at any size (it is server-side decimated).</p>"
+        "<p><b>Or</b> tick <b>Render even if too large</b> beside <i>Full render</i> and open it again &mdash; it can be slow and "
+        "needs a lot of memory, but it will render.</p>"
         f"<p style='color:#777;font-size:12px'>Threshold: {_effective_band_cap():,} points "
         "(a single named band always opens; wider ranges are capped here).</p></div></body></html>"
     )
 
 
-def _inherited_html(spec) -> str:
+def _inherited_html(spec, forced: bool = False) -> str:
     """The strip shown at the top of every custom plot: what it inherited from the main page. The data in the page IS already
     limited to these (window, sites, temperatures, serials, conditions, pass/fail); filters inside the plot narrow it further."""
     import html as _h
@@ -1641,20 +1718,25 @@ def _inherited_html(spec) -> str:
     return ('<div id="padb_inherited" style="font:12px system-ui,Segoe UI,sans-serif;background:#eef4ff;border-bottom:1px solid #c5d8f5;'
             'color:#234;padding:4px 12px"><b>Inherited from the main page:</b> ' + " &middot; ".join(parts) +
             ('' if narrowed else ' &middot; no other filters') +
-            ' <span style="color:#667">-- this plot holds only that data; filters inside it narrow it further.</span></div>')
+            ' <span style="color:#667">-- this plot holds only that data; filters inside it narrow it further.</span>' +
+            (' <b style="color:#b26a00">Rendered with the size guard overridden (may be slow / heavy).</b>' if forced else '') + '</div>')
 
 
-def _with_inherited(text: str, spec) -> str:
+def _with_inherited(text: str, spec, forced: bool = False) -> str:
     """Put the inherited-filters strip right after <body ...> (a page without one is returned unchanged)."""
     m = re.search(r"<body[^>]*>", text, re.I)
-    return text if not m else text[:m.end()] + _inherited_html(spec) + text[m.end():]
+    return text if not m else text[:m.end()] + _inherited_html(spec, forced) + text[m.end():]
 
 
 def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
-                      filt=None) -> tuple[str, int]:
+                      filt=None, force: bool = False) -> tuple[str, int]:
     """Render `view` (e.g. 'boxplot') for the frequency band [flo,fhi] via the
     real padb_v2 pipeline on a parquet slice. Returns (html_path, n_rows).
-    Cached per (view, band, full).
+    Cached per (view, band, full, force).
+
+    force=True renders even when the band is over the row cap (the user ticked "Render even if too large"): it can be slow
+    and needs a lot of memory -- that is the user's call. (padb_v2's memory guard never applies here: it only looks at parquet,
+    and a band view is built from a CSV slice.)
 
     full=False (default) is the fast "lite" render: for the boxplot it drops the
     per-point overlay (box_drop_points) so the page is small. full=True embeds
@@ -1667,7 +1749,7 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
 
     if not hasattr(DS, "band_row_count"):
         filt = None            # pandas engine: band views are unfiltered
-    key = (view, round(flo, 6), round(fhi, 6), bool(full),
+    key = (view, round(flo, 6), round(fhi, 6), bool(full), bool(force),
            (filt.key() if isinstance(filt, FilterSpec) else json.dumps(filt, sort_keys=True, default=str)) if filt else "",
            json.dumps(_limits_list(DS), sort_keys=True))
     cached = _band_cache.get(key)
@@ -1693,7 +1775,7 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
 
     # Large-band guard: any band view over the row cap gets a "narrow the band" page.
     # The cap floors at the largest named band so single-band views always render.
-    if n > _effective_band_cap():
+    if n > _effective_band_cap() and not force:
         tmp = Path(tempfile.mkdtemp(prefix="padbview_"))
         out = str(tmp / f"guard_{view}.html")
         with open(out, "w", encoding="utf-8") as f:
@@ -1766,23 +1848,24 @@ def api_view():
             f"<pre>{view} needs multi-temperature data (a Room baseline + non-Room "
             f"readings) -- this dataset is Room-only, so it isn't available (same as the "
             f"html build, which omits it for Room-only data).</pre>", mimetype="text/html")
+    force = request.args.get("force", "0") in ("1", "true", "True")
     try:
-        path, n = _render_view_band(view, flo, fhi, full=full, filt=_filt_of(spec))
+        path, n = _render_view_band(view, flo, fhi, full=full, filt=_filt_of(spec), force=force)
     except Exception as exc:  # surface the real error in the iframe
         return Response(f"<pre>render error: {exc}</pre>", mimetype="text/html", status=500)
     if not path or not os.path.exists(path):
         return Response("<pre>render produced no output</pre>", mimetype="text/html", status=500)
-    return Response(_with_inherited(Path(path).read_text(encoding="utf-8"), spec), mimetype="text/html")
+    return Response(_with_inherited(Path(path).read_text(encoding="utf-8"), spec, force and n > _effective_band_cap()), mimetype="text/html")
 
 
-def _save_view_files(view: str, spec: FilterSpec, full: bool, html_path: str, n: int) -> tuple[Path, Path]:
+def _save_view_files(view: str, spec: FilterSpec, full: bool, html_path: str, n: int, forced: bool = False) -> tuple[Path, Path]:
     """Write the band view as ONE self-contained html (the viewer's /plotly.js reference replaced by the library itself)
     plus a sidecar json saying exactly what it was built from. Returns (html, sidecar)."""
     outdir = Path(DS.path).parent / "saved_views"
     outdir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", "%s_%g_%g_%s" % (view, spec.lo, spec.hi, stamp))
-    text = _with_inherited(Path(html_path).read_text(encoding="utf-8"), spec)
+    text = _with_inherited(Path(html_path).read_text(encoding="utf-8"), spec, forced)
     ref = '<script src="/plotly.js"></script>'
     if ref in text:
         i = text.index(ref)
@@ -1809,10 +1892,11 @@ def api_save_view():
         return jsonify({"ok": False, "error": "bad filter spec: %s" % exc}), 400
     full = request.args.get("full", "0") in ("1", "true", "True")
     try:
-        path, n = _render_view_band(view, spec.lo, spec.hi, full=full, filt=_filt_of(spec))
+        force = request.args.get("force", "0") in ("1", "true", "True")
+        path, n = _render_view_band(view, spec.lo, spec.hi, full=full, filt=_filt_of(spec), force=force)
         if not path or not os.path.exists(path):
             return jsonify({"ok": False, "error": "render produced no output"}), 500
-        html, side = _save_view_files(view, spec, full, path, n)
+        html, side = _save_view_files(view, spec, full, path, n, force and n > _effective_band_cap())
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
     return jsonify({"ok": True, "path": str(html), "sidecar": str(side), "bytes": html.stat().st_size})
@@ -1889,6 +1973,12 @@ def main(argv=None):
         elif lims:
             DS.set_limits(lims)
             print(f"  [limits] {len(lims)} limit override range(s) from {lpath.name} applied", flush=True)
+    global AXIS_DOC
+    AXIS_DOC = padb_bands.read_axis_file(BANDS_PATH) if (BANDS_PATH and Path(BANDS_PATH).exists()) else None
+    if AXIS_DOC:
+        note = _apply_axis_bands(DS, AXIS_DOC)
+        print("  [bands] " + (note + " -- the bands are ignored" if note else
+              "%d band(s) on the condition '%s' (%s) from %s" % (len(DS.bands), AXIS_DOC["axis"], DS.band_axis["unit"], Path(BANDS_PATH).name)), flush=True)
     m = DS.meta()
     print(f"  {m['rows']:,} rows | x={m['x_label']} [{m['x_min']:.4g}..{m['x_max']:.4g}] "
           f"| value={m['value_label']} | sites={m['sites']}", flush=True)

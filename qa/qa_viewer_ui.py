@@ -8,6 +8,8 @@ checked against an independent pandas oracle over the same parquet:
   INV-COND   unticking a condition value -> plotted n_total == oracle row count
   INV-SITE   Site/Temp checkboxes apply on change (no Update click)
   INV-GROUP  group-by traces partition the same points (one trace per distinct value)
+  INV-CARRIER a band file naming a CONDITION axis: buttons select that condition's values (readable units, counts, greyed empty), editor keeps the axis
+  INV-FORCE  'Render even if too large' renders a band over the row cap (and Save view too); off by default, not remembered, no leak into unforced requests
   INV-XUNIT  a Hz-offset sweep: band views name the real axis/unit (not the MHz default); a 'Center Frequency' condition is a main-page filter
   INV-UNITS  frequency x values read in Hz/kHz/MHz/GHz/THz on the main window (buttons, tooltips, stepper, view title); other axes keep their unit
   INV-INHERIT every custom plot opens with a strip naming the main-page filters it inherited
@@ -756,6 +758,121 @@ def main() -> int:
                   all(v[0] == ['var X_LABEL="Frequency Offset (Hz)"'] and v[1] == ['var X_UNIT="Hz"'] and v[2] == ["Hz"] for v in got3.values()), got3)
         finally:
             srv3.terminate()
+
+        # INV-CARRIER: a band file that names a CONDITION axis ("axis": "Center Frequency (MHz)") -- the bands select that condition's values
+        d4 = tmp / "d4"
+        d4.mkdir()
+        import pandas as _pd4
+        rows4 = []
+        for cf in (1000, 2000, 3000):
+            for ser in ("US1", "US2"):
+                for off in (1000, 10000, 100000, 1000000):
+                    rows4.append({"Group": "Center Frequency (MHz): %d  Serial Number: %s  Frequency Offset (Hz): %d" % (cf, ser, off),
+                                  "Frequency Offset (Hz)": float(off), "Phase Noise (dBc/Hz)": -100.0 - off / 1e5 - cf / 1e3,
+                                  "Upper Limit": -90.0, "Test Step": "Room"})
+        _pd4.DataFrame(rows4).to_parquet(d4 / "d4.parquet")
+        (d4 / "padb_viewer_bands.json").write_text(json.dumps({"unit": "Hz", "axis": "Center Frequency (MHz)", "bands": [
+            {"name": "Low", "lo": 0.5e9, "hi": 1.5e9}, {"name": "Mid", "lo": 1.5e9, "hi": 2.5e9},
+            {"name": "High", "lo": 2.5e9, "hi": 4e9}, {"name": "Empty", "lo": 5e9, "hi": 6e9}]}))
+        srv4 = subprocess.Popen([sys.executable, str(HERE / "padb_viewer.py"), str(d4), "--port", "8796", "--no-open"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE))
+        try:
+            b4 = "http://127.0.0.1:8796"
+            for _ in range(60):
+                try:
+                    urllib.request.urlopen(b4 + "/api/meta", timeout=5).read()
+                    break
+                except Exception:  # noqa: BLE001
+                    time.sleep(0.5)
+            m4 = json.loads(urllib.request.urlopen(b4 + "/api/meta").read())
+            ax4 = m4.get("band_axis") or {}
+            bd4 = {b["name"]: b for b in m4["bands"]}
+            check("INV-CARRIER: the band file's axis is the condition; bands convert Hz -> the condition's MHz and list the carrier values inside (rows == oracle)",
+                  ax4.get("axis") == "Center Frequency (MHz)" and ax4.get("unit") == "MHz"
+                  and (bd4["Low"]["lo"], bd4["Low"]["hi"]) == (500.0, 1500.0) and bd4["Low"]["values"] == ["1000"] and bd4["Mid"]["values"] == ["2000"]
+                  and bd4["High"]["values"] == ["3000"] and bd4["Empty"]["values"] == []
+                  and [bd4[n]["count"] for n in ("Low", "Mid", "High", "Empty")] == [8, 8, 8, 0] and m4["max_band_rows"] == 0, (ax4, m4["bands"]))
+            p4 = browser.new_page()
+            p4.goto(b4 + "/")
+            p4.wait_for_selector("#plot .main-svg", timeout=60000)
+            p4.wait_for_timeout(800)
+            btn4 = p4.evaluate("() => [...document.querySelectorAll('#bands button')].map(b => ({t: b.textContent, off: b.disabled}))")
+            check("INV-CARRIER: the bar shows one button per band with its range in readable carrier units (500 MHz - 1.5 GHz), the empty band greyed",
+                  len(btn4) == 4 and "500 MHz" in btn4[0]["t"] and "1.5 GHz" in btn4[0]["t"] and btn4[3]["off"] and not any(b["off"] for b in btn4[:3]), btn4)
+            p4.evaluate("() => [...document.querySelectorAll('#bands button')][1].click()")
+            p4.wait_for_timeout(1200)
+            st4 = p4.evaluate("""() => ({on: [...document.querySelectorAll('.condchk:checked')].filter(c => c.closest('div') && c.dataset.dim == String(META.band_axis.dim_id)).map(c => c.value),
+                                         n: (document.getElementById('status').textContent.match(/^([0-9,]+) pts/) || [0, ''])[1]})""")
+            check("INV-CARRIER: clicking Mid ticks exactly the carrier 2000 (the other values off) and the plot holds exactly its 8 points",
+                  st4["on"] == ["2000"] and st4["n"] == "8", st4)
+            p4.evaluate("() => [...document.querySelectorAll('#bands button')][2].click()")
+            p4.wait_for_timeout(1200)
+            st5 = p4.evaluate("""() => ({on: [...document.querySelectorAll('.condchk:checked')].filter(c => c.dataset.dim == String(META.band_axis.dim_id)).map(c => c.value),
+                                         n: (document.getElementById('status').textContent.match(/^([0-9,]+) pts/) || [0, ''])[1]})""")
+            check("INV-CARRIER: then High -> only 3000 and 8 points (a band replaces the previous one, it does not add to it)", st5["on"] == ["3000"] and st5["n"] == "8", st5)
+            check("INV-CARRIER: the window stepper has no 'Named bands' basis in this mode (those bands are not x-windows)",
+                  p4.evaluate("() => document.querySelector('#segbasis option[value=band]').disabled"))
+            # the editor keeps the axis: change a band and save; the file keeps 'axis' and the carrier unit
+            p4.evaluate("() => toggleBandEdit()")
+            p4.evaluate("() => { var r=document.querySelectorAll('#betbl .berow')[0]; r.querySelector('.be_hi').value='2500'; }")
+            p4.evaluate("() => beApply()")
+            p4.wait_for_timeout(1200)
+            saved4 = json.loads((d4 / "padb_viewer_bands.json").read_text())
+            m4b = json.loads(urllib.request.urlopen(b4 + "/api/meta").read())
+            low4 = next(b for b in m4b["bands"] if b["name"] == "Low")
+            check("INV-CARRIER: editing a band keeps the file's axis (saved in the carrier's own unit) and the buttons/values follow (Low now covers 1000 and 2000)",
+                  saved4.get("axis") == "Center Frequency (MHz)" and saved4.get("unit") == "MHz" and low4["values"] == ["1000", "2000"] and low4["count"] == 16, (saved4, low4))
+            p4.close()
+        finally:
+            srv4.terminate()
+
+        # INV-FORCE: a band over the row cap normally gets the 'band too large' page; "Render even if too large" renders it anyway
+        d5 = tmp / "d5"
+        d5.mkdir()
+        import pandas as _pd5
+        _pd5.DataFrame(rows4).to_parquet(d5 / "d5.parquet")
+        env5 = dict(os.environ, PADB_VIEW_BAND_MAX_ROWS="5")
+        srv5 = subprocess.Popen([sys.executable, str(HERE / "padb_viewer.py"), str(d5), "--port", "8795", "--no-open"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE), env=env5)
+        try:
+            b5 = "http://127.0.0.1:8795"
+            for _ in range(60):
+                try:
+                    urllib.request.urlopen(b5 + "/api/meta", timeout=5).read()
+                    break
+                except Exception:  # noqa: BLE001
+                    time.sleep(0.5)
+            sp5 = urllib.parse.quote(json.dumps({"lo": 0, "hi": 2000000}))
+            g_plain = urllib.request.urlopen(b5 + "/view?view=scatter&full=0&spec=" + sp5, timeout=600).read().decode()
+            g_force = urllib.request.urlopen(b5 + "/view?view=scatter&full=0&force=1&spec=" + sp5, timeout=600).read().decode()
+            g_plain2 = urllib.request.urlopen(b5 + "/view?view=scatter&full=0&spec=" + sp5, timeout=600).read().decode()
+            check("INV-FORCE: over the cap the view is the 'band too large' page (and it tells you about the checkbox); with force=1 the real plot (all 24 points) and a note that the guard was overridden",
+                  "Band too large" in g_plain and "Render even if too large" in g_plain
+                  and "Band too large" not in g_force and "var DATA=" in g_force and "size guard overridden" in g_force,
+                  (len(g_plain), len(g_force), "size guard overridden" in g_force))
+            check("INV-FORCE: a forced render does not leak into the next unforced request (still the guard page)", "Band too large" in g_plain2)
+            sv5 = json.loads(urllib.request.urlopen(b5 + "/api/save-view?view=scatter&full=0&force=1&spec=" + sp5, timeout=600).read())
+            check("INV-FORCE: Save view works for a forced view too (a real plot is saved, not the guard page)",
+                  sv5.get("ok") is True and "var DATA=" in Path(sv5["path"]).read_text(encoding="utf-8"), sv5)
+            p5 = browser.new_page()
+            p5.goto(b5 + "/")
+            p5.wait_for_selector("#plot .main-svg", timeout=60000)
+            p5.wait_for_timeout(600)
+            off5 = p5.evaluate("() => document.getElementById('forcerender').checked")
+            p5.check("#forcerender")
+            p5.evaluate("() => openView('scatter')")
+            p5.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0", timeout=120000)
+            qs5 = p5.evaluate("() => _lastViewQS")
+            fr5 = p5.evaluate("() => document.getElementById('vframe').contentDocument.body.innerText.indexOf('Band too large')")
+            p5.goto(b5 + "/")
+            p5.wait_for_selector("#plot .main-svg", timeout=60000)
+            p5.wait_for_timeout(600)
+            back5 = p5.evaluate("() => document.getElementById('forcerender').checked")
+            check("INV-FORCE: the checkbox is off by default, ticking it makes the band view request force=1 and the frame shows the plot (not the guard), and it is NOT remembered across a reload",
+                  off5 is False and "force=1" in qs5 and fr5 == -1 and back5 is False, (off5, qs5[:60], fr5, back5))
+            p5.close()
+        finally:
+            srv5.terminate()
 
         # INV-UNITS: readable x values on the main window (frequency axes rescale to Hz/kHz/MHz/GHz/THz; others keep their unit)
         fx = page.evaluate("""() => { var out = {}, keep = META.x_unit;
