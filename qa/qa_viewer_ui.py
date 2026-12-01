@@ -870,6 +870,22 @@ def main() -> int:
             back5 = p5.evaluate("() => document.getElementById('forcerender').checked")
             check("INV-FORCE: the checkbox is off by default, ticking it makes the band view request force=1 and the frame shows the plot (not the guard), and it is NOT remembered across a reload",
                   off5 is False and "force=1" in qs5 and fr5 == -1 and back5 is False, (off5, qs5[:60], fr5, back5))
+            # INV-ESTIMATE: hovering the checkbox prices the current band (rows / x values / conditions -> time + memory)
+            sys.path.insert(0, str(HERE))
+            import padb_tiers as _pt5
+            e_all = json.loads(urllib.request.urlopen(b5 + "/api/estimate?view=boxplot&spec=" + sp5, timeout=60).read())
+            e_win = json.loads(urllib.request.urlopen(b5 + "/api/estimate?view=boxplot&spec=" + urllib.parse.quote(json.dumps({"lo": 0, "hi": 100000})), timeout=60).read())
+            check("INV-ESTIMATE: the whole set is 24 rows, 4 x values, 3 conditions (serial is not a condition) and over the cap; the time is padb_tiers' own model for exactly those numbers",
+                  e_all.get("ok") and (e_all["rows"], e_all["n_x"], e_all["n_cond"]) == (24, 4, 3) and e_all["over_cap"] is True
+                  and abs(e_all["seconds"] - _pt5.predict_seconds("boxplot", 24, 4, 3)) < 1e-9 and "24 rows" in e_all["text"] and "GB" in e_all["text"], e_all)
+            check("INV-ESTIMATE: a narrower window is priced for ITS rows (18 rows, 3 x values), not the whole set",
+                  e_win.get("ok") and (e_win["rows"], e_win["n_x"], e_win["n_cond"]) == (18, 3, 3), e_win)
+            p5.evaluate("() => { document.getElementById('flo').value = 0; document.getElementById('fhi').value = 100000; }")
+            p5.hover("#forcelabel")
+            p5.wait_for_function("() => document.getElementById('forcelabel').title.indexOf('18 rows') >= 0", timeout=20000)
+            tt5 = p5.evaluate("() => document.getElementById('forcelabel').title")
+            check("INV-ESTIMATE: hovering 'Render even if too large' shows the estimate for the current window after the original explanation",
+                  tt5.startswith("A band over the row cap") and "Estimated render time" in tt5 and "18 rows" in tt5, tt5[:160])
             p5.close()
         finally:
             srv5.terminate()

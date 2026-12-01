@@ -393,6 +393,18 @@ class DuckDataSet(_CoreDataset):
         return int(self._all(f"SELECT count(*) FROM {self._src} WHERE {self._band_pred()}",
                              [flo, fhi])[0][0])
 
+    def band_cost(self, flo, fhi, filt=None):
+        """(rows, distinct x, distinct conditions) of the band under the filter -- the three numbers padb_tiers prices a
+        build from. Conditions = distinct combinations of the exposed condition columns (serial is its own column, so it
+        never counts); a dataset with none is one condition."""
+        w, args = self._filt_where(flo, fhi, filt if filt else FilterSpec.from_dict({}))
+        src = "pts"
+        ids = list(self.dim_ids())
+        cond = ("SELECT count(*) FROM (SELECT DISTINCT %s FROM %s WHERE %s)" % (", ".join("d%s" % i for i in ids), src, w)) if ids else None
+        r = self._all(f"SELECT count(*), count(DISTINCT x) FROM {src} WHERE {w}", args)[0]
+        nc = int(self._all(cond, args)[0][0]) if cond else 1
+        return int(r[0]), int(r[1]), max(1, nc)
+
     def band_table(self, flo, fhi, filt=None):
         """Raw rows (all original columns) with x in [flo,fhi], as a pyarrow Table.
         With a filter, rows are chosen by source row id from the SAME predicate the
@@ -554,7 +566,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
   <span id="viewbtns"></span>
   <label style="margin-left:10px" title="Full render embeds every point -- enables Show-points, live serial/Y re-filtering, and the Site Population Check, but is slower and larger. Off (default) = fast lite render: exact boxes/stats/outliers, no per-point overlay.">
     <input type="checkbox" id="fullrender"> Full render (all points / Site check &mdash; slower)</label>
-  <label style="margin-left:10px" title="A band over the row cap normally gets a 'band too large' page instead of a plot. Tick this to render it anyway -- it can take a long time and a lot of memory. Not remembered: it is off again next time you open the viewer."><input type="checkbox" id="forcerender"> Render even if too large</label>
+  <label id="forcelabel" onmouseenter="forceEstimate()" style="margin-left:10px" title="A band over the row cap normally gets a 'band too large' page instead of a plot. Tick this to render it anyway -- it can take a long time and a lot of memory. Not remembered: it is off again next time you open the viewer."><input type="checkbox" id="forcerender"> Render even if too large</label>
 </div>
 <div id="bandbar" style="padding:6px 14px;background:#f0f6ff;border-bottom:1px solid #ddd;display:none;font-size:12px">
   <b>Bands:</b> <span id="bands"></span>
@@ -1228,7 +1240,19 @@ function _onRelayout(ed){
     update();
   }
 }
-var _lastViewQS='';
+var _lastViewQS='', _estBase=null, _estSeq=0;
+async function forceEstimate(){
+  // Hovering "Render even if too large": price the CURRENT band + filters (rows, x values, conditions -> time and memory).
+  var lb=document.getElementById('forcelabel'); if(!lb) return;
+  if(_estBase===null) _estBase=lb.title;
+  var flo=document.getElementById('flo').value, fhi=document.getElementById('fhi').value, seq=++_estSeq;
+  lb.title=_estBase+'\n\nEstimating the cost of this band...';
+  try{
+    var r=await (await fetch('/api/estimate?view='+encodeURIComponent(_curView||'boxplot')+specQS(flo,fhi))).json();
+    if(seq!==_estSeq) return;
+    lb.title=_estBase+'\n\n'+(r.ok?r.text:('No estimate: '+(r.error||'unavailable')));
+  }catch(e){ if(seq===_estSeq) lb.title=_estBase; }
+}
 async function saveView(){
   var m=document.getElementById('savemsg'); if(!_lastViewQS){ m.textContent=''; return; }
   m.style.color='#666'; m.textContent='saving...';
@@ -1832,6 +1856,47 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
             pass
     _band_cache[key] = (out, n)
     return out, n
+
+
+def _fmt_secs(s: float) -> str:
+    if s < 90:
+        return "%d s" % max(1, round(s))
+    if s < 5400:
+        return "%d min" % round(s / 60)
+    return "%.1f h" % (s / 3600)
+
+
+@app.route("/api/estimate")
+def api_estimate():
+    """Rough cost of rendering `view` for the current band + filters, for the 'Render even if too large' tooltip. The model is
+    padb_tiers' (fitted on full builds on this class of machine: an order-of-magnitude guide, not a stopwatch) and the memory
+    figure is padb_sizeguard's measured bytes per row. A lite render is faster than the number; a view with no fitted model
+    gets rows and memory only."""
+    view = request.args.get("view", "boxplot")
+    try:
+        spec = _spec_from_request()
+    except _BadSpec as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    if not hasattr(DS, "band_cost"):
+        return jsonify({"ok": False, "error": "no estimate on the pandas engine"})
+    try:
+        import padb_tiers
+        import padb_sizeguard as sg
+        rows, nx, nc = DS.band_cost(spec.lo, spec.hi, _filt_of(spec))
+        secs = padb_tiers.predict_seconds(view, rows, nx, nc)
+        mem = sg.BASE_BYTES + rows * sg.ANALYZE_BYTES_PER_ROW_FULL
+        per = {v: padb_tiers.predict_seconds(v, rows, nx, nc) for v in ("scatter", "reference", "summary", "stat_summary", "boxplot")}
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)})
+    cap = _effective_band_cap()
+    txt = "This band: %s rows, %s x values, %s conditions.\nEstimated render time (full render): " % (
+        format(rows, ","), format(nx, ","), format(nc, ","))
+    txt += ", ".join("%s %s" % (v.replace("_", " "), _fmt_secs(s)) for v, s in per.items() if s is not None)
+    txt += ".\nMemory: about %.1f GB.\nA rough guide fitted on this class of machine -- not a stopwatch; a lite render is faster." % (mem / 1e9)
+    if rows <= cap:
+        txt += "\nThis band is under the size cap, so no override is needed."
+    return jsonify({"ok": True, "rows": rows, "n_x": nx, "n_cond": nc, "seconds": secs, "views": per,
+                    "memory_bytes": int(mem), "over_cap": rows > cap, "text": txt})
 
 
 @app.route("/view")
