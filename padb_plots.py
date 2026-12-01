@@ -4637,6 +4637,96 @@ function PADB_pickBand(name){
 # calls PADB_setFilterChip() at the end of update() with a short list of what's active + the
 # name of its reset fn. Standalone (like _LOCK_JS) so padb_refstats.py (no _COMMON_JS)
 # embeds the same one drift-free; appended to _COMMON_JS below for the other views.
+_LEGEND_JS = r"""
+/* Legend position: "Right" (each view's own layout) or "Below the plot". One shared wrapper around Plotly.newPlot / Plotly.react for the
+   main plot (#plot, #kde_plot), so no view's own layout code changes: when the choice is Below, the legend is made horizontal along the
+   bottom of the figure (container-anchored) and the bottom margin is grown to make room for as many rows as the legend needs. The choice is
+   remembered (localStorage, shared by every view); a small selector above the plot changes it and redraws through the view's own update(). */
+var PADB_LEG_KEY='padb_legend_pos';
+function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='below'?'below':'right'; }catch(e){ return 'right'; } }
+(function(){
+  if(typeof Plotly==='undefined'||Plotly._padbLeg) return; Plotly._padbLeg=true;
+  ['newPlot','react'].forEach(function(fn){
+    var orig=Plotly[fn];
+    Plotly[fn]=function(gd,data,layout,config){
+      try{
+        var el=(typeof gd==='string')?document.getElementById(gd):gd;
+        if(el&&(el.id==='plot'||el.id==='kde_plot')&&PADB_legendPos()==='below'){
+          layout=layout||{};
+          var n=0; (data||[]).forEach(function(tr){ if(tr&&tr.showlegend!==false&&tr.name) n++; });
+          var w=Math.max(300,el.clientWidth||900), rows=Math.max(1,Math.ceil(n*175/w));
+          var legH=Math.min(Math.round(0.45*(el.clientHeight||500)), rows*20+16);
+          layout.legend=Object.assign({},layout.legend||{},{orientation:'h',xref:'container',yref:'container',x:0,y:0,xanchor:'left',yanchor:'bottom',
+            font:Object.assign({size:11},(layout.legend||{}).font||{})});
+          layout.margin=Object.assign({},layout.margin||{});
+          layout.margin.b=Math.max(layout.margin.b||0,legH+50);
+          layout.margin.r=Math.min(layout.margin.r||80,60);
+          layout.showlegend=(layout.showlegend===false)?false:true;
+        }
+      }catch(e){}
+      return orig.call(this,gd,data,layout,config);
+    };
+  });
+})();
+function PADB_legendBar(){
+  var gd=document.getElementById('plot')||document.getElementById('kde_plot');
+  if(!gd||document.getElementById('padb_legend_bar')) return;
+  var bar=document.createElement('div'); bar.id='padb_legend_bar';
+  bar.style.cssText='font:12px system-ui,Segoe UI,sans-serif;color:#555;padding:2px 10px';
+  bar.innerHTML='Legend: <select id="padb_legend_sel" title="Where the plot legend goes. Below the plot gives the data the full width (useful when there are many conditions)."><option value="right">Right of the plot</option><option value="below">Below the plot</option></select>';
+  gd.parentNode.insertBefore(bar,gd);
+  var sel=document.getElementById('padb_legend_sel'); sel.value=PADB_legendPos();
+  sel.onchange=function(){
+    try{ localStorage.setItem(PADB_LEG_KEY,sel.value); }catch(e){}
+    if(typeof update==='function'){ try{ update(); return; }catch(e){} }
+  };
+}
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ setTimeout(PADB_legendBar,0); });
+else setTimeout(PADB_legendBar,0);
+"""
+_BUSYUPD_JS = r"""
+/* "Updating plot..." chip for a SLOW re-draw. A filter change on a heavy page re-filters and re-draws on the main thread, so the page just
+   froze with no sign of life. update() is wrapped once (every view's update is a global): when the USER triggered it (a trusted event) and the
+   previous update took > 400 ms, the chip is shown, two frames are let through so it actually paints, then the real update runs and the chip
+   goes. Anything else runs exactly as before and synchronously -- fast pages, programmatic callers, QA -- so a small page never changes.
+   A second event while one is already waiting is coalesced (the pending run reads the current controls). */
+var _padbUpdLast=0, _padbUpdDeferring=false;
+function PADB_updBusy(on){
+  var c=document.getElementById('padb_upd_busy');
+  if(!c){
+    if(!on||!document.body) return;
+    c=document.createElement('div'); c.id='padb_upd_busy';
+    c.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99999;background:#fff;border:1px solid #0066cc;border-radius:16px;padding:5px 14px 5px 10px;font:13px system-ui,Segoe UI,sans-serif;color:#234;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;display:none';
+    c.innerHTML='<style>@keyframes padbupdspin{to{transform:rotate(360deg)}}</style><span style="display:inline-block;width:14px;height:14px;border:3px solid #cfe0f5;border-top-color:#0066cc;border-radius:50%;animation:padbupdspin .8s linear infinite;vertical-align:-3px;margin-right:8px"></span>Updating plot&hellip;';
+    document.body.appendChild(c);
+  }
+  c.style.display=on?'block':'none';
+}
+(function(){
+  function wrap(){
+    var orig=window.update;
+    if(typeof orig!=='function'||orig._padbWrapped) return;
+    function run(th,args){
+      var t0=performance.now();
+      try{ return orig.apply(th,args); }
+      finally{ _padbUpdLast=performance.now()-t0; _padbUpdDeferring=false; PADB_updBusy(false); }
+    }
+    var w=function(){
+      var ev=window.event, args=arguments, th=this;
+      if(ev&&ev.isTrusted&&_padbUpdLast>400){
+        if(_padbUpdDeferring) return;
+        _padbUpdDeferring=true; PADB_updBusy(true);
+        requestAnimationFrame(function(){ requestAnimationFrame(function(){ run(th,args); }); });
+        return;
+      }
+      return run(th,args);
+    };
+    w._padbWrapped=true; window.update=w;
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ setTimeout(wrap,0); });
+  else setTimeout(wrap,0);
+})();
+"""
 _FILTER_CHIP_JS = r"""
 function PADB_setFilterChip(active, resetFn, note){
   var bar=document.getElementById('padb_filter_chip'); if(!bar) return;
@@ -4960,7 +5050,7 @@ function PADB_limovBarHtml(btn){
 }
 """
 
-_COMMON_JS = _COMMON_JS + "\n" + _LOCK_JS + "\n" + _BANDSEG_JS + "\n" + _FILTER_CHIP_JS + "\n" + _PASSFAIL_JS + "\n" + _SEGHINT_JS + "\n" + _LIMOV_JS
+_COMMON_JS = _COMMON_JS + "\n" + _LOCK_JS + "\n" + _BANDSEG_JS + "\n" + _LEGEND_JS + "\n" + _BUSYUPD_JS + "\n" + _FILTER_CHIP_JS + "\n" + _PASSFAIL_JS + "\n" + _SEGHINT_JS + "\n" + _LIMOV_JS
 
 # Static loading overlay, painted before the giant data <script> parses (so the page
 # never just looks dead). Hidden by PADB_busyHide (_COMMON_JS) after the first render.

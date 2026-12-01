@@ -17,6 +17,8 @@ the bands is exercised).
   TR-LOAD    the loader keeps the limits per row and drops nothing
   TR-FAIL    failing / passing counts in the REAL scatter page (browser) equal the truth, edge cells included
   TR-STATS   per-frequency n / mean / s / quartiles / whiskers / tolerance interval equal an independent recompute
+  TR-BUSY    a slow user-triggered update shows an 'Updating plot...' chip (deferred, still correct); fast pages and programmatic calls never defer
+  TR-LEGEND  Legend: Right / Below the plot -- horizontal under the plot, remembered
   TR-BANDBTN a button per named band beside Segment by (disabled when empty); a click steps to that band in every view
   TR-BANDS   a named-band step shows exactly the points inside [lo, hi] (both edges inclusive), band by band; the viewer
              engines (DuckDB, pandas) count the same rows; the spec-segment edges are the truth's step positions
@@ -439,6 +441,53 @@ def check_browser(B, br):
     page.wait_for_timeout(900)
     lab2 = page.evaluate("() => document.getElementById('segTabLabel').textContent")
     check("TR-UNITS[%s]: the High step label reads in MHz/GHz (not raw numbers)" % tag, "GHz" in lab2 or "MHz" in lab2, lab2)
+    # TR-BUSY: a SLOW update triggered by the user shows the "Updating plot..." chip and still ends in the right plot; a fast page never defers
+    page.evaluate("() => { window.__chip = []; new MutationObserver(function(){ var c = document.getElementById('padb_upd_busy'); if (c) window.__chip.push(c.style.display); }).observe(document.body, {childList: true, subtree: true, attributes: true}); }")
+    page.evaluate("() => { _padbUpdLast = 0; }")
+    page.evaluate(_PF_JS, "failing")
+    w_fail = page.evaluate(_COUNT_JS)                                          # what each state shows IN THE CURRENT WINDOW (the page is
+    page.evaluate(_PF_JS, "passing")                                           # still narrowed to the last band stepped above)
+    w_pass = page.evaluate(_COUNT_JS)
+    page.evaluate(_PF_JS, "all")
+    page.evaluate("() => { window.__chip = []; }")
+    page.click('input[name="scat_flt"][value="failing"]')                      # a real (trusted) click while the page is FAST
+    n_fast = page.evaluate(_COUNT_JS)                                          # immediately: no deferral, so already updated
+    shown_fast = page.evaluate("() => window.__chip.indexOf('block') >= 0")
+    page.evaluate("() => { window.__chip = []; _padbUpdLast = 1000; }")        # pretend the last update was slow
+    page.click('input[name="scat_flt"][value="passing"]')
+    n_imm = page.evaluate(_COUNT_JS)                                           # immediately: the update is deferred behind the chip
+    page.wait_for_timeout(700)
+    n_slow = page.evaluate(_COUNT_JS)
+    shown_slow = page.evaluate("() => window.__chip.indexOf('block') >= 0")
+    hidden_end = page.evaluate("() => { var c = document.getElementById('padb_upd_busy'); return !c || c.style.display === 'none'; }")
+    check("TR-BUSY[%s]: a fast page never defers (the update is done at once, no chip)" % tag,
+          n_fast == w_fail and not shown_fast and w_fail != w_pass, (n_fast, w_fail, w_pass, shown_fast))
+    check("TR-BUSY[%s]: after a slow update the next USER-triggered one shows the chip, is deferred, and still ends in the right plot (the passing points), chip gone" % tag,
+          shown_slow and n_imm == w_fail and n_slow == w_pass and hidden_end, (shown_slow, n_imm, n_slow, w_fail, w_pass, hidden_end))
+    page.evaluate("() => { _padbUpdLast = 1000; }")
+    page.evaluate("() => { window.__chip = []; update(); }")                  # programmatic call: always synchronous, never a chip
+    check("TR-BUSY[%s]: a programmatic update() is never deferred, whatever the last timing was" % tag,
+          not page.evaluate("() => window.__chip.indexOf('block') >= 0"))
+    page.evaluate(_PF_JS, "all")
+    # TR-LEGEND: Right (default) / Below the plot -- remembered, horizontal under the plot, bottom margin grown, and back again
+    leg0 = page.evaluate("() => { var gd = document.getElementById('plot'); return {o: (gd.layout.legend || {}).orientation || 'v', b: (gd.layout.margin || {}).b, sel: document.getElementById('padb_legend_sel') ? document.getElementById('padb_legend_sel').value : null}; }")
+    page.select_option("#padb_legend_sel", "below")
+    page.wait_for_timeout(900)
+    leg1 = page.evaluate("() => { var gd = document.getElementById('plot'); var l = gd.layout.legend || {}; return {o: l.orientation, yref: l.yref, y: l.y, b: (gd.layout.margin || {}).b, stored: localStorage.getItem('padb_legend_pos')}; }")
+    page.select_option("#padb_legend_sel", "right")
+    page.wait_for_timeout(900)
+    leg2 = page.evaluate("() => { var gd = document.getElementById('plot'); var l = gd.layout.legend || {}; return {o: l.orientation || 'v', b: (gd.layout.margin || {}).b, stored: localStorage.getItem('padb_legend_pos')}; }")
+    check("TR-LEGEND[%s]: default is Right (vertical); Below makes it horizontal, anchored under the plot, with a bigger bottom margin, and is remembered; Right restores it" % tag,
+          leg0["sel"] == "right" and leg0["o"] != "h" and leg1["o"] == "h" and leg1["yref"] == "container" and leg1["y"] == 0
+          and leg1["b"] > (leg0["b"] or 0) and leg1["stored"] == "below" and leg2["o"] != "h" and leg2["stored"] == "right", (leg0, leg1, leg2))
+    page.select_option("#padb_legend_sel", "below")
+    page.wait_for_timeout(600)
+    page.goto(page.url)
+    page.wait_for_function("() => document.getElementById('plot') && document.getElementById('plot').data", timeout=60000)
+    page.wait_for_timeout(700)
+    leg3 = page.evaluate("() => ({sel: document.getElementById('padb_legend_sel').value, o: (document.getElementById('plot').layout.legend || {}).orientation})")
+    page.evaluate("() => localStorage.removeItem('padb_legend_pos')")
+    check("TR-LEGEND[%s]: the choice survives a fresh load of the page (Below, horizontal)" % tag, leg3["sel"] == "below" and leg3["o"] == "h", leg3)
     check("TR-FAIL[%s]: no page errors" % tag, not errs, errs[:2])
     page.close()
     # every view with the stepper offers the same buttons and a click moves its frequency window to the band
