@@ -4634,9 +4634,12 @@ function PADB_zoomResplit(full){
   var xs=PADB_zoomXs(full);
   ZOOM_BANDS=(xs.length>=3)?PADB_autoBandsJS(xs,(typeof X_UNIT!=='undefined')?X_UNIT:'',4):[];
   _padbZoomInit=true;
-  if(full){ /* "Full range": the stepper's window goes back to everything the filters allow */
-    var a=document.getElementById('freq_lo_txt')||document.getElementById('box_freq_lo'), b=document.getElementById('freq_hi_txt')||document.getElementById('box_freq_hi');
+  if(full){ /* "Full range": the window goes back to everything the filters allow (the box plot keeps its window in box_freq_lo/hi) */
     if(xs.length&&typeof setFreqBand==='function'&&document.getElementById('freq_lo_txt')){ setFreqBand(xs[0],xs[xs.length-1]); }
+    else if(document.getElementById('box_freq_lo')&&document.getElementById('box_freq_hi')&&typeof BOX_FREQ_MIN!=='undefined'){
+      document.getElementById('box_freq_lo').value=BOX_FREQ_MIN; document.getElementById('box_freq_hi').value=BOX_FREQ_MAX;
+      if(typeof update==='function') update();
+    }
   }
   if(typeof _segIdxPinned!=='undefined') _segIdxPinned=false;
   if(typeof _recomputeSpecSegments==='function') _recomputeSpecSegments();

@@ -605,6 +605,13 @@ def check_browser(B, br):
             e1 = padb_bands.auto_bands(wx, tag, 4)
             check("TR-ZOOM[%s]: view %s offers Auto Zoom Bands == auto_bands of the data's x, and Re-split inside the top band makes sub-bands of only that window's %d x" % (tag, f.stem, len(wx)),
                   same_bands(z0, exp_z) and same_bands(z1, e1) and not verrs, (z0, z1, e1, verrs[:1]))
+            # Full range puts the window back to every x, in EVERY view (the box plot keeps it in box_freq_lo/hi -- it was left narrowed)
+            pg.click("#padb_zoom_full")
+            pg.wait_for_timeout(1200)
+            fw = pg.evaluate("() => { var lo = document.getElementById('freq_lo_txt') || document.getElementById('box_freq_lo'), hi = document.getElementById('freq_hi_txt') || document.getElementById('box_freq_hi'); return [parseFloat(lo.value), parseFloat(hi.value), ZOOM_BANDS.map(b => [b.lo, b.hi, b.name])]; }")
+            tol = 1e-3 * max(1, scale)
+            check("TR-ZOOM[%s]: view %s -- Full range returns the frequency window to the whole data [%g..%g] and the whole-data split" % (tag, f.stem, xs_all[0], xs_all[-1]),
+                  abs(fw[0] - xs_all[0]) <= tol and abs(fw[1] - xs_all[-1]) <= tol and same_bands(fw[2], exp_z) and not verrs, (fw, verrs[:1]))
         else:
             print("  NOTE  TR-ZOOM[%s]: view %s has the stepper but no in-page Auto Zoom Bands" % (tag, f.stem))
         pg.close()
