@@ -260,10 +260,12 @@ class PandasDataSet:
         Called from main() after bands are loaded."""
         self.band_counts, self.max_band_rows = [], 0
         x = self.df["x"]
-        for b in self.bands:
-            n = int(((x >= b["lo"]) & (x <= b["hi"])).sum())
+        for b, closed in zip(self.bands, padb_bands.closed_top(self.bands)):
+            m = (x >= b["lo"]) & ((x <= b["hi"]) if closed else (x < b["hi"]))   # lo <= x < hi; the top band keeps its upper edge
+            n = int(m.sum())
             self.band_counts.append(n)
             b["count"] = n
+            b["wlo"], b["whi"] = (float(x[m].min()), float(x[m].max())) if n else (None, None)
         self.max_band_rows = max(self.band_counts) if self.band_counts else 0
 
     def meta(self):
@@ -355,9 +357,11 @@ class DuckDataSet(_CoreDataset):
     meta = PandasDataSet.meta
 
     def compute_band_counts(self):
-        self.band_counts = self.count_in_bands(self.bands)
-        for b, n in zip(self.bands, self.band_counts):
-            b["count"] = n
+        stats = self.band_stats(self.bands)
+        self.band_counts = [s[0] for s in stats]
+        for b, s in zip(self.bands, stats):
+            b["count"] = s[0]
+            b["wlo"], b["whi"] = s[1], s[2]
         self.max_band_rows = max(self.band_counts) if self.band_counts else 0
 
     # -- PandasDataSet-shaped wrappers over the core's FilterSpec ---------------------------------
@@ -404,6 +408,11 @@ class DuckDataSet(_CoreDataset):
         r = self._all(f"SELECT count(*), count(DISTINCT x) FROM {src} WHERE {w}", args)[0]
         nc = int(self._all(cond, args)[0][0]) if cond else 1
         return int(r[0]), int(r[1]), max(1, nc)
+
+    def band_xs(self, flo, fhi, filt=None):
+        """Distinct x values of the band under the filter (what a custom plot actually holds), ascending."""
+        w, args = self._filt_where(flo, fhi, filt if filt else FilterSpec.from_dict({}))
+        return [float(r[0]) for r in self._all(f"SELECT DISTINCT x FROM pts WHERE {w} ORDER BY x", args)]
 
     def band_table(self, flo, fhi, filt=None):
         """Raw rows (all original columns) with x in [flo,fhi], as a pyarrow Table.
@@ -577,7 +586,11 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
     <b id="vtitle">Band view</b> <span id="vstatus" style="color:#666"></span>
     <button onclick="document.getElementById('viewwrap').style.display='none'" style="float:right">Close</button>
     <button id="savebtn" onclick="saveView()" style="float:right;margin-right:8px"
-      title="Save this band view as ONE html file (plotting library included) beside the parquet, so it opens from a share with no server. It is a snapshot of the page as built for the current window and filters; adjustments you make inside the page are not saved.">Save view</button>
+      title="Save this band view as ONE html file (plotting library included) beside the parquet, so it opens from a share with no server. It is a snapshot of what you see now: the main page's window and filters, plus the settings you changed inside the plot (its filters, zoomed x range, table view), so a colleague opens it where you stopped.">Save view</button>
+    <button id="drillbtn" onclick="drillInto()" style="float:right;margin-right:8px"
+      title="Drill into this plot's current x window: the main page's window becomes what you have zoomed to in this plot, and this plot is rebuilt from the main data for just that window (so its filters, bands and statistics describe only it). Use Back to return to the previous window.">Drill into this window</button>
+    <button id="drillback" onclick="drillBack()" style="float:right;margin-right:8px;display:none"
+      title="Return to the window before the last drill.">Back (previous window)</button>
     <span id="savemsg" style="float:right;margin-right:10px;color:#060"></span>
   </div>
   <div style="position:relative">
@@ -730,7 +743,7 @@ function buildBands(){
     if(heavy) btn.style.color='#b26a00';
     btn.style.marginRight='6px';
     if(!n){ btn.disabled=true; btn.classList.add('band-empty'); btn.style.opacity='0.45'; btn.style.cursor='not-allowed'; }
-    else btn.onclick=ax?(()=>setCarrierBand(i)):(()=>setBand(b.lo,b.hi));
+    else btn.onclick=ax?(()=>setCarrierBand(i)):(()=>setBand(b.wlo!=null?b.wlo:b.lo,b.whi!=null?b.whi:b.hi));   // the band's real window: first..last point with lo <= x < hi
     bb.appendChild(btn);
   });
   if(META.slow_band_warn){
@@ -870,7 +883,7 @@ function setBand(lo,hi){
 let _segs=[], _segIdx=-1;
 async function _segLoad(reset){
   const basis=document.getElementById('segbasis').value;
-  if(basis==='band'){ _segs=(META.bands||[]).map(b=>({lo:b.lo,hi:b.hi,name:b.name})); }
+  if(basis==='band'){ _segs=(META.bands||[]).map(b=>({lo:(b.wlo!=null?b.wlo:b.lo),hi:(b.whi!=null?b.whi:b.hi),name:b.name})); }
   else { try{ const r=await (await fetch('/api/segments')).json(); _segs=(r.spec||[]); }catch(e){ _segs=[]; } }
   if(reset) _segIdx=-1;
   const info=document.getElementById('seginfo');
@@ -1253,11 +1266,51 @@ async function forceEstimate(){
     lb.title=_estBase+'\n\n'+(r.ok?r.text:('No estimate: '+(r.error||'unavailable')));
   }catch(e){ if(seq===_estSeq) lb.title=_estBase; }
 }
+var _drillStack=[];
+async function drillInto(){
+  // Burrow down: the plot's current x window becomes the main page's window, and the custom plot is rebuilt for it.
+  var m=document.getElementById('savemsg'), w=null, lo=null, hi=null;
+  try{ w=document.getElementById('vframe').contentWindow; }catch(e){}
+  var cap=captureInPlot();
+  if(cap.xrange){ lo=cap.xrange[0]; hi=cap.xrange[1]; if(cap.xtype==='log'){ lo=Math.pow(10,lo); hi=Math.pow(10,hi); } }
+  else if(w){ var a=w.document.getElementById('box_freq_lo'), b=w.document.getElementById('box_freq_hi');
+    if(a&&b&&a.value!==''&&b.value!==''){ lo=+a.value; hi=+b.value; } }
+  var flo=parseFloat(document.getElementById('flo').value), fhi=parseFloat(document.getElementById('fhi').value);
+  if(isFinite(flo)&&isFinite(fhi)&&lo!==null){ lo=Math.max(lo,flo); hi=Math.min(hi,fhi); }
+  if(lo===null||hi===null||!(hi>lo)){ m.style.color='#c00'; m.textContent='nothing to drill into: this plot has no x window yet'; return; }
+  if(isFinite(flo)&&isFinite(fhi)&&Math.abs(lo-flo)<1e-12*Math.max(1,Math.abs(flo))&&Math.abs(hi-fhi)<1e-12*Math.max(1,Math.abs(fhi))){
+    m.style.color='#666'; m.textContent='already showing the whole window: zoom the plot first, then drill'; return; }
+  _drillStack.push([document.getElementById('flo').value,document.getElementById('fhi').value]);
+  document.getElementById('drillback').style.display='';
+  document.getElementById('flo').value=lo; document.getElementById('fhi').value=hi;
+  m.style.color='#060'; m.textContent='drilled into '+fmtRange(lo,hi);
+  await update(); if(_curView) openView(_curView);
+}
+async function drillBack(){
+  var s=_drillStack.pop(); if(!s) return;
+  document.getElementById('flo').value=s[0]; document.getElementById('fhi').value=s[1];
+  if(!_drillStack.length) document.getElementById('drillback').style.display='none';
+  var m=document.getElementById('savemsg'); m.style.color='#060'; m.textContent='back to '+fmtRange(s[0],s[1]);
+  await update(); if(_curView) openView(_curView);
+}
+function captureInPlot(){
+  // What the custom plot looks like right now: its remembered controls (filters, table mode, ...) and the x range on screen.
+  var out={state:{},xrange:null,xtype:null};
+  try{
+    var w=document.getElementById('vframe').contentWindow, k0=w.STATE_KEY;
+    for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i);
+      if(k&&((k0&&k.indexOf(k0)===0)||(w.GF_KEY&&k===w.GF_KEY))) out.state[k]=localStorage.getItem(k); }
+    var gd=w.document.getElementById('plot'), xa=gd&&gd._fullLayout&&gd._fullLayout.xaxis;
+    if(xa&&(xa.type==='linear'||xa.type==='log')&&xa.range){ out.xrange=[+xa.range[0],+xa.range[1]]; out.xtype=xa.type; }
+  }catch(e){}
+  return out;
+}
 async function saveView(){
   var m=document.getElementById('savemsg'); if(!_lastViewQS){ m.textContent=''; return; }
   m.style.color='#666'; m.textContent='saving...';
   try{
-    var r=await (await fetch('/api/save-view?'+_lastViewQS)).json();
+    var cap=captureInPlot();
+    var r=await (await fetch('/api/save-view?'+_lastViewQS,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cap)})).json();
     m.style.color=r.ok?'#060':'#c00';
     m.textContent=r.ok?('saved: '+r.path):('not saved: '+(r.error||'error'));
     m.title=r.ok?('Sidecar (filters, window, bands): '+r.sidecar):'';
@@ -1746,10 +1799,55 @@ def _inherited_html(spec, forced: bool = False) -> str:
             (' <b style="color:#b26a00">Rendered with the size guard overridden (may be slow / heavy).</b>' if forced else '') + '</div>')
 
 
-def _with_inherited(text: str, spec, forced: bool = False) -> str:
-    """Put the inherited-filters strip right after <body ...> (a page without one is returned unchanged)."""
+def _with_inherited(text: str, spec, forced: bool = False, captured: str = "") -> str:
+    """Put the inherited-filters strip right after <body ...> (a page without one is returned unchanged). `captured` (a saved
+    snapshot) adds one line saying the in-plot settings at the moment of saving came with it."""
     m = re.search(r"<body[^>]*>", text, re.I)
-    return text if not m else text[:m.end()] + _inherited_html(spec, forced) + text[m.end():]
+    if not m:
+        return text
+    strip = _inherited_html(spec, forced)
+    if captured:
+        import html as _h
+        strip = strip[:-len("</div>")] + ' <b style="color:#0a5">Saved snapshot: ' + _h.escape(captured) + '</b></div>'
+    return text[:m.end()] + strip + text[m.end():]
+
+
+def _clean_capture(cap) -> dict | None:
+    """What the browser sent about the plot as the user left it: {state: {localStorage key -> value}, xrange: [lo, hi]|None,
+    xtype: 'linear'|'log'|...}. Only plain strings under a padb_ key, size-capped; anything else is dropped (the file is
+    written to disk and later opened by other people, so nothing here is trusted)."""
+    if not isinstance(cap, dict):
+        return None
+    st = {}
+    total = 0
+    for k, v in (cap.get("state") or {}).items() if isinstance(cap.get("state"), dict) else []:
+        if isinstance(k, str) and isinstance(v, str) and k.startswith("padb_") and len(k) < 400 and len(v) < 200000:
+            total += len(k) + len(v)
+            if total > 3_000_000:
+                break
+            st[k] = v
+    xr = cap.get("xrange")
+    if not (isinstance(xr, list) and len(xr) == 2 and all(isinstance(a, (int, float)) and not isinstance(a, bool) and abs(a) < 1e300 for a in xr)):
+        xr = None
+    xt = cap.get("xtype") if cap.get("xtype") in ("linear", "log") else None
+    return {"state": st, "xrange": xr, "xtype": xt}
+
+
+def _apply_capture(text: str, cap: dict, snap_id: str) -> str:
+    """Make the saved page open where the user stopped: seed the page's remembered controls (once per snapshot, so a viewer's own later
+    changes in their browser stick) and open on the captured x range."""
+    if cap.get("xrange") and cap.get("xtype") in ("linear", "log"):
+        lo, hi = cap["xrange"]
+        if cap["xtype"] == "log":
+            lo, hi = 10.0 ** lo, 10.0 ** hi
+        text = re.sub(r"var X_WINDOW=[^;\n]*;", lambda _m: "var X_WINDOW=%s;" % json.dumps([lo, hi]), text, count=1)
+    if cap.get("state"):
+        seed = ("<script>(function(){try{var mk='padb_snap_'+%s;if(localStorage.getItem(mk))return;var S=%s;"
+                "for(var k in S){localStorage.setItem(k,S[k]);}localStorage.setItem(mk,'1');}catch(e){}})();</script>"
+                % (json.dumps(snap_id), json.dumps(cap["state"]).replace("</", "<\\/")))
+        m = re.search(r"<head[^>]*>", text, re.I)
+        text = (text[:m.end()] + seed + text[m.end():]) if m else (seed + text)
+    return text
 
 
 def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
@@ -1829,6 +1927,28 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     if _m.get("x_unit"):
         cfg["x_unit"] = _m["x_unit"]
     cfg["_x_window"] = [float(flo), float(fhi)]   # the plots open on the main plot's x range
+    # TWO band categories in a custom plot. Named bands = the MAIN page's bands, with the main page's own ranges (a band with no data
+    # in this plot is greyed out); never the preset/auto starter padb_v2 would otherwise invent for a scratch folder. Auto Zoom Bands =
+    # sub-ranges of the data THIS plot holds (to step into it); an offset axis gets none, as on the main page.
+    try:
+        xb = [] if getattr(DS, "band_axis", None) else [dict(b) for b in (DS.bands or []) if "lo" in b and "hi" in b]
+    except Exception:
+        xb = []
+    cfg["_named_bands"] = xb
+    cfg["_named_bands_path"] = str(BANDS_PATH) if (BANDS_PATH and xb) else ""
+    cfg["_zoom_bands"] = []
+    try:
+        if not padb_bands._is_offset_axis(_m.get("x_label")):
+            xs = DS.band_xs(flo, fhi, filt) if hasattr(DS, "band_xs") else [x for x in DS.distinct_x() if flo <= x <= fhi]
+            cfg["_zoom_bands"] = padb_bands.auto_bands(xs, _m.get("x_unit") or "", target=4)
+    except Exception:
+        cfg["_zoom_bands"] = []
+    # Some views key their remembered controls (browser localStorage) on results_dir alone, and the viewer serves every band from one
+    # origin: with a shared name a box plot reopened on a NEW band restored the previous band's frequency range (a range outside this
+    # band's data -> one empty category, "no data"). Scope the name to exactly what the page was built from, so a page only ever
+    # remembers its own tweaks and always opens on the main page's current settings.
+    import hashlib
+    cfg["results_dir"] = "viewer_band_" + hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:12]
     if view == "boxplot" and not full:
         cfg["box_drop_points"] = True   # lite: exact stats, no per-point overlay
     if len(DS.sites) >= 2:
@@ -1923,14 +2043,20 @@ def api_view():
     return Response(_with_inherited(Path(path).read_text(encoding="utf-8"), spec, force and n > _effective_band_cap()), mimetype="text/html")
 
 
-def _save_view_files(view: str, spec: FilterSpec, full: bool, html_path: str, n: int, forced: bool = False) -> tuple[Path, Path]:
+def _save_view_files(view: str, spec: FilterSpec, full: bool, html_path: str, n: int, forced: bool = False,
+                     capture: dict | None = None) -> tuple[Path, Path]:
     """Write the band view as ONE self-contained html (the viewer's /plotly.js reference replaced by the library itself)
     plus a sidecar json saying exactly what it was built from. Returns (html, sidecar)."""
     outdir = Path(DS.path).parent / "saved_views"
     outdir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", "%s_%g_%g_%s" % (view, spec.lo, spec.hi, stamp))
-    text = _with_inherited(Path(html_path).read_text(encoding="utf-8"), spec, forced)
+    note = ""
+    if capture and (capture.get("state") or capture.get("xrange")):
+        note = "opens with the in-plot settings (window, filters, table view) you had when you saved it"
+    text = _with_inherited(Path(html_path).read_text(encoding="utf-8"), spec, forced, note)
+    if note:
+        text = _apply_capture(text, capture, stem)
     ref = '<script src="/plotly.js"></script>'
     if ref in text:
         i = text.index(ref)
@@ -1943,12 +2069,16 @@ def _save_view_files(view: str, spec: FilterSpec, full: bool, html_path: str, n:
         "parquet": Path(DS.path).name, "engine": type(DS).__name__, "rows_in_band": int(n),
         "filters": spec.to_dict(), "bands_file": str(BANDS_PATH) if BANDS_PATH else None,
         "limit_overrides": _limits_list(DS), "self_contained": ref not in text,
-        "note": "Snapshot of the page as built for these filters; adjustments made inside the page are not part of it.",
+        "captured_in_plot": bool(note),
+        "in_plot_x_range": (capture or {}).get("xrange"),
+        "in_plot_settings": sorted(k for k in ((capture or {}).get("state") or {})) if note else [],
+        "note": ("Snapshot of the page as built for these filters, plus the in-plot settings (window, filters, table view) at the moment of saving."
+                 if note else "Snapshot of the page as built for these filters; adjustments made inside the page are not part of it."),
     }, indent=2, default=str), encoding="utf-8")
     return html, side
 
 
-@app.route("/api/save-view")
+@app.route("/api/save-view", methods=["GET", "POST"])
 def api_save_view():
     view = request.args.get("view", "boxplot")
     try:
@@ -1961,7 +2091,8 @@ def api_save_view():
         path, n = _render_view_band(view, spec.lo, spec.hi, full=full, filt=_filt_of(spec), force=force)
         if not path or not os.path.exists(path):
             return jsonify({"ok": False, "error": "render produced no output"}), 500
-        html, side = _save_view_files(view, spec, full, path, n, force and n > _effective_band_cap())
+        cap = _clean_capture(request.get_json(silent=True)) if request.method == "POST" else None
+        html, side = _save_view_files(view, spec, full, path, n, force and n > _effective_band_cap(), cap)
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
     return jsonify({"ok": True, "path": str(html), "sidecar": str(side), "bytes": html.stat().st_size})

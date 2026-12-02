@@ -20,7 +20,7 @@ the bands is exercised).
   TR-BUSY    a slow user-triggered update shows an 'Updating plot...' chip (deferred, still correct); fast pages and programmatic calls never defer
   TR-LEGEND  Legend: Right / Below the plot -- horizontal under the plot, remembered
   TR-BANDBTN a button per named band beside Segment by (disabled when empty); a click steps to that band in every view
-  TR-BANDS   a named-band step shows exactly the points inside [lo, hi] (both edges inclusive), band by band; the viewer
+  TR-BANDS   a named-band step shows exactly the points inside [lo, hi] (lo <= x < hi, the top band keeps its upper edge), band by band; the viewer
              engines (DuckDB, pandas) count the same rows; the spec-segment edges are the truth's step positions
   TR-LIMITS  a limit override (edges inclusive, later range wins) gives the effective limit the truth says
   TR-UNC     the database's datasheet spec and ONE rolled-up uncertainty (spec = limit + uncertainty) are carried through
@@ -153,8 +153,10 @@ def write_parquet(path, scale=1.0, unit="MHz", ov=None):
 
 
 def band_rows(t, lo, hi, scale):
-    """Truth: rows with x in [lo, hi] (MHz band edges, both inclusive), x scaled to the data unit."""
-    return t[(t["x"] >= lo * scale) & (t["x"] <= hi * scale)]
+    """Truth: rows with lo <= x < hi (MHz band edges, x scaled to the data unit); the TOP band (the one reaching the highest edge) keeps its
+    upper edge. A point exactly on a shared edge therefore belongs to the band above only (reported: 3.2 GHz lit both Mid and High)."""
+    top = max(b[2] for b in BANDS_MHZ)
+    return t[(t["x"] >= lo * scale) & ((t["x"] <= hi * scale) if hi == top else (t["x"] < hi * scale))]
 
 
 # ---------------------------------------------------------------------------------------------------- build
@@ -401,7 +403,7 @@ def check_browser(B, br):
             continue
         exp = band_rows(t, lo, hi, scale)
         got = page.evaluate(_COUNT_JS)
-        check("TR-BANDS[%s]: band %-4s [%g..%g] MHz shows %d points == truth (both edges inclusive)" % (tag, name, lo, hi, len(exp)),
+        check("TR-BANDS[%s]: band %-4s [%g..%g] MHz shows %d points == truth (lo <= x < hi; the top band keeps its upper edge)" % (tag, name, lo, hi, len(exp)),
               got == len(exp), (got, len(exp), r))
         page.evaluate(_PF_JS, "failing")
         gf = page.evaluate(_COUNT_JS)
@@ -538,6 +540,13 @@ def check_limits(B):
           set(at(7.999999)["Upper_Limit"]) == {-55.0} and set(at(3200.000001)["Upper_Limit"]) == {-49.0})
 
 
+def _real_window(b):
+    """The window the UI sets for a band (first..last point with lo <= x < hi); a band holding no point gets a window outside the data."""
+    if b.get("wlo") is not None:
+        return b["wlo"], b["whi"]
+    return b["hi"] * 10 + 1, b["hi"] * 10 + 2
+
+
 def check_viewer(B):
     """TR-VIEWER: the large-dataset viewer's two engines count the same rows per band and find the same spec stairs as the truth."""
     import padb_viewer as PV
@@ -557,11 +566,11 @@ def check_viewer(B):
         exp = [len(band_rows(t, lo, hi, scale)) for _n, lo, hi in BANDS_MHZ]
         check("TR-VIEWER[%s/%s]: bands converted to the data unit (%s): edges %s" % (tag, eng, D.x_unit, [round(b["lo"], 3) for b in D.bands]),
               [round(b["lo"] / scale, 6) for b in D.bands] == [lo for _n, lo, _h in BANDS_MHZ], [b["lo"] for b in D.bands])
-        check("TR-VIEWER[%s/%s]: rows per band %s == truth (a point ON a shared edge counts in both bands)" % (tag, eng, exp), D.band_counts == exp, (D.band_counts, exp))
+        check("TR-VIEWER[%s/%s]: rows per band %s == truth (a point ON a shared edge belongs to the band above only)" % (tag, eng, exp), D.band_counts == exp, (D.band_counts, exp))
         if hasattr(D, "band_row_count"):
-            got = [D.band_row_count(b["lo"], b["hi"]) for b in D.bands]
+            got = [D.band_row_count(*_real_window(b)) for b in D.bands]
             check("TR-VIEWER[%s/%s]: the raw band slice the band views are built from has the same rows" % (tag, eng), got == exp, (got, exp))
-        fails = [D.scatter(b["lo"], b["hi"], [], 10 ** 7, None, "fail", None)["n_total"] for b in D.bands]
+        fails = [D.scatter(*_real_window(b), [], 10 ** 7, None, "fail", None)["n_total"] for b in D.bands]
         expf = [int(band_rows(t, lo, hi, scale)["fail"].sum()) for _n, lo, hi in BANDS_MHZ]
         check("TR-VIEWER[%s/%s]: failing rows per band %s == truth" % (tag, eng, expf), fails == expf, (fails, expf))
         segs = D.spec_segments()

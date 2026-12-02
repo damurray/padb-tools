@@ -13,6 +13,11 @@ checked against an independent pandas oracle over the same parquet:
   INV-XUNIT  a Hz-offset sweep: band views name the real axis/unit (not the MHz default); a 'Center Frequency' condition is a main-page filter
   INV-UNITS  frequency x values read in Hz/kHz/MHz/GHz/THz on the main window (buttons, tooltips, stepper, view title); other axes keep their unit
   INV-INHERIT every custom plot opens with a strip naming the main-page filters it inherited
+  INV-TYPES  the viewer features hold across measurement types (dBc spur, dBm power, phase-noise offset, non-frequency x)
+  INV-EDGE   a point on a shared band edge belongs to the band above only (lo <= x < hi); the top band keeps its upper edge
+  INV-CAPTURE Save view captures the in-plot filters + zoomed x range; a fresh browser opens where you stopped
+  INV-XSTATE a custom plot never inherits another band's remembered controls
+  INV-XRESET Reset / Reset axes on a custom plot returns to the main window; box plot Zoom out widens x as well as y
   INV-XWIN   a band view opens on the main plot's x range (the window) in every frequency-x view
   INV-SAVE   Save view: one self-contained html + sidecar under <results>/saved_views; opens from disk with the network refused
              and draws the same filtered points; a bad spec is refused; the button reports the file
@@ -152,10 +157,12 @@ def main() -> int:
               meta["rows"] == len(df) and meta["n_serials"] == 3, (meta["rows"], meta["n_serials"]))
         xs_all = sorted(df["Frequency (MHz)"].unique())
         want_bands = []
+        top_hi = max(b["hi"] for b in meta["bands"])
         for b in meta["bands"]:
-            m = (df["Frequency (MHz)"] >= b["lo"]) & (df["Frequency (MHz)"] <= b["hi"])   # edges inclusive both ends (same as the window)
+            # edge rule: lo <= x < hi, and the TOP band keeps its upper edge (a row on a shared edge belongs to the band above only)
+            m = (df["Frequency (MHz)"] >= b["lo"]) & ((df["Frequency (MHz)"] <= b["hi"]) if b["hi"] == top_hi else (df["Frequency (MHz)"] < b["hi"]))
             want_bands.append(int(m.sum()))
-        check("INV-ORA-BANDS: per-band counts == oracle (edge row counted in both bands)", meta["band_counts"] == want_bands,
+        check("INV-ORA-BANDS: per-band counts == oracle (edge rule lo <= x < hi, top band keeps its upper edge)", meta["band_counts"] == want_bands,
               (meta["band_counts"], want_bands))
         check("INV-ORA-BANDS teeth: bands are not all equal", len(set(want_bands)) > 1)
         # limit stairs: first limit in file order at each x, contiguous runs along x
@@ -406,13 +413,17 @@ def main() -> int:
         # INV-SEG (named bands)
         page.select_option("#segbasis", "band")
         bands = [(0.0, 150.0), (150.0, 320.0), (320.0, 400.0)]
-        for i, (lo, hi) in enumerate(bands):
+        for i, (blo, bhi) in enumerate(bands):
+            # the band's REAL window: first..last data point with blo <= x < bhi (the top band keeps its upper edge)
+            _fx = df["Frequency (MHz)"]
+            _in = _fx[(_fx >= blo) & ((_fx <= bhi) if bhi == 400.0 else (_fx < bhi))]
+            lo, hi = (float(_in.min()), float(_in.max())) if len(_in) else (blo, bhi)
             page.evaluate("_segStep(1)")
             page.wait_for_timeout(1300)
             win = page.evaluate("[parseFloat(flo.value), parseFloat(fhi.value)]")
             xs = page.evaluate("(()=>{let a=[];document.getElementById('plot').data.forEach(t=>t.x.forEach(v=>a.push(v)));return a})()")
             inside = all(lo - 1e-6 <= x <= hi + 1e-6 for x in xs)
-            want = int(((df["Frequency (MHz)"] >= lo) & (df["Frequency (MHz)"] <= hi)).sum()) > 0
+            want = len(_in) > 0
             check("INV-SEG band %d: window applied" % (i + 1), abs(win[0] - lo) < 1e-6 and abs(win[1] - hi) < 1e-6, win)
             check("INV-SEG band %d: plotted x inside the band, non-empty" % (i + 1),
                   inside and (len(xs) > 0) == want, "n=%d" % len(xs))
@@ -528,7 +539,9 @@ def main() -> int:
         page.evaluate("_segStep(1)")
         page.wait_for_timeout(1500)
         w3 = page.evaluate("[parseFloat(flo.value), parseFloat(fhi.value)]")
-        check("INV-PERSIST: Next continues from the restored band (-> High)", w3 == [320.0, 400.0], w3)
+        _fx3 = df["Frequency (MHz)"]
+        _hi3 = _fx3[_fx3 >= 320.0]
+        check("INV-PERSIST: Next continues from the restored band (-> High, its real window)", w3 == [float(_hi3.min()), float(_hi3.max())], w3)
 
         # Reset all clears it
         with page.expect_navigation():
@@ -711,6 +724,270 @@ def main() -> int:
         bp.evaluate("() => Plotly.relayout('plot', {'xaxis.autorange': true})")
         bp.wait_for_timeout(500)
 
+        # INV-XRESET: Reset (the modebar's Reset axes, and the view's own Reset button) on a custom plot returns to the MAIN PAGE's window,
+        # not the data's own extent -- in every frequency-x view
+        xrs = {}
+        for vname in ("scatter", "stat_summary", "summary"):
+            bp.goto(base + "/view?view=%s&full=0&spec=%s" % (vname, urllib.parse.quote(json.dumps({"lo": 100, "hi": 320}))), timeout=600000)
+            bp.wait_for_selector("#plot .main-svg", timeout=180000)
+            bp.wait_for_timeout(1500)
+            bp.evaluate("() => Plotly.relayout('plot', {'xaxis.range': [150, 200]})")
+            bp.wait_for_timeout(700)
+            zoomed = bp.evaluate("() => document.getElementById('plot')._fullLayout.xaxis.range.map(Number)")
+            if vname == "scatter":
+                bp.click('#plot .modebar-btn[data-title="Reset axes"]')
+            else:
+                bp.evaluate("() => resetFilters()")
+            bp.wait_for_timeout(1500)
+            xrs[vname] = (zoomed, bp.evaluate("() => document.getElementById('plot')._fullLayout.xaxis.range.map(Number)"))
+        check("INV-XRESET: after zooming in, Reset (scatter: the modebar's Reset axes; stat_summary / summary: their Reset button) goes back to the main window [100, 320]",
+              all(abs(z[0] - 150) < 1e-6 and abs(r_[0] - 100) < 1e-6 and abs(r_[1] - 320) < 1e-6 for z, r_ in xrs.values()), xrs)
+        bp.goto(base + "/view?view=scatter&full=0&spec=" + urllib.parse.quote(json.dumps({"lo": 100, "hi": 320})), timeout=600000)
+        bp.wait_for_selector("#plot .main-svg", timeout=180000)
+        bp.wait_for_timeout(1500)
+        bp.evaluate("() => Plotly.relayout('plot', {'xaxis.range': [150, 200]})")
+        bp.wait_for_timeout(500)
+        bp.evaluate("() => resetFilters()")
+        bp.wait_for_timeout(1500)
+        rb = bp.evaluate("() => document.getElementById('plot')._fullLayout.xaxis.range.map(Number)")
+        check("INV-XRESET: the view's own Reset button also returns to the main window", abs(rb[0] - 100) < 1e-6 and abs(rb[1] - 320) < 1e-6, rb)
+        # box plot: the modebar Zoom out widens the x axis (the frequency filter) as well as Y
+        bp.goto(base + "/view?view=boxplot&full=1&spec=" + urllib.parse.quote(json.dumps({"lo": 0, "hi": 400})), timeout=600000)
+        bp.wait_for_selector("#plot .main-svg", timeout=180000)
+        bp.wait_for_timeout(1500)
+        ncat = bp.evaluate("() => BOX_FREQ_ORDER.length")
+        bp.evaluate("() => Plotly.relayout('plot', {'xaxis.range': [3, 5]})")
+        bp.wait_for_timeout(1200)
+        f1 = bp.evaluate("() => [+document.getElementById('box_freq_lo').value, +document.getElementById('box_freq_hi').value, document.getElementById('plot')._fullLayout.xaxis.categoryarray.length]")
+        bp.click('#plot .modebar-btn[data-title="Zoom out"]')
+        bp.wait_for_timeout(1500)
+        f2 = bp.evaluate("() => [+document.getElementById('box_freq_lo').value, +document.getElementById('box_freq_hi').value, document.getElementById('plot')._fullLayout.xaxis.categoryarray.length]")
+        check("INV-XRESET: box plot -- zooming into 3 of %d boxes narrows the x axis; the modebar Zoom out then WIDENS the x axis (more boxes), not only Y" % ncat,
+              f1[2] == 3 and f2[2] > f1[2] and f2[0] <= f1[0] and f2[1] >= f1[1], (ncat, f1, f2))
+
+        # INV-ZOOM: a custom plot has TWO band categories -- the main page's Named bands (the main ranges, unchanged) and Auto Zoom Bands
+        # (sub-ranges of the data in THIS plot, clearly labelled) -- both in the Segment by dropdown of every view
+        mb = json.loads(urllib.request.urlopen(base + "/api/meta").read())["bands"]
+        zres = {}
+        for vname in ("scatter", "stat_summary", "summary", "boxplot"):
+            bp.goto(base + "/view?view=%s&full=1&spec=%s" % (vname, urllib.parse.quote(json.dumps({"lo": 100, "hi": 320}))), timeout=600000)
+            try:
+                bp.wait_for_selector("#plot .main-svg", timeout=60000)
+            except Exception:  # noqa: BLE001
+                print("ZOOM PAGE DID NOT DRAW:", vname, berrs[-3:], flush=True)
+                raise
+            bp.wait_for_timeout(1500)
+            zres[vname] = bp.evaluate("""() => ({named: NAMED_BANDS.map(b => [b.name, b.lo, b.hi]), zoom: ZOOM_BANDS.map(b => [b.lo, b.hi]),
+                opts: [...document.getElementById('segKeySel').options].map(o => o.value + '=' + o.textContent),
+                row: (document.getElementById('padb_zoom_btns') || {}).textContent || '', nz: document.querySelectorAll('.padb_zoom_btn').length})""")
+        want_named = [[b["name"], b["lo"], b["hi"]] for b in mb]
+        zv = zres["scatter"]
+        check("INV-ZOOM: every view carries the main page's Named bands with the MAIN ranges unchanged (not a preset/auto invention)",
+              all(v["named"] == want_named for v in zres.values()) and len(want_named) >= 2, (want_named, {k: v["named"] for k, v in zres.items()}))
+        check("INV-ZOOM: Auto Zoom Bands are sub-ranges of THIS plot's data (inside the window 100..320, at least 2, and not the main bands)",
+              all(len(v["zoom"]) >= 2 and all(100 <= a and b <= 320 for a, b in v["zoom"]) and [[n[1], n[2]] for n in v["named"]] != v["zoom"] for v in zres.values()), {k: v["zoom"] for k, v in zres.items()})
+        check("INV-ZOOM: the Segment by dropdown offers BOTH 'Named bands' and 'Auto Zoom Bands (this plot only)', and the zoom row says it is this plot only and not the main page's bands",
+              all(any(o.startswith("bands=Named") for o in v["opts"]) and any(o.startswith("zoom=Auto Zoom Bands") for o in v["opts"])
+                  and "this plot only" in v["row"] and "not the main page" in v["row"] and v["nz"] == len(v["zoom"]) for v in zres.values()), zres)
+        # clicking an auto zoom band steps the frequency window to exactly that sub-range (outward rounding) and shows it in the label
+        bp.goto(base + "/view?view=scatter&full=1&spec=" + urllib.parse.quote(json.dumps({"lo": 100, "hi": 320})), timeout=600000)
+        bp.wait_for_selector("#plot .main-svg", timeout=180000)
+        bp.wait_for_timeout(1500)
+        zb = bp.evaluate("() => ZOOM_BANDS[1]")
+        bp.click(".padb_zoom_btn >> nth=1")
+        bp.wait_for_timeout(1200)
+        zst = bp.evaluate("() => ({lo: +document.getElementById('freq_lo_txt').value, hi: +document.getElementById('freq_hi_txt').value, key: _segKey, rng: document.getElementById('plot')._fullLayout.xaxis.range.map(Number)})")
+        check("INV-ZOOM: clicking an Auto Zoom Band steps the window to that band (frequency boxes and plot axis both match it) under Segment by 'zoom'",
+              zst["key"] == "zoom" and zb["lo"] - 1.01 <= zst["lo"] <= zb["lo"] + 1e-3 and zb["lo"] < zst["hi"] <= zb["hi"] + 1e-3 and abs(zst["rng"][0] - zst["lo"]) < 1.01 and abs(zst["rng"][1] - zst["hi"]) < 1.01, (zb, zst))
+
+        # INV-DRILL: "Drill into this window" makes the plot's current x window the main page's window and rebuilds the custom plot for it; Back returns
+        dp = browser.new_page()
+        dp.goto(base + "/", timeout=60000)
+        dp.wait_for_selector("#plot .main-svg", timeout=120000)
+        dp.evaluate("() => openView('scatter')")
+        dp.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0", timeout=300000)
+        dp.wait_for_timeout(1200)
+        w0 = dp.evaluate("() => [document.getElementById('flo').value, document.getElementById('fhi').value]")
+        dp.evaluate("() => document.getElementById('vframe').contentWindow.Plotly.relayout('plot', {'xaxis.range': [160, 250]})")
+        dp.wait_for_timeout(900)
+        dp.click("#drillbtn")
+        dp.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0 && document.getElementById('vtitle').textContent.indexOf('160') >= 0", timeout=300000)
+        dp.wait_for_timeout(1200)
+        w1 = dp.evaluate("() => ({flo: +document.getElementById('flo').value, fhi: +document.getElementById('fhi').value, back: document.getElementById('drillback').style.display, "
+                         "strip: document.getElementById('vframe').contentDocument.getElementById('padb_inherited').textContent, "
+                         "x: document.getElementById('vframe').contentWindow.document.getElementById('plot')._fullLayout.xaxis.range.map(Number)})")
+        dp.click("#drillback")
+        dp.wait_for_function("() => document.getElementById('drillback').style.display === 'none'", timeout=30000)
+        dp.wait_for_timeout(800)
+        w2 = dp.evaluate("() => [document.getElementById('flo').value, document.getElementById('fhi').value]")
+        check("INV-DRILL: Drill sets the main window to the zoomed plot's [160, 250], rebuilds the custom plot for it (its strip names that window and its axis opens on it), and shows Back",
+              abs(w1["flo"] - 160) < 1e-6 and abs(w1["fhi"] - 250) < 1e-6 and w1["back"] != "none" and "window 160 to 250" in w1["strip"]
+              and abs(w1["x"][0] - 160) < 1e-6 and abs(w1["x"][1] - 250) < 1e-6, (w0, w1))
+        check("INV-DRILL: Back returns the main window to what it was before the drill and hides Back", w2 == w0, (w0, w2))
+        dp.close()
+
+        # INV-XSTATE: a box plot reopened after ANOTHER band was tweaked must not inherit that band's remembered frequency range
+        # (reported: one empty category, "no data"). Visit band B, tweak band A so its remembered range is B's last box, visit B again.
+        def box_cats(win):
+            bp.goto(base + "/view?view=boxplot&full=1&spec=" + urllib.parse.quote(json.dumps(win)), timeout=600000)
+            bp.wait_for_selector("#plot .main-svg", timeout=180000)
+            bp.wait_for_timeout(1200)
+            return bp.evaluate("() => [BOX_FREQ_MAX, BOX_FREQ_ORDER.length, document.getElementById('plot')._fullLayout.xaxis.categoryarray.length]")
+        b1 = box_cats({"lo": 0, "hi": 150})
+        box_cats({"lo": 0, "hi": 400})
+        bp.evaluate("(m) => { document.getElementById('box_freq_lo').value = m; document.getElementById('box_freq_hi').value = m; update(); saveState(); }", b1[0])
+        bp.wait_for_timeout(800)
+        b2 = box_cats({"lo": 0, "hi": 150})
+        check("INV-XSTATE: band B reopened after band A was tweaked still shows ALL of its %d boxes (A's remembered range is not inherited)" % b1[1],
+              b1[2] == b1[1] and b2[2] == b2[1] == b1[1] and b1[1] > 1, (b1, b2))
+
+        # INV-EDGE: a point exactly on a shared band edge belongs to the band ABOVE only (lo <= x < hi; the top band keeps its upper edge).
+        # Reported: with 3.2 GHz as the edge of Mid (375-3200) and High (3200-20000), picking High lit BOTH buttons in a custom plot.
+        d6 = tmp / "d6"
+        d6.mkdir()
+        import pandas as _pd6
+        _pd6.DataFrame([{"Group": "Serial Number: US1  Frequency (MHz): %d" % x, "Frequency (MHz)": float(x), "Level (dBc)": -60.0 - x,
+                         "Upper Limit": -50.0, "Test Step": "Room"} for x in range(1, 11)]).to_parquet(d6 / "d6.parquet")
+        (d6 / "padb_viewer_bands.json").write_text(json.dumps({"unit": "MHz", "bands": [{"name": "A", "lo": 1, "hi": 5}, {"name": "B", "lo": 5, "hi": 10}]}))
+        srv6 = subprocess.Popen([sys.executable, str(HERE / "padb_viewer.py"), str(d6), "--port", "8792", "--no-open"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE))
+        try:
+            b6 = "http://127.0.0.1:8792"
+            for _ in range(60):
+                try:
+                    urllib.request.urlopen(b6 + "/api/meta", timeout=5).read()
+                    break
+                except Exception:  # noqa: BLE001
+                    time.sleep(0.5)
+            m6 = json.loads(urllib.request.urlopen(b6 + "/api/meta").read())
+            bb = {b["name"]: b for b in m6["bands"]}
+            check("INV-EDGE: counts follow lo <= x < hi (A holds 1..4 = 4 points, B holds 5..10 = 6 points incl. its upper edge) and each band reports its real window (A 1..4, B 5..10)",
+                  bb["A"]["count"] == 4 and bb["B"]["count"] == 6 and (bb["A"]["wlo"], bb["A"]["whi"]) == (1.0, 4.0) and (bb["B"]["wlo"], bb["B"]["whi"]) == (5.0, 10.0), bb)
+            et = None
+            ep = browser.new_page()
+            ep.goto(b6 + "/")
+            ep.wait_for_selector("#plot .main-svg", timeout=60000)
+            ep.wait_for_timeout(800)
+            ep.click("#bands button >> nth=1")
+            ep.wait_for_timeout(1500)
+            win_b = ep.evaluate("() => [+document.getElementById('flo').value, +document.getElementById('fhi').value]")
+            ep.click("#bands button >> nth=0")
+            ep.wait_for_timeout(1500)
+            win_a = ep.evaluate("() => [+document.getElementById('flo').value, +document.getElementById('fhi').value]")
+            ep.close()
+            check("INV-EDGE: picking a band on the main page sets the window to its real window: B -> [5, 10], A -> [1, 4] (A's own edge 5 belongs to B, so A's window stops at its last point)",
+                  win_b == [5.0, 10.0] and win_a == [1.0, 4.0], (win_b, win_a))
+            live = {}
+            for nm, win in (("B", {"lo": 5, "hi": 10}), ("A", {"lo": 1, "hi": 4})):
+                bp.goto(b6 + "/view?view=scatter&full=1&spec=" + urllib.parse.quote(json.dumps(win)), timeout=600000)
+                bp.wait_for_selector("#plot .main-svg", timeout=120000)
+                bp.wait_for_timeout(1000)
+                live[nm] = bp.evaluate("() => ({on: [...document.querySelectorAll('.padb_band_btn')].filter(b => !b.disabled).map(b => b.dataset.band), n: DATA.length, "
+                                       "segs: PADB_bandSegs('bands').map(s => [s.name, s.lo, s.hi])})")
+            check("INV-EDGE: in a custom plot opened on band B only B's button is active (A is greyed: its upper edge is not its point); on A only A's, and A's step window ends at its last point",
+                  live["B"]["on"] == ["B"] and live["A"]["on"] == ["A"] and live["B"]["n"] == 6 and live["A"]["n"] == 4
+                  and live["A"]["segs"] == [["A", 1, 4]] and live["B"]["segs"] == [["B", 5, 10]], live)
+            et = bp.evaluate("() => [PADB_edgeTxt(8, 'hi'), PADB_edgeTxt(7.999999, 'hi'), PADB_edgeTxt(44.53125, 'lo'), PADB_edgeTxt(3200, 'lo'), PADB_edgeTxt(0.009, 'lo')]")
+            check("INV-EDGE: a window edge written to a frequency box is exact when it is not a whole thousandth (7.999999 stays 7.999999, never rounded up to the edge 8) and neat when it is",
+                  et == ["8.000", "7.999999", "44.53125", "3200.000", "0.009"], et)
+        finally:
+            srv6.terminate()
+
+        # INV-TYPES: the new viewer features hold across MEASUREMENT TYPES, not just the one fixture: a dBc spur table (limits, two
+        # temperatures), a dBm power table (one-sided lower limit), a phase-noise offset sweep (Hz, carrier as a condition) and a
+        # non-frequency x axis (volts). Every custom view must draw with no page error, a saved snapshot must reopen the same way,
+        # and the band categories must follow the axis rules (an offset axis gets none; a frequency or other axis gets Auto Zoom Bands).
+        def fam_rows(kind):
+            rr = []
+            if kind == "spur":
+                for ser in ("US1", "US2", "US3"):
+                    for step in ("Room", "55.0 Deg C"):
+                        for f in (10, 50, 100, 400, 900, 2000, 3200, 4500, 8000):
+                            rr.append({"Group": "Serial Number: %s  Mode: A  Frequency (MHz): %d" % (ser, f), "Frequency (MHz)": float(f),
+                                       "Spur Level (dBc)": -60.0 - f / 400.0 + (3 if ser == "US3" and f == 3200 else 0),
+                                       "Upper Limit": -55.0 if f < 400 else -50.0, "Test Step": step})
+            elif kind == "power":
+                for ser in ("US1", "US2", "US3"):
+                    for step in ("Room", "55.0 Deg C"):
+                        for f in (10, 100, 500, 1000, 3200, 6000, 12000, 20000):
+                            rr.append({"Group": "Serial Number: %s  Mode: A  Frequency (MHz): %d" % (ser, f), "Frequency (MHz)": float(f),
+                                       "Max Power (dBm)": 18.0 - f / 4000.0 - (5 if ser == "US2" and f == 20000 else 0),
+                                       "Lower Limit": 15.0, "Test Step": step})
+            elif kind == "offset":
+                for cf in (1000, 3000):
+                    for ser in ("US1", "US2"):
+                        for off in (10, 100, 1000, 10000, 100000, 1000000):
+                            rr.append({"Group": "Center Frequency (MHz): %d  Serial Number: %s  Frequency Offset (Hz): %d" % (cf, ser, off),
+                                       "Frequency Offset (Hz)": float(off), "Phase Noise (dBc/Hz)": -80.0 - 15 * math.log10(off) - cf / 1e3,
+                                       "Upper Limit": -85.0, "Test Step": "Room"})
+            else:
+                for ser in ("US1", "US2", "US3"):
+                    for v in (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0):
+                        rr.append({"Group": "Serial Number: %s  Mode: A  Vgg (V): %s" % (ser, v), "Vgg (V)": v,
+                                   "Drain Current (mA)": 20.0 + 10 * v + (2 if ser == "US2" else 0), "Upper Limit": 55.0, "Test Step": "Room"})
+            return rr
+        import math as _m_types
+        math = _m_types
+        fam_ok = {}
+        for fi, (fam, views, port) in enumerate((("spur", ("scatter", "boxplot", "stat_summary", "summary", "distribution", "env_coverage"), 8781),
+                                                  ("power", ("scatter", "boxplot", "stat_summary", "summary", "distribution", "env_coverage"), 8782),
+                                                  ("offset", ("scatter", "boxplot", "stat_summary", "summary"), 8783),
+                                                  ("volts", ("scatter", "boxplot", "stat_summary", "summary"), 8784))):
+            dfm = tmp / ("fam_" + fam)
+            dfm.mkdir()
+            import pandas as _pdf
+            _pdf.DataFrame(fam_rows(fam)).to_parquet(dfm / (fam + ".parquet"))
+            sf = subprocess.Popen([sys.executable, str(HERE / "padb_viewer.py"), str(dfm), "--port", str(port), "--no-open"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE))
+            try:
+                bf = "http://127.0.0.1:%d" % port
+                for _ in range(80):
+                    try:
+                        urllib.request.urlopen(bf + "/api/meta", timeout=5).read()
+                        break
+                    except Exception:  # noqa: BLE001
+                        time.sleep(0.5)
+                mf = json.loads(urllib.request.urlopen(bf + "/api/meta").read())
+                spf = urllib.parse.quote(json.dumps({"lo": mf["x_min"], "hi": mf["x_max"]}))
+                fp = browser.new_page()
+                ferrs = []
+                fp.on("pageerror", lambda e, ferrs=ferrs: ferrs.append(str(e)))
+                drew, info = {}, {}
+                for vname in views:
+                    ferrs.clear()
+                    fp.goto(bf + "/view?view=%s&full=1&spec=%s" % (vname, spf), timeout=600000)
+                    try:
+                        fp.wait_for_selector(".main-svg", timeout=90000)
+                        fp.wait_for_timeout(700)
+                        drew[vname] = True if not ferrs else ferrs[:2]
+                    except Exception as _e:  # noqa: BLE001
+                        drew[vname] = "no plot: %s | page says: %s | %s" % (str(_e)[:40], fp.inner_text("body")[:300].replace(chr(10), " "), ferrs[:2])
+                    if vname == "scatter":
+                        info = fp.evaluate("() => ({named: NAMED_BANDS.length, zoom: ZOOM_BANDS.length, x: X_UNIT})")
+                fp.close()
+                exp_zoom = fam != "offset"
+                fam_ok[fam] = (all(v is True for v in drew.values()), drew, info, exp_zoom)
+                check("INV-TYPES[%s]: every custom view draws with no page error (%s)" % (fam, ", ".join(views)), all(v is True for v in drew.values()), drew)
+                check("INV-TYPES[%s]: band categories follow the axis (%s)" % (fam, "offset axis: none of either" if fam == "offset" else "Auto Zoom Bands present"),
+                      (info.get("zoom", 0) == 0 and info.get("named", 0) == 0) if fam == "offset" else info.get("zoom", 0) >= 2, info)
+                # a saved snapshot of the scatter reopens: draws, no page error, says it is a snapshot
+                sv_f = json.loads(urllib.request.urlopen(bf + "/api/save-view?view=scatter&full=1&spec=" + spf, timeout=600).read())
+                cx = browser.new_context()
+                cx.route("http://**/*", lambda route: route.abort())
+                cpf = cx.new_page()
+                cperrs = []
+                cpf.on("pageerror", lambda e, cperrs=cperrs: cperrs.append(str(e)))
+                cpf.goto(Path(sv_f["path"]).as_uri(), timeout=600000)
+                try:
+                    cpf.wait_for_selector(".main-svg", timeout=90000)
+                    snap_ok = not cperrs
+                except Exception:  # noqa: BLE001
+                    snap_ok = False
+                cx.close()
+                check("INV-TYPES[%s]: the saved snapshot opens from disk (offline) and draws with no page error" % fam, snap_ok and sv_f.get("ok") is True, (sv_f, cperrs[:2]))
+            finally:
+                sf.terminate()
+
         # INV-XUNIT: a Hz OFFSET sweep with a 'Center Frequency' condition: the band views name the real axis and unit (Hz), not the
         # "Frequency (MHz)" default, and the carrier is a selectable filter on the main page
         d3 = tmp / "d3"
@@ -754,6 +1031,12 @@ def main() -> int:
                 import re as _re3
                 got3[vname] = (_re3.findall(r'var X_LABEL=[^;\n]*', h3), _re3.findall(r'var X_UNIT=[^;\n]*', h3),
                                _re3.findall(r'id="freq_hi_txt"[^>]*>&nbsp;([A-Za-z]+)', h3), "Frequency (MHz)" in h3.split("var DATA", 1)[0].split("<body", 1)[-1][:60000])
+            zb3 = {}
+            for vname in ("scatter", "boxplot"):
+                h3b = urllib.request.urlopen(b3 + "/view?view=%s&full=0&spec=%s" % (vname, sp3), timeout=600).read().decode()
+                zb3[vname] = (_re3.findall(r'var NAMED_BANDS=[^;\n]*', h3b), _re3.findall(r'var ZOOM_BANDS=[^;\n]*', h3b))
+            check("INV-ZOOM: an OFFSET axis (phase noise) gets neither Named bands nor Auto Zoom Bands in its custom plots (empty lists)",
+                  all(v == (["var NAMED_BANDS=[]"], ["var ZOOM_BANDS=[]"]) for v in zb3.values()), zb3)
             check("INV-XUNIT: every band view (scatter, stat_summary, summary) says 'Frequency Offset (Hz)' / Hz on its title axis, its freq max box and its constants -- never the MHz default",
                   all(v[0] == ['var X_LABEL="Frequency Offset (Hz)"'] and v[1] == ['var X_UNIT="Hz"'] and v[2] == ["Hz"] for v in got3.values()), got3)
         finally:
@@ -978,6 +1261,44 @@ def main() -> int:
               len(after) == before + 1 and any(Path(msg.split("saved:", 1)[1].strip()).name == x.name for x in after), (msg, before, len(after)))
         mp.close()
 
+        # INV-CAPTURE: Save view captures what is ON SCREEN (the in-plot filters + the zoomed x range), not just how the page was built:
+        # opened in a brand-new browser (empty storage, network refused) it opens where you stopped
+        cp = browser.new_page()
+        cp.goto(base + "/", timeout=60000)
+        cp.wait_for_selector("#plot .main-svg", timeout=120000)
+        cp.evaluate("() => openView('scatter')")
+        cp.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0", timeout=300000)
+        cp.wait_for_timeout(1500)
+        cp.evaluate("() => { var w = document.getElementById('vframe').contentWindow; w.document.querySelector('input[name=\"scat_flt\"][value=\"failing\"]').click(); }")
+        cp.wait_for_timeout(600)
+        cp.evaluate("() => document.getElementById('vframe').contentWindow.Plotly.relayout('plot', {'xaxis.range': [160, 250]})")
+        cp.wait_for_timeout(1200)
+        live_flt = cp.evaluate("() => document.getElementById('vframe').contentWindow.document.querySelector('input[name=\"scat_flt\"]:checked').value")
+        cp.click("#savebtn")
+        cp.wait_for_function("() => document.getElementById('savemsg').textContent.indexOf('saved:') === 0", timeout=300000)
+        cap_path = Path(cp.inner_text("#savemsg").split("saved:", 1)[1].strip())
+        cp.close()
+        cctx = browser.new_context()
+        cctx.route("http://**/*", lambda route: route.abort())
+        cpg = cctx.new_page()
+        cerrs = []
+        cpg.on("pageerror", lambda e: cerrs.append(str(e)))
+        cpg.goto(cap_path.as_uri(), timeout=600000)
+        try:
+            cpg.wait_for_selector("#plot .main-svg", timeout=60000)
+        except Exception:  # noqa: BLE001
+            print("CAPTURE PAGE DID NOT DRAW; page errors:", cerrs[:3], flush=True)
+            raise
+        cpg.wait_for_timeout(1500)
+        got = cpg.evaluate("() => ({flt: document.querySelector('input[name=\"scat_flt\"]:checked').value, x: document.getElementById('plot')._fullLayout.xaxis.range.map(Number), strip: (document.getElementById('padb_inherited') || {}).textContent || ''})")
+        cctx.close()
+        side_c = json.loads(cap_path.with_suffix(".json").read_text(encoding="utf-8"))
+        check("INV-CAPTURE: opened fresh from disk, the saved page has the in-plot filter (Failing only), the zoomed x range [160, 250], and says it is a snapshot with those settings",
+              live_flt == "failing" and got["flt"] == "failing" and abs(got["x"][0] - 160) < 1e-6 and abs(got["x"][1] - 250) < 1e-6 and "Saved snapshot" in got["strip"],
+              (live_flt, got))
+        check("INV-CAPTURE: the sidecar says the in-plot settings were captured, with the x range and the setting names",
+              side_c.get("captured_in_plot") is True and side_c.get("in_plot_x_range") and len(side_c.get("in_plot_settings") or []) > 0, side_c)
+
         # the same band through the ONE-spec form (what the UI now sends)
         bp.goto(base + "/view?view=scatter&full=0&spec=" + urllib.parse.quote(json.dumps(
             {"lo": 150, "hi": 320, "conds": {aid: ["TRUE"]}})), timeout=600000)
@@ -1075,7 +1396,8 @@ def main() -> int:
               or [(b["name"], b["lo"], b["hi"]) for b in saved["bands"]] == sorted(want, key=lambda t: t[1]),
               saved)
         live = api("/api/bands")
-        oracle = [int(((fcol >= b["lo"]) & (fcol <= b["hi"])).sum()) for b in live["bands"]]
+        _top = max(b["hi"] for b in live["bands"])
+        oracle = [int(((fcol >= b["lo"]) & ((fcol <= b["hi"]) if b["hi"] == _top else (fcol < b["hi"]))).sum()) for b in live["bands"]]
         check("INV-BANDEDIT: live band counts == oracle for the NEW edges", live["band_counts"] == oracle,
               (live["band_counts"], oracle))
         check("INV-BANDEDIT teeth: the edit really changed the Mid count",
@@ -1092,7 +1414,7 @@ def main() -> int:
             page.wait_for_timeout(900)
             seen.append(page.evaluate("[parseFloat(flo.value), parseFloat(fhi.value)]"))
         check("INV-BANDEDIT: the stepper visits the edited bands in order",
-              seen == [[b["lo"], b["hi"]] for b in live["bands"]], (seen, live["bands"]))
+              seen == [[b["wlo"], b["whi"]] for b in live["bands"]], (seen, live["bands"]))
         # invalid edit in the UI: error shown, nothing saved
         page.fill("#betbl .berow:nth-child(2) .be_lo", "999")
         page.click("#bandedit button:has-text('Apply')")

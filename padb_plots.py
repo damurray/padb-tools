@@ -438,8 +438,8 @@ function setFreqBand(lo,hi){
      only rows sit on its own edges then filters to nothing -- the plot goes
      empty on a "Segment by: Limit" step (David 2026-09-29, single-site AMC2).
      Same outward-rounding rule Reset/freqStep already use. */
-  document.getElementById('freq_lo_txt').value=(Math.floor(loV*1000)/1000).toFixed(3);
-  document.getElementById('freq_hi_txt').value=(Math.ceil(hiV*1000)/1000).toFixed(3);
+  document.getElementById('freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(loV,'lo'):(Math.floor(loV*1000)/1000).toFixed(3));
+  document.getElementById('freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(hiV,'hi'):(Math.ceil(hiV*1000)/1000).toFixed(3));
   var log=isLogX();
   Plotly.relayout('plot',{'xaxis.range':log?[Math.log10(Math.max(loV,1e-9)),Math.log10(Math.max(hiV,1e-9))]:[loV,hiV]});
   update();
@@ -1494,7 +1494,7 @@ function segTab(dir){
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
-  if(_segKey!=='bands') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* Real bug reported by the user (2026-08-31): a Y range pinned by
      Autoscale Y (or a manual drag-zoom) for the PREVIOUS segment's data
      silently persisted onto the NEW segment after tabbing -- correct for
@@ -1560,7 +1560,7 @@ function _recomputeSpecSegments(){
     return true;
   });
   var mask=getSpecMaskByKey(groupFiltered,_segKey);
-  _specSegments=(_segKey==='bands'&&typeof PADB_bandSegs==='function')?PADB_bandSegs():getSpecSegments(mask.hi,mask.lo);
+  _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(mask.hi,mask.lo);
   }
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
@@ -1608,8 +1608,8 @@ function _zoomSyncFreq(lo,hi){
   var s1=document.getElementById('freq_lo'),s2=document.getElementById('freq_hi');
   var loV=Math.max(parseFloat(s1.min),lo),hiV=Math.min(parseFloat(s2.max),hi);
   s1.value=loV;s2.value=hiV;
-  document.getElementById('freq_lo_txt').value=(Math.floor(loV*1000)/1000).toFixed(3);   /* outward: the filter must CONTAIN the visible zoom (a nearest-3dp round hid points inside the axis) */
-  document.getElementById('freq_hi_txt').value=(Math.ceil(hiV*1000)/1000).toFixed(3);
+  document.getElementById('freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(loV,'lo'):(Math.floor(loV*1000)/1000).toFixed(3));   /* outward: the filter must CONTAIN the visible zoom (a nearest-3dp round hid points inside the axis) */
+  document.getElementById('freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(hiV,'hi'):(Math.ceil(hiV*1000)/1000).toFixed(3));
   update();
 }
 function _onPlotRelayout(ed){
@@ -2785,7 +2785,7 @@ def _build_av_freq_html(df: pd.DataFrame, cfg: dict, title: str) -> str:
     x_unit    = cfg.get("x_unit", "MHz")
     y_lim     = cfg.get("y_lim")
     log_x_cfg = cfg.get("log_x", None)   # None = auto-detect
-    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands"))
+    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
 
     group_cols = _detect_group_cols(df)
 
@@ -3185,6 +3185,7 @@ def _build_av_freq_html(df: pd.DataFrame, cfg: dict, title: str) -> str:
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var ZOOM_BANDS={json.dumps((cfg or {}).get('_zoom_bands') or [])};",
         f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
     ])
@@ -3656,8 +3657,8 @@ function setFreqBand(lo,hi){
      only rows sit on its own edges then filters to nothing -- the plot goes
      empty on a "Segment by: Limit" step (David 2026-09-29, single-site AMC2).
      Same outward-rounding rule Reset/freqStep already use. */
-  document.getElementById('freq_lo_txt').value=(Math.floor(loV*1000)/1000).toFixed(3);
-  document.getElementById('freq_hi_txt').value=(Math.ceil(hiV*1000)/1000).toFixed(3);
+  document.getElementById('freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(loV,'lo'):(Math.floor(loV*1000)/1000).toFixed(3));
+  document.getElementById('freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(hiV,'hi'):(Math.ceil(hiV*1000)/1000).toFixed(3));
   update();
 }
 function applyFilters(data){
@@ -3831,7 +3832,7 @@ function _recomputeSpecSegments(){
     return true;
   });
   var mask=getSpecMaskByKey(groupFiltered,_segKey);
-  _specSegments=(_segKey==='bands'&&typeof PADB_bandSegs==='function')?PADB_bandSegs():getSpecSegments(mask.hi,mask.lo);
+  _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(mask.hi,mask.lo);
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -4536,27 +4537,62 @@ function PADB_freqHints(){
 (function(){ function go(){ try{ PADB_freqHints(); }catch(e){} } 
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ go(); setInterval(go,300); });
   else { go(); setInterval(go,300); } })();
+/* The text a band / segment step writes into a frequency min/max box. A window edge that is a whole thousandth reads neatly (3 decimals);
+   any other edge (a data point 7.999999 just under a band edge 8, a spec stair at 44.53125) is written EXACTLY, never rounded: the old
+   outward 3-decimal round could not tell 7.999999 from the edge 8, so stepping into the band below pulled in the edge point that belongs to
+   the band above. An exact value never clips a point (it parses back to the identical number). */
+function PADB_edgeTxt(v,side){
+  v=Number(v); if(!isFinite(v)) return String(v);
+  var k=v*1000, r=Math.round(k);
+  if(Math.abs(k-r)<1e-6) return (r/1000).toFixed(3);
+  return String(v);
+}
 function PADB_hasNamedBands(){ return typeof NAMED_BANDS!=='undefined'&&NAMED_BANDS&&NAMED_BANDS.length>0; }
-function PADB_bandSegs(){
+function PADB_hasZoomBands(){ return typeof ZOOM_BANDS!=='undefined'&&ZOOM_BANDS&&ZOOM_BANDS.length>0; }
+function PADB_bandSegs(key){
+  var BL=(key==='zoom')?((typeof ZOOM_BANDS!=='undefined')?ZOOM_BANDS:[]):((typeof NAMED_BANDS!=='undefined')?NAMED_BANDS:[]);
   /* Named-band "segments" for the segment stepper, clamped to the data's x range
      (FREQ_MIN/FREQ_MAX / BOX_FREQ_MIN.. when present) so a band with no data in this
      view is dropped. hiValue/loValue null -> _segLabelText shows the band name only. */
   var out=[];
-  if(!PADB_hasNamedBands()) return out;
+  if(!BL||!BL.length) return out;
   var xmin=(typeof FREQ_MIN!=='undefined')?FREQ_MIN:((typeof BOX_FREQ_MIN!=='undefined')?BOX_FREQ_MIN:-Infinity);
   var xmax=(typeof FREQ_MAX!=='undefined')?FREQ_MAX:((typeof BOX_FREQ_MAX!=='undefined')?BOX_FREQ_MAX:Infinity);
-  /* A band is a step only if it holds at least one data point: bands are inclusive at BOTH edges, so a point sitting exactly on an
-     edge (e.g. the single point at 8.0 of a band that ends at 8) counts and keeps its band (clamped to that one x), while a band with
-     no point at all -- outside the data, or in a gap inside it -- is not offered (the viewer greys the same bands out). */
+  /* EDGE RULE (same as padb_bands.closed_top and the viewer's SQL): a band owns its LOWER edge but not its UPPER one (lo <= x < hi), so a
+     point exactly on a shared edge belongs to the band ABOVE only; the TOP band (reaching the highest edge) keeps its upper edge. A band
+     is a step only if it holds at least one data point (a band with none -- outside the data, or in a gap -- is not offered; the viewer
+     greys out the same bands), and its window ends at its LAST point, so stepping into it never pulls in the next band's edge point. */
+  var topHi=-Infinity; BL.forEach(function(b){ var h=Number(b.hi); if(h>topHi) topHi=h; });
   var xs=(typeof FREQ_VALS!=='undefined'&&FREQ_VALS&&FREQ_VALS.length)?FREQ_VALS:((typeof BOX_FREQ_VALS!=='undefined'&&BOX_FREQ_VALS&&BOX_FREQ_VALS.length)?BOX_FREQ_VALS:null);
-  NAMED_BANDS.forEach(function(b){
-    var lo=Math.max(Number(b.lo),xmin), hi=Math.min(Number(b.hi),xmax);
+  BL.forEach(function(b){
+    var blo=Number(b.lo), bhi=Number(b.hi), closed=(bhi===topHi);
+    var lo=Math.max(blo,xmin), hi=Math.min(bhi,xmax);
+    if(xs){
+      var last=-Infinity, any=false;
+      for(var i=0;i<xs.length;i++){ var x=xs[i]; if(x>=blo&&(closed?x<=bhi:x<bhi)){ any=true; if(x>last) last=x; } }
+      if(!any) return;
+      if(!closed) hi=Math.min(hi,last);
+    }
     if(!(isFinite(lo)&&isFinite(hi)&&hi>=lo)) return;
-    if(xs&&!xs.some(function(x){return x>=Number(b.lo)&&x<=Number(b.hi);})) return;
     out.push({lo:lo,hi:hi,name:String(b.name||''),hiValue:null,loValue:null});
   });
   out.sort(function(a,b){return a.lo-b.lo;});
   return out;
+}
+function PADB_zoomTip(){
+  return 'Auto Zoom Bands split ONLY the data in this plot into a few ranges (made from the x values it holds) so you can step '
+    +'into it. They are NOT the named bands of the main page and not the band file: those are the Named bands option.';
+}
+function PADB_ensureZoomOption(){
+  if(!PADB_hasZoomBands()) return;
+  var sel=document.getElementById('segKeySel'); if(!sel) return;
+  var have=false;
+  for(var i=0;i<sel.options.length;i++){ if(sel.options[i].value==='zoom'){ sel.options[i].title=PADB_zoomTip(); have=true; break; } }
+  if(!have){ var o=document.createElement('option'); o.value='zoom'; o.textContent='Auto Zoom Bands (this plot only)'; o.title=PADB_zoomTip(); sel.appendChild(o); }
+  if(!sel._padbZoomTipHook){ sel._padbZoomTipHook=true;
+    sel.addEventListener('change',function(){ if(sel.value==='zoom') sel.title=PADB_zoomTip(); }); }
+  if(sel.value==='zoom') sel.title=PADB_zoomTip();
+  PADB_bandButtons();
 }
 function PADB_bandTip(){
   /* Hover help for the "Named bands" option -- notes the band file is user-editable and
@@ -4569,6 +4605,7 @@ function PADB_bandTip(){
     +'x-axis into named chunks (not limited to RF frequency).'+loc;
 }
 function PADB_ensureBandOption(){
+  PADB_ensureZoomOption();
   /* Add the "Named bands" option to the view's Segment-by dropdown once, if bands
      are present. No-op when the control or bands are absent. The option (and the
      select while it's selected) carries a hover tooltip noting the file is editable
@@ -4590,6 +4627,7 @@ function PADB_ensureBandOption(){
   PADB_bandButtons();
 }
 function PADB_bandButtons(){
+  PADB_zoomButtons();
   /* One button per named band (the SAME band file as the viewer's main-page Bands buttons, in file order), next to the
      "Segment by" control. A band with no data in this view is greyed out and disabled (the viewer greys the same bands).
      Click = Segment by "Named bands" + step to that band, through the normal stepper (segKeyChange/segTab), so the
@@ -4620,9 +4658,38 @@ function PADB_bandButtons(){
     btn.onclick=function(){ PADB_pickBand(btn.getAttribute('data-band')); };
   });
 }
-function PADB_pickBand(name){
+function PADB_zoomButtons(){
+  /* A second row, only when the viewer gave this plot Auto Zoom Bands: sub-ranges of THIS plot's own data. Clearly labelled as such --
+     they are not the main page's Named bands (the row above). Same stepper, so window / plot / tables stay coupled. */
+  if(!PADB_hasZoomBands()) return;
+  var sel=document.getElementById('segKeySel'); if(!sel) return;
+  var host=document.getElementById('padb_zoom_btns');
+  if(!host){
+    host=document.createElement('div'); host.id='padb_zoom_btns';
+    host.style.cssText='margin:3px 0 0 0;font-size:12px';
+    var anchor=document.getElementById('padb_band_btns')||((sel.closest?sel.closest('label'):null)||sel.parentNode);
+    if(anchor&&anchor.parentNode) anchor.parentNode.insertBefore(host,anchor.nextSibling); else sel.parentNode.appendChild(host);
+  }
+  var live=PADB_bandSegs('zoom'), liveNames={};
+  live.forEach(function(s){ liveNames[s.name]=true; });
+  var act=(typeof _segKey!=='undefined'&&_segKey==='zoom'&&typeof _specSegments!=='undefined'&&typeof _segIdx!=='undefined'&&_specSegments[_segIdx])?_specSegments[_segIdx].name:null;
+  var h='<b title="'+PADB_zoomTip().replace(/"/g,'&quot;')+'">Auto zoom bands</b> <span style="color:#777">(this plot only, not the main page bands):</span> ';
+  ZOOM_BANDS.forEach(function(b){
+    var nm=String(b.name||''), ok=!!liveNames[nm], on=(act!==null&&act===nm);
+    h+='<button type="button" class="padb_zoom_btn" data-band="'+nm.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'" '+(ok?'':'disabled ')+
+       'title="Step into '+nm.replace(/"/g,'&quot;')+' (a sub-range of the data in this plot)" '+
+       'style="margin-right:3px;padding:1px 8px;border:1px solid '+(on?'#0a7a4a':'#aaa')+';border-radius:3px;background:'+(on?'#0a7a4a':'#fff')+';color:'+(on?'#fff':(ok?'#222':'#aaa'))+';cursor:'+(ok?'pointer':'not-allowed')+'">'+
+       (typeof PADB_fmtRange==='function'?PADB_fmtRange(b.lo,b.hi):nm).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>';
+  });
+  host.innerHTML=h;
+  host.querySelectorAll('.padb_zoom_btn').forEach(function(btn){
+    btn.onclick=function(){ PADB_pickBand(btn.getAttribute('data-band'),'zoom'); };
+  });
+}
+function PADB_pickBand(name,key){
+  key=key||'bands';
   var sel=document.getElementById('segKeySel');
-  if(sel&&sel.value!=='bands'){ sel.value='bands'; segKeyChange(); }
+  if(sel&&sel.value!==key){ sel.value=key; segKeyChange(); }
   else if(typeof _recomputeSpecSegments==='function'&&typeof _segIdxPinned!=='undefined'){ _segIdxPinned=false; _recomputeSpecSegments(); }
   var segs=(typeof _specSegments!=='undefined')?_specSegments:[];
   for(var i=0;i<segs.length;i++){ if(segs[i].name===name){ _segIdx=i; break; } }
@@ -4727,6 +4794,34 @@ function PADB_updBusy(on){
   else setTimeout(wrap,0);
 })();
 """
+_XWINRESET_JS = r"""
+/* Reset / Reset axes / double-click on a custom plot (viewer band views) returns to the MAIN PAGE's x window (X_WINDOW), not the
+   data's own extent: the plot inherited that window, so "reset" means back to what the main page showed. Plotly reports every one of
+   those as a relayout with xaxis.autorange=true (the modebar and the views' own Reset buttons alike), so one listener, re-attached
+   on every newPlot/react (a purge drops it), re-applies the window. A page with no X_WINDOW (not opened from the viewer) is untouched. */
+function PADB_xwinOnRelayout(ed){
+  if(!ed||ed['xaxis.autorange']!==true) return;
+  if(typeof X_WINDOW==='undefined'||!X_WINDOW) return;
+  /* later, not now: stat_summary / env_coverage answer the same event by re-setting the band and redrawing (async), which would
+     otherwise land after this and put the data's own extent back */
+  setTimeout(function(){ try{ PADB_applyXWindow(); }catch(e){} },300);
+}
+(function(){
+  if(typeof Plotly==='undefined'||Plotly._padbXw) return; Plotly._padbXw=true;
+  ['newPlot','react'].forEach(function(fn){
+    var orig=Plotly[fn];
+    Plotly[fn]=function(gd){
+      var r=orig.apply(this,arguments);
+      try{
+        var el=(typeof gd==='string')?document.getElementById(gd):gd;
+        if(el&&el.id==='plot'&&el.on&&el.removeListener){ el.removeListener('plotly_relayout',PADB_xwinOnRelayout); el.on('plotly_relayout',PADB_xwinOnRelayout); }
+      }catch(e){}
+      return r;
+    };
+  });
+})();
+"""
+
 _FILTER_CHIP_JS = r"""
 function PADB_setFilterChip(active, resetFn, note){
   var bar=document.getElementById('padb_filter_chip'); if(!bar) return;
@@ -4772,7 +4867,7 @@ _SEGHINT_JS = r"""
    created lazily next to the "Segment by" dropdown (no per-view HTML needed).
    curKey=_segKey; curCount=_specSegments.length. typeof-guarded so the EXCLUDED
    legacy distribution() (no _COMMON_JS) is a safe no-op. */
-function PADB_segLabel(k){return {spec:'Spec',limit:'Limit',uncertainty:'Uncertainty',bands:'Named bands'}[k]||k;}
+function PADB_segLabel(k){return {spec:'Spec',limit:'Limit',uncertainty:'Uncertainty',bands:'Named bands',zoom:'Auto Zoom Bands'}[k]||k;}
 function PADB_segHint(curKey,curCount){
   var sel=document.getElementById('segKeySel'); if(!sel) return;
   var el=document.getElementById('seg_hint');
@@ -4783,7 +4878,7 @@ function PADB_segHint(curKey,curCount){
     if(lbl&&lbl.parentNode) lbl.parentNode.insertBefore(el,lbl.nextSibling); else sel.parentNode.appendChild(el);
   }
   var msg='';
-  if(curCount<2 && curKey!=='bands'
+  if(curCount<2 && curKey!=='bands' && curKey!=='zoom'
      && typeof PADB_hasNamedBands==='function' && PADB_hasNamedBands()
      && typeof PADB_bandSegs==='function'){
     var nb=PADB_bandSegs();
@@ -5050,7 +5145,7 @@ function PADB_limovBarHtml(btn){
 }
 """
 
-_COMMON_JS = _COMMON_JS + "\n" + _LOCK_JS + "\n" + _BANDSEG_JS + "\n" + _LEGEND_JS + "\n" + _BUSYUPD_JS + "\n" + _FILTER_CHIP_JS + "\n" + _PASSFAIL_JS + "\n" + _SEGHINT_JS + "\n" + _LIMOV_JS
+_COMMON_JS = _COMMON_JS + "\n" + _LOCK_JS + "\n" + _BANDSEG_JS + "\n" + _LEGEND_JS + "\n" + _BUSYUPD_JS + "\n" + _XWINRESET_JS + "\n" + _FILTER_CHIP_JS + "\n" + _PASSFAIL_JS + "\n" + _SEGHINT_JS + "\n" + _LIMOV_JS
 
 # Static loading overlay, painted before the giant data <script> parses (so the page
 # never just looks dead). Hidden by PADB_busyHide (_COMMON_JS) after the first render.
@@ -5912,7 +6007,7 @@ def _build_env_distribution_html(df: pd.DataFrame, cfg: dict, title: str) -> str
 
     x_unit = cfg.get("x_unit", "MHz")
     x_label = cfg.get("x_label", "Frequency (MHz)")
-    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands"))
+    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
 
     # -------------------------------------------------------------------------
     # 0.  KDE helpers
@@ -6283,6 +6378,7 @@ def _build_env_distribution_html(df: pd.DataFrame, cfg: dict, title: str) -> str
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var ZOOM_BANDS={json.dumps((cfg or {}).get('_zoom_bands') or [])};",
         f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var RAW_ABS={json.dumps(raw_abs)};",
@@ -6882,9 +6978,9 @@ function segTab(dir){
   /* Round OUTWARD (floor lo / ceil hi), not toFixed's round-to-nearest, so a
      boundary data point on a segment edge isn't clipped and a sparse segment
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
-  document.getElementById('dist_freq_lo_txt').value=(Math.floor(seg.lo*1000)/1000).toFixed(3);
-  document.getElementById('dist_freq_hi_txt').value=(Math.ceil(seg.hi*1000)/1000).toFixed(3);
-  if(_segKey!=='bands') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  document.getElementById('dist_freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
+  document.getElementById('dist_freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* See scatter/summary's identical segTab() fix -- a Y range pinned by
      Autoscale Y or a manual drag-zoom for the PREVIOUS segment shouldn't
      silently persist onto a genuinely different new segment. */
@@ -6984,7 +7080,7 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=(_segKey==='bands'&&typeof PADB_bandSegs==='function')?PADB_bandSegs():getSpecSegments(hiPoints,loPoints);
+  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -10132,9 +10228,9 @@ function segTab(dir){
   /* Round OUTWARD (floor lo / ceil hi), not toFixed's round-to-nearest, so a
      boundary data point on a segment edge isn't clipped and a sparse segment
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
-  document.getElementById('freq_lo_txt').value=(Math.floor(seg.lo*1000)/1000).toFixed(3);
-  document.getElementById('freq_hi_txt').value=(Math.ceil(seg.hi*1000)/1000).toFixed(3);
-  if(_segKey!=='bands') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  document.getElementById('freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
+  document.getElementById('freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* Pin BOTH axes for the new segment before update(). update() reads
      _liveAxisRange('xaxis')/('yaxis') BEFORE its own Plotly.purge(), and
      buildLayout() prefers that live range over the new freq band
@@ -10286,7 +10382,7 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=(_segKey==='bands'&&typeof PADB_bandSegs==='function')?PADB_bandSegs():getSpecSegments(hiPoints,loPoints);
+  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -10630,8 +10726,8 @@ function setFreqBand(lo,hi){
   /* Round OUTWARD (floor lo / ceil hi), not toFixed's round-to-nearest, so a
      boundary data point on a segment/band edge isn't clipped and a sparse
      segment doesn't filter to empty (David 2026-09-29). */
-  document.getElementById('freq_lo_txt').value=(Math.floor(loV*1000)/1000).toFixed(3);
-  document.getElementById('freq_hi_txt').value=(Math.ceil(hiV*1000)/1000).toFixed(3);
+  document.getElementById('freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(loV,'lo'):(Math.floor(loV*1000)/1000).toFixed(3));
+  document.getElementById('freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(hiV,'hi'):(Math.ceil(hiV*1000)/1000).toFixed(3));
   /* Relayout the x-axis to the band (log-aware) so a programmatic band set (locked
      filters, band step) moves the axis, not just the filter -- update()'s _liveAxisRange
      otherwise preserves the old pinned range and the axis stayed full (David 2026-09-24).
@@ -10844,7 +10940,7 @@ def _build_stat_summary_html(
     x_unit = cfg.get("x_unit", "MHz")
     y_lim = cfg.get("y_lim")
     log_x_cfg = cfg.get("log_x", None)
-    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands"))
+    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
 
     freq_min = float(df["Frequency_MHz"].min()) if len(df) else 0.0
     freq_max = float(df["Frequency_MHz"].max()) if len(df) else 1.0
@@ -11082,6 +11178,7 @@ def _build_stat_summary_html(
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var ZOOM_BANDS={json.dumps((cfg or {}).get('_zoom_bands') or [])};",
         f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var PRIMARY_SITE={json.dumps(primary_site if site_compare_enabled else None)};",
@@ -12561,8 +12658,8 @@ function setFreqBand(lo,hi){
   s1.value=loV;s2.value=hiV;
   /* Round OUTWARD (floor lo / ceil hi), not toFixed's round-to-nearest, so a
      boundary data point on a segment/band edge isn't clipped (David 2026-09-29). */
-  document.getElementById('ec_freq_lo_txt').value=(Math.floor(loV*1000)/1000).toFixed(3);
-  document.getElementById('ec_freq_hi_txt').value=(Math.ceil(hiV*1000)/1000).toFixed(3);
+  document.getElementById('ec_freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(loV,'lo'):(Math.floor(loV*1000)/1000).toFixed(3));
+  document.getElementById('ec_freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(hiV,'hi'):(Math.ceil(hiV*1000)/1000).toFixed(3));
   /* Relayout the x-axis to the band (log-aware) so a programmatic band set (locked
      filters, band step) moves the axis, not just the filter (David 2026-09-24).
      _ecBandRelayouting guards _onPlotRelayout so this doesn't re-enter and loop. */
@@ -12741,9 +12838,9 @@ function segTab(dir){
   /* Round OUTWARD (floor lo / ceil hi), not toFixed's round-to-nearest, so a
      boundary data point on a segment edge isn't clipped and a sparse segment
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
-  document.getElementById('ec_freq_lo_txt').value=(Math.floor(seg.lo*1000)/1000).toFixed(3);
-  document.getElementById('ec_freq_hi_txt').value=(Math.ceil(seg.hi*1000)/1000).toFixed(3);
-  if(_segKey!=='bands') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  document.getElementById('ec_freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
+  document.getElementById('ec_freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   var log=isLogX();
   /* 'yaxis.autorange':true clears any Y range pinned by Autoscale Y or a
      manual drag-zoom for the PREVIOUS segment -- see scatter/summary's
@@ -12879,7 +12976,7 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=(_segKey==='bands'&&typeof PADB_bandSegs==='function')?PADB_bandSegs():getSpecSegments(hiPoints,loPoints);
+  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -13748,6 +13845,7 @@ def _build_env_coverage_html(
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var ZOOM_BANDS={json.dumps((cfg or {}).get('_zoom_bands') or [])};",
         f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var TITLE={json.dumps(title)};",
@@ -18237,9 +18335,9 @@ function segTab(dir){
   /* Round OUTWARD (floor lo / ceil hi), not toFixed's round-to-nearest, so a
      boundary categorical box on a segment edge isn't clipped and a sparse segment
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
-  document.getElementById('box_freq_lo').value=(Math.floor(seg.lo*1000)/1000).toFixed(3);
-  document.getElementById('box_freq_hi').value=(Math.ceil(seg.hi*1000)/1000).toFixed(3);
-  if(_segKey!=='bands') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  document.getElementById('box_freq_lo').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
+  document.getElementById('box_freq_hi').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* See scatter/summary's identical segTab() fix -- a Y range pinned by
      Autoscale Y or a manual drag-zoom for the PREVIOUS segment shouldn't
      silently persist onto a genuinely different new segment. */
@@ -18298,7 +18396,7 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=(_segKey==='bands'&&typeof PADB_bandSegs==='function')?PADB_bandSegs():getSpecSegments(hiPoints,loPoints);
+  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -18366,6 +18464,17 @@ function _onPlotRelayout(ed){
   var hiIdx=Math.max(0,Math.min(order.length-1,Math.round(hi)));
   if(loIdx>hiIdx){var t=loIdx;loIdx=hiIdx;hiIdx=t;}
   var loF=_boxLabelToFreq[order[loIdx]],hiF=_boxLabelToFreq[order[hiIdx]];
+  /* ZOOM OUT (the modebar button / scroll): the range runs past the visible categories. The visible categories ARE the frequency
+     filter, so clamping to them left the x axis unchanged while Y widened; instead widen the filter by the categories the range
+     overshoots, in the full (unfiltered) category order. */
+  var _n=order.length, _exLo=Math.max(0,Math.ceil(-0.5-Math.min(lo,hi))), _exHi=Math.max(0,Math.ceil(Math.max(lo,hi)-(_n-0.5)));
+  if(_exLo>0||_exHi>0){
+    var fl=BOX_FREQ_ORDER.indexOf(order[loIdx]), fh=BOX_FREQ_ORDER.indexOf(order[hiIdx]);
+    if(fl>=0&&fh>=0){
+      var nl=Math.max(0,fl-_exLo), nh=Math.min(BOX_FREQ_ORDER.length-1,fh+_exHi);
+      loF=_boxLabelToFreq[BOX_FREQ_ORDER[nl]]; hiF=_boxLabelToFreq[BOX_FREQ_ORDER[nh]];
+    }
+  }
   if(loF===undefined||hiF===undefined) return;
   document.getElementById('box_freq_lo').value=loF;
   document.getElementById('box_freq_hi').value=hiF;
@@ -19033,6 +19142,7 @@ def _build_box_interactive_html(
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var ZOOM_BANDS={json.dumps((cfg or {}).get('_zoom_bands') or [])};",
         f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var PADB_FIELD_PREFIX={json.dumps(padb_field_prefix)};",
@@ -19293,7 +19403,7 @@ def _stat_boxplot_interactive(csv_path: Path, cfg: dict, output_html: Path) -> N
     padb_freq_field = (padb_field_prefix + ":" + _x_axis_field) if padb_field_prefix else ""
     y_lim = cfg.get("y_lim")
     lo_spec, hi_spec = _get_spec(df, cfg)
-    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands"))
+    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
 
     # Same rule as the summary view: a detected CSV limit always wins (no
     # selector). With no CSV limit, always show the live TLL-direction
@@ -19816,8 +19926,8 @@ function setFreqBand(lo,hi){
      only rows sit on its own edges then filters to nothing -- the plot goes
      empty on a "Segment by: Limit" step (David 2026-09-29, single-site AMC2).
      Same outward-rounding rule Reset/freqStep already use. */
-  document.getElementById('freq_lo_txt').value=(Math.floor(loV*1000)/1000).toFixed(3);
-  document.getElementById('freq_hi_txt').value=(Math.ceil(hiV*1000)/1000).toFixed(3);
+  document.getElementById('freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(loV,'lo'):(Math.floor(loV*1000)/1000).toFixed(3));
+  document.getElementById('freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(hiV,'hi'):(Math.ceil(hiV*1000)/1000).toFixed(3));
   var log=isLogX();
   Plotly.relayout('plot',{'xaxis.range':log?[Math.log10(Math.max(loV,1e-9)),Math.log10(Math.max(hiV,1e-9))]:[loV,hiV]});
   update();
@@ -21431,7 +21541,7 @@ function segTab(dir){
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
-  if(_segKey!=='bands') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* Real bug reported by the user (2026-08-31): a Y range pinned by
      Autoscale Y (or a manual drag-zoom) for the PREVIOUS segment's data
      silently persisted onto the NEW segment after tabbing -- correct for
@@ -21599,7 +21709,7 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=(_segKey==='bands'&&typeof PADB_bandSegs==='function')?PADB_bandSegs():getSpecSegments(hiPoints,loPoints);
+  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -22070,6 +22180,7 @@ def _build_summary_html(
         f"var GF_KEY={json.dumps('padb_v2_excluded_' + title.rsplit(' — ', 1)[0])};",
         f"var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])};",
         f"var NAMED_BANDS_PATH={json.dumps((cfg or {}).get('_named_bands_path') or '')};",
+        f"var ZOOM_BANDS={json.dumps((cfg or {}).get('_zoom_bands') or [])};",
         f"var X_WINDOW={json.dumps((cfg or {}).get('_x_window'))};",
         f"var GF_MODE_KEY={json.dumps('padb_v2_gf_mode_' + title.rsplit(' — ', 1)[0])};",
         f"var PRIMARY_SITE={json.dumps(primary_site)};",

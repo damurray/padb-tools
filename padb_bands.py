@@ -75,6 +75,21 @@ def unit_scale(cfg_unit: str, data_unit: str) -> float:
     return 1.0
 
 
+def closed_top(bands) -> list[bool]:
+    """EDGE RULE (one definition, mirrored by the viewer's SQL and the pages' JS `PADB_bandSegs`): a band owns its LOWER edge but not its
+    UPPER one -- lo <= x < hi -- so a point exactly on a shared edge (3.2 GHz between 375-3200 and 3200-20000 MHz) belongs to the band
+    above only. The TOP band (the one reaching the highest edge) keeps its upper edge, so the data's last point is not orphaned.
+    Returns, per band, whether its upper edge is included."""
+    if not bands:
+        return []
+    top = max(float(b["hi"]) for b in bands)
+    return [float(b["hi"]) == top for b in bands]
+
+
+def in_band(x: float, lo: float, hi: float, closed_hi: bool) -> bool:
+    return x >= lo and (x <= hi if closed_hi else x < hi)
+
+
 def _clean_bands(raw, scale: float) -> list[dict]:
     out = []
     for b in raw or []:

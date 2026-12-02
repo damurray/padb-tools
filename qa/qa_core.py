@@ -232,8 +232,17 @@ def main() -> int:
         check("CORE-QUERY[%s]: counts() and band_counts() == the viewer / numpy" % label,
               core.counts(full_spec) == core.n_rows
               and core.count_in_bands([{"lo": 0, "hi": 150}, {"lo": 150, "hi": 320}, {"lo": 320, "hi": 400}])
-              == [int(old._all("SELECT count(*) FROM pts WHERE x >= ? AND x <= ?", [a, b])[0][0])
-                  for a, b in ((0, 150), (150, 320), (320, 400))], label)
+              == [int(old._all("SELECT count(*) FROM pts WHERE x >= ? AND x < ?", [a, b])[0][0]) for a, b in ((0, 150), (150, 320))]
+              + [int(old._all("SELECT count(*) FROM pts WHERE x >= ? AND x <= ?", [320, 400])[0][0])], label)   # lo <= x < hi; the top band keeps its upper edge
+
+    # ---------------- CORE-EDGE: the band edge rule (padb_bands.closed_top / in_band), pure ----------------
+    import padb_bands as _pb
+    _bs = [{"lo": 1, "hi": 5}, {"lo": 5, "hi": 10}, {"lo": 12, "hi": 10}]
+    check("CORE-EDGE: only the band reaching the highest edge keeps its upper edge", _pb.closed_top(_bs[:2]) == [False, True] and _pb.closed_top([]) == [], _pb.closed_top(_bs[:2]))
+    _own = [[x for x in (4.999, 5.0, 5.001, 10.0, 10.001) if _pb.in_band(x, b["lo"], b["hi"], c)] for b, c in zip(_bs[:2], _pb.closed_top(_bs[:2]))]
+    check("CORE-EDGE: a point exactly on the shared edge belongs to the band ABOVE only; the top band keeps its upper edge", _own == [[4.999], [5.0, 5.001, 10.0]], _own)
+    check("CORE-EDGE teeth: with both edges inclusive the shared point would be in BOTH bands (the reported bug)",
+          [x for x in (4.999, 5.0) if 1 <= x <= 5] == [4.999, 5.0] and [x for x in (4.999, 5.0) if 5 <= x <= 10] == [5.0])
 
     # ---------------- CORE-LIMITS (synthetic) ----------------
     core, old = Dataset(bigq), ov.DataSet(bigq, engine="duckdb")

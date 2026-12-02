@@ -218,9 +218,19 @@ class Dataset:
         w, a = self._spec(spec).to_sql(self.dim_ids())
         return int(self._all(f"SELECT count(*) FROM pts WHERE {w}", a)[0][0])
 
+    def band_stats(self, bands):
+        """Per band (padb_bands edge rule: lo <= x < hi, the top band keeps its upper edge): (rows, first x, last x) -- the first and last
+        x are the band's REAL window (what stepping into the band shows), None when it holds no point."""
+        from padb_bands import closed_top
+        out = []
+        for b, closed in zip(bands, closed_top(bands)):
+            op = "<=" if closed else "<"
+            r = self._all(f"SELECT count(*), min(x), max(x) FROM pts WHERE x >= ? AND x {op} ?", [b["lo"], b["hi"]])[0]
+            out.append((int(r[0]), None if r[1] is None else float(r[1]), None if r[2] is None else float(r[2])))
+        return out
+
     def count_in_bands(self, bands):
-        return [int(self._all("SELECT count(*) FROM pts WHERE x >= ? AND x <= ?", [b["lo"], b["hi"]])[0][0])
-                for b in bands]
+        return [s[0] for s in self.band_stats(bands)]
 
     def spec_segments(self):
         if not self.has_limits:

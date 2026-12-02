@@ -28,6 +28,19 @@ def detect_columns(schema_names, x_override=None, value_override=None):
     group_col = lower.get("group")
     temp_col = first(lambda l: l == "test step" or "temp" in l)
     value_col = value_override
+    if not x_col:
+        # No frequency / "X value" column: a table whose swept axis has another name ("Vgg (V)", "Rate (kHz)"). PADB's own column order puts
+        # the swept x BEFORE the measured value, so take the first two columns that are neither metadata nor limit / spec / uncertainty /
+        # serial / temperature / status as x and value. Only a fallback: a table with a frequency column is read exactly as before, and
+        # `--x` / `--value` still win.
+        _skip = META_COLS | {(serial_col or "").lower(), (temp_col or "").lower()}
+        _bad = ("limit", "spec", "uncert", "tll", "ttl", "status", "datetime", "run ")
+        cand = [n for n in schema_names if n.lower() not in _skip and not any(k in n.lower() for k in _bad)]
+        if value_override:
+            cand = [n for n in cand if n != value_override]
+            x_col = cand[0] if cand else None
+        elif len(cand) >= 2:
+            x_col, value_col = cand[0], cand[1]
     if not value_col:
         skip = META_COLS | {"", (x_col or "").lower(), (serial_col or "").lower(),
                             (temp_col or "").lower()}

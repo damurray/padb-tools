@@ -1627,7 +1627,7 @@ def test_named_band_segments_crossview() -> None:
                "function PADB_ensureBandOption("):
         check(f"band-seg helper present: {fn}", fn in src)
     check("PADB_bandSegs clamps bands to the data x-range (drops non-overlapping)",
-          "Math.max(Number(b.lo),xmin)" in src and "Math.min(Number(b.hi),xmax)" in src)
+          "var lo=Math.max(blo,xmin), hi=Math.min(bhi,xmax);" in src and "if(!any) return;" in src and "closed=(bhi===topHi)" in src)
     # NAMED_BANDS injected into exactly the 6 active swept-x views (via the shared GF_KEY line).
     check("NAMED_BANDS injected into the 6 active swept-x view constants",
           src.count("var NAMED_BANDS={json.dumps((cfg or {}).get('_named_bands') or [])}") == 6,
@@ -1636,7 +1636,7 @@ def test_named_band_segments_crossview() -> None:
     check("recompute adds the Named-bands option (typeof-guarded so legacy is safe)",
           "if(typeof PADB_ensureBandOption==='function') PADB_ensureBandOption();" in src)
     check("segment build branches to PADB_bandSegs when the key is 'bands' (guarded)",
-          src.count("(_segKey==='bands'&&typeof PADB_bandSegs==='function')?PADB_bandSegs():") >= 6)
+          src.count("((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):") >= 6)
     check("default seg key falls back to 'bands' when no spec but bands exist (guarded)",
           "return (typeof PADB_hasNamedBands==='function'&&PADB_hasNamedBands())?'bands':'spec';" in src)
     check("segment label shows the band name when present",
@@ -2069,7 +2069,7 @@ def test_named_band_step_is_frequency_only() -> None:
     narrowing again); every one of the 6 calls must carry the band guard."""
     src = (HERE / "padb_plots.py").read_text(encoding="utf-8")
     # Every _segFilterCondDims(seg) call is guarded by the named-bands skip.
-    guarded = src.count("if(_segKey!=='bands') _segFilterCondDims(seg);")
+    guarded = src.count("if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);")
     check("all 6 segTab _segFilterCondDims(seg) calls carry the named-bands guard",
           guarded == 6, f"guarded={guarded}")
     # And NO unguarded call remains (the regression form: a bare call that narrows even
@@ -2202,9 +2202,9 @@ def test_setfreqband_rounds_outward() -> None:
         check(f"setFreqBand #{i+1} does not set hi text box via inward toFixed",
               bad_hi not in b and "ec_freq_hi_txt').value=hiV.toFixed(3);" not in b)
         check(f"setFreqBand #{i+1} floors the lo text box (outward)",
-              "value=(Math.floor(loV*1000)/1000).toFixed(3);" in b)
+              "(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(loV,'lo'):(Math.floor(loV*1000)/1000).toFixed(3))" in b)   # exact-or-outward, never inward
         check(f"setFreqBand #{i+1} ceils the hi text box (outward)",
-              "value=(Math.ceil(hiV*1000)/1000).toFixed(3);" in b)
+              "(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(hiV,'hi'):(Math.ceil(hiV*1000)/1000).toFixed(3))" in b)
     # Some segTab copies (stat_summary/summary?/env_coverage/distribution/boxplot)
     # write the freq FILTER directly instead of routing through setFreqBand -- those
     # must round outward too. The regression form is a filter set straight from
