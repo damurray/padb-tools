@@ -22993,6 +22993,27 @@ function _hAutoBins(vals){ if(vals.length<2) return 10; var s=vals.slice().sort(
 var _HCOLORS=['#4a78c0','#c0504a','#4aa564','#9a6fb0','#d08a34','#3aa0a0','#b05070','#7f7f2f','#5b8fd0','#d06a6a'];
 function hSetAuto(){ document.getElementById('h_binmode').value='auto'; update(); }
 function hSetManual(){ document.getElementById('h_binmode').value='manual'; update(); }
+/* Hover that names the units in each bar. A histogram trace cannot carry per-bin text, so the bars
+   keep their own (silenced) hover and an invisible bar layer on the same bins holds the serial list:
+   serial (count) per unit, failing units first and marked, at most 12 shown then "+N more". Bins use
+   the same start/size as the histogram traces, so the layer follows the filters, pass/fail and the bin count. */
+var _H_HOVER_MAX=12;
+function _hSerialHoverTraces(keys,gidx,vmin,size){
+  if(!SERIAL_LIST.length) return [];
+  return keys.map(function(k){
+    var bins={}; gidx[k].forEach(function(i){ var b=Math.floor((VALUES[i]-vmin)/size); if(b<0) b=0; var e=bins[b]||(bins[b]={n:0,u:{}}); e.n++;
+      var s=SERIAL[i]||'(no serial)', u=e.u[s]||(e.u[s]={n:0,f:0}); u.n++; if(_hFailAt(i)) u.f++; });
+    var xs=[],ys=[],txt=[];
+    Object.keys(bins).map(Number).sort(function(a,b){return a-b;}).forEach(function(b){ var e=bins[b];
+      var us=Object.keys(e.u).map(function(s){return {s:s,n:e.u[s].n,f:e.u[s].f};}).sort(function(a,b){ return (b.f>0)-(a.f>0)||b.n-a.n||(a.s<b.s?-1:1); });
+      var shown=us.slice(0,_H_HOVER_MAX).map(function(u){ return u.s+(u.n>1?' ('+u.n+')':'')+(u.f?' FAIL':''); }).join('<br>');
+      var more=us.length>_H_HOVER_MAX?'<br>+'+(us.length-_H_HOVER_MAX)+' more unit(s)':'';
+      xs.push(vmin+(b+0.5)*size); ys.push(e.n);
+      txt.push(k+'<br>'+VLABEL+': '+(vmin+b*size).toPrecision(5)+' to '+(vmin+(b+1)*size).toPrecision(5)+'<br>count: '+e.n+' in '+us.length+' unit(s)<br>'+shown+more); });
+    return {type:'bar',x:xs,y:ys,width:size*0.98,name:k,showlegend:false,meta:'serialhover',customdata:txt,
+      marker:{color:'rgba(0,0,0,0)',line:{width:0}},hovertemplate:'%{customdata}<extra></extra>'};
+  });
+}
 function _hFail(vals){ var f=0; for(var i=0;i<vals.length;i++){ if(_hIsFail(vals[i])) f++; } return f; }
 var _hGFail={};   // failing-measurement count per condition group, set by update() from each row's own limit
 /* Failing units: serial, #failing / #measured, and WHICH conditions failed. Counted
@@ -23031,13 +23052,14 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
   var vmin=Infinity,vmax=-Infinity; for(var i=0;i<vals.length;i++){ if(vals[i]<vmin)vmin=vals[i]; if(vals[i]>vmax)vmax=vals[i]; }
   if(!isFinite(vmin)){ vmin=0; vmax=1; }
   var size=(vmax-vmin)/nb; if(!(size>0)) size=1;
-  var groups={}; _hGFail={}; idx.forEach(function(i){ var k=_hCond(i); (groups[k]=groups[k]||[]).push(VALUES[i]); if(_hFailAt(i)) _hGFail[k]=(_hGFail[k]||0)+1; });
+  var groups={}; _hGFail={}; var gidx={}; idx.forEach(function(i){ var k=_hCond(i); (groups[k]=groups[k]||[]).push(VALUES[i]); (gidx[k]=gidx[k]||[]).push(i); if(_hFailAt(i)) _hGFail[k]=(_hGFail[k]||0)+1; });
   var keys=Object.keys(groups).sort();
   var multi=keys.length>1;
   var traces=keys.map(function(k,gi){ return {type:'histogram',x:groups[k],name:k,opacity:multi?0.55:0.85,
       marker:{color:_HCOLORS[gi%_HCOLORS.length],line:{width:0.5,color:'#fff'}},
       xbins:{start:vmin,end:vmax+size*0.5,size:size},autobinx:false,
-      hovertemplate:k+'<br>'+VLABEL+': %{x}<br>count: %{y}<extra></extra>'}; });
+      hovertemplate:k+'<br>'+VLABEL+': %{x}<br>count: %{y}<extra></extra>',hoverinfo:SERIAL_LIST.length?'skip':undefined}; });
+  traces=traces.concat(_hSerialHoverTraces(keys,gidx,vmin,size));
   var shapes=[],ann=[],hide=document.getElementById('h_hidespec').checked;
   function spec(v,lbl){ if(v===null||!isFinite(v)) return; shapes.push({type:'line',x0:v,x1:v,yref:'paper',y0:0,y1:1,line:{color:'#c00',dash:'dash',width:2}}); ann.push({x:v,yref:'paper',y:1.0,yanchor:'bottom',text:lbl,showarrow:false,font:{color:'#c00',size:11}}); }
   if(!hide){

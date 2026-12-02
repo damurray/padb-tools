@@ -206,6 +206,59 @@ def main():
         check("export has Upper/Lower limit columns and an Out of spec flag", "Upper limit" in hdr and "Lower limit" in hdr and "Out of spec" in hdr, hdr)
         ys = sum(1 for ln in text[1:] if ln.rstrip().endswith(",Y"))
         check("export flags exactly the failing rows Y (%d)" % n_fail, ys == n_fail, ys)
+        # hover over a bar names the units in that bin (serial, repeat count, FAIL) -- vs an independent binning
+        hv = pg.evaluate("""(function(){ var gd=document.getElementById('plot'); var h=gd.data.filter(function(t){return t.type==='histogram';});
+            return {start:h[0].xbins.start,size:h[0].xbins.size,skip:h.every(function(t){return t.hoverinfo==='skip';}),
+              lay:gd.data.filter(function(t){return t.meta==='serialhover';}).map(function(t){return {name:t.name,x:t.x,y:t.y,txt:t.customdata,leg:t.showlegend};})}; })()""")
+        check("hover layer: one invisible bar layer per condition, hidden from the legend, and the bars' own hover is silenced",
+              hv["skip"] and len(hv["lay"]) == 4 and not any(l["leg"] for l in hv["lay"]), (hv["skip"], len(hv["lay"])))
+        import math
+        bad_h = []
+        for lay in hv["lay"]:
+            cname = lay["name"].replace("Name=", "")
+            exp = {}
+            for ser, name, v, lo, hi in rows:
+                if v is None or name != cname:
+                    continue
+                bi = int(math.floor((v - hv["start"]) / hv["size"]))
+                e = exp.setdefault(bi, {})
+                u = e.setdefault(ser, [0, 0])
+                u[0] += 1
+                if (hi is not None and v > hi) or (lo is not None and v < lo):
+                    u[1] += 1
+            got = {}
+            for x, y, t in zip(lay["x"], lay["y"], lay["txt"]):
+                bi = int(math.floor((x - hv["start"]) / hv["size"]))
+                lines = t.split("<br>")
+                units = {}
+                for ln in lines[3:]:
+                    if ln.startswith("+"):
+                        continue
+                    f = ln.endswith(" FAIL")
+                    ln = ln[:-5] if f else ln
+                    n = 1
+                    if ln.endswith(")") and " (" in ln:
+                        ln, n = ln[:ln.rindex(" (")], int(ln[ln.rindex(" (") + 2:-1])
+                    units[ln] = [n, 1 if f else 0]
+                got[bi] = (y, units)
+            if sorted(got) != sorted(exp):
+                bad_h.append((cname, "bins", sorted(got), sorted(exp)))
+                continue
+            for bi, e in exp.items():
+                y, units = got[bi]
+                if y != sum(u[0] for u in e.values()) or {k_: [v_[0], 1 if v_[1] else 0] for k_, v_ in e.items()} != units:
+                    bad_h.append((cname, bi, y, units, e))
+        check("each bar's hover lists exactly its units with repeat counts and FAIL marks (independent binning)", not bad_h, bad_h[:2])
+        # the layer follows the filters: Fail only -> only the failing units remain in the hover
+        pg.select_option("#h_pf", "fail")
+        pg.wait_for_timeout(500)
+        fl_units = pg.evaluate("""(function(){ var o=[]; document.getElementById('plot').data.filter(function(t){return t.meta==='serialhover';}).forEach(function(t){ t.customdata.forEach(function(x){ x.split('<br>').slice(3).forEach(function(l){ o.push(l); }); }); }); return o; })()""")
+        import re as _re
+        fl_n = sum(int(m.group(1)) if (m := _re.search(r" \((\d+)\) FAIL$", l)) else 1 for l in fl_units)
+        check("hover follows 'Fail only': every unit listed is a failing one and they account for all %d failures" % n_fail,
+              fl_n == n_fail and all(l.endswith(" FAIL") for l in fl_units), fl_units)
+        pg.select_option("#h_pf", "all")
+        pg.wait_for_timeout(300)
         check("no page errors (varied)", not errs, errs)
         pg.close()
 
