@@ -178,6 +178,9 @@
       <button id="runSelectedBtn" title="Queues every checked job. PADB-R.exe runs are strictly serialized (one at a time, others wait as queued); Run jobs are always queued ahead of Plot jobs regardless of selection order, since a Plot job may read a CSV its own Run job just produced.">Run Selected</button>
       <label title="Off by default: builds locally only (--no-publish). Check to also publish results to each job's own configured publish_to on the network share. Never rewrites the job file -- it's a per-run choice."><input type="checkbox" id="publishCheckbox"> Publish to share after run</label>
     </div>
+    <div id="jobFilterBanner" class="hidden" role="status" style="margin:6px 0;padding:6px 10px;background:#fff4d6;border:1px solid #e0b040;border-radius:4px;color:#5a4200;font-size:13px">
+      <span class="jf-text"></span> <button type="button" id="jobFilterClear" class="secondary" title="Switch off every quick filter, List, Mode, Kind and the Find box so all jobs show.">Show all jobs</button>
+    </div>
     <div class="toolbar" id="jobChips" title="Quick filters -- click to switch on or off; several can be on at once (all must hold). The number is how many jobs match that chip on its own.">
       <span class="job-count" id="jobCount"></span>
       <button class="chip" data-chip="failed" title="Jobs whose most recent run in THIS server session failed (a server restart forgets earlier runs).">Failed</button>

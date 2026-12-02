@@ -905,6 +905,7 @@ function renderJobsTable() {
   }
   const cnt = document.getElementById("jobCount");
   if (cnt) cnt.textContent = "Showing " + shown.length + " of " + allJobs.length + " jobs";
+  updateJobFilterBanner(shown.length, listSel, modeFilter, kindFilter, nameFilter);
   // 2. order into groups
   const groups = new Map();
   for (const job of shown) {
@@ -1007,6 +1008,31 @@ document.getElementById("chipClear").addEventListener("click", () => {
   activeChips.clear();
   _lsSet("padb_web_job_chips", "");
   document.getElementById("nameFilter").value = "";
+  renderJobsTable();
+});
+// The filters (chips, List, Mode, Kind, Find) are remembered across reloads, so a forgotten one can make the jobs
+// look missing. This amber banner appears whenever ANY of them narrows the table, says which, and clears them all.
+function updateJobFilterBanner(nShown, listSel, modeFilter, kindFilter, nameFilter) {
+  const el = document.getElementById("jobFilterBanner");
+  if (!el) return;
+  const parts = [];
+  if (listSel !== "all") parts.push("List: " + listSel);
+  if (modeFilter !== "all") parts.push("Mode: " + modeFilter);
+  if (kindFilter !== "all") parts.push("Kind: " + kindFilter);
+  if (nameFilter) parts.push("Find: \"" + nameFilter + "\"");
+  if (activeChips.size) parts.push("Quick filter: " + [...activeChips].join(", "));
+  if (!parts.length) { el.classList.add("hidden"); return; }
+  el.classList.remove("hidden");
+  el.querySelector(".jf-text").textContent = "Filtered: showing " + nShown + " of " + allJobs.length + " jobs (" + parts.join("; ") + "). Other jobs are hidden, not gone.";
+}
+document.getElementById("jobFilterClear").addEventListener("click", () => {
+  activeChips.clear();
+  _lsSet("padb_web_job_chips", "");
+  document.getElementById("nameFilter").value = "";
+  document.getElementById("modeFilter").value = "all";
+  document.getElementById("kindFilter").value = "all";
+  const lf = document.getElementById("listFilter");
+  if (lf) { lf.value = "all"; _lsSet(LIST_PREF_KEY, "all"); }
   renderJobsTable();
 });
 

@@ -359,6 +359,38 @@ def main() -> int:
     fl = page.evaluate("() => ({t: document.getElementById('generateStatus').textContent, c: document.getElementById('generateStatus').className, dis: document.querySelector('#generateForm button[type=submit]').disabled})")
     check("JT-GEN: a failed conversion shows the reason in the status line (red), re-enables the button, and raises one dialog",
           "out of memory" in fl["t"] and "err" in fl["c"] and not fl["dis"] and any("out of memory" in d for d in dialogs), (fl, dialogs))
+    # JT-BANNER: a remembered filter must never hide jobs silently -- the amber banner names every active filter and clears them all
+    page.click("#chipClear")
+    page.wait_for_timeout(300)
+    def banner():
+        return page.evaluate("""() => { const b = document.getElementById('jobFilterBanner'); return {hidden: b.classList.contains('hidden'), text: b.querySelector('.jf-text').textContent, count: document.getElementById('jobCount').textContent}; }""")
+    b0 = banner()
+    check("JT-BANNER: no filter active -> no banner", b0["hidden"], b0)
+    page.click("#jobChips button.chip[data-chip=failed]")
+    page.wait_for_timeout(300)
+    b1 = banner()
+    check("JT-BANNER: a quick filter shows the banner naming it and the shown / total counts", (not b1["hidden"]) and "failed" in b1["text"] and "of %d jobs" % len(FIX) in b1["text"], b1)
+    page.fill("#nameFilter", "alpha")
+    page.dispatch_event("#nameFilter", "input")
+    page.wait_for_timeout(300)
+    b2 = banner()
+    check("JT-BANNER: Find text and the chip are both named", "Find" in b2["text"] and "alpha" in b2["text"] and "failed" in b2["text"], b2)
+    page.reload()
+    page.wait_for_function("() => document.querySelectorAll('#jobsTable tbody tr').length >= 1", timeout=30000)
+    page.wait_for_timeout(500)
+    b3 = banner()
+    check("JT-BANNER: a remembered chip still shows the banner after a reload (the case that looked like missing jobs)", (not b3["hidden"]) and "failed" in b3["text"], b3)
+    page.click("#jobFilterClear")
+    page.wait_for_timeout(400)
+    b4 = banner()
+    check("JT-BANNER: 'Show all jobs' clears chips, Find, List/Mode/Kind: banner gone and every job listed",
+          b4["hidden"] and ("Showing %d of %d" % (len(FIX), len(FIX))) in b4["count"] and page.input_value("#nameFilter") == "", b4)
+    page.select_option("#modeFilter", "simple") if page.evaluate("[...document.querySelectorAll('#modeFilter option')].some(o => o.value === 'simple')") else None
+    page.wait_for_timeout(300)
+    b5 = banner()
+    check("JT-BANNER: a Mode filter alone also raises it", (not b5["hidden"]) and "Mode: simple" in b5["text"], b5)
+    page.click("#jobFilterClear")
+    page.wait_for_timeout(300)
     # JT-DROP: a pod dropped on the page is uploaded -- on the zone AND anywhere else on the page (a drop that
     # missed the small box used to do nothing), with no script error (a lost `const POD_THEAD` made every drop throw)
     pod_txt = "\n".join(["[POD]", "DataSource=EXTRACT", "", "[Extract]", "Device_Device='X'", "", "[PADBAnalytic1]", "Type=80", "AnalyticName=DropA", "OutputConfig_OutputFile=DropA", ""])
