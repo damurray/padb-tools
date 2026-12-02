@@ -116,8 +116,12 @@
       "passed": 311,
       "failed": 0
     },
+    "qa_histogram": {
+      "passed": 20,
+      "failed": 0
+    },
     "qa_jobs_table": {
-      "passed": 52,
+      "passed": 56,
       "failed": 0
     }
   }

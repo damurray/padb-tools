@@ -104,6 +104,18 @@ dropzone.addEventListener("drop", e => {
   const files = e.dataTransfer.files;
   if (files.length) uploadPod(files[0]);
 });
+// A file dropped ANYWHERE on the page is taken as a drop on the zone. Without this a drop that
+// misses the small box does nothing (the browser just tries to open the file), which reads as
+// "the app ignores my pod". Drops on the zone itself are handled above (stopPropagation).
+dropzone.addEventListener("drop", e => e.stopPropagation());
+["dragover", "drop"].forEach(evt =>
+  window.addEventListener(evt, e => {
+    const t = e.dataTransfer && e.dataTransfer.types;
+    if (!t || ![...t].includes("Files")) return;   // text / links dragged in the page are left alone
+    e.preventDefault();
+    if (evt === "drop" && e.dataTransfer.files.length) uploadPod(e.dataTransfer.files[0]);
+  })
+);
 
 document.getElementById("parquetPathBtn").addEventListener("click", () => {
   const v = document.getElementById("parquetPathInput").value.trim().replace(/^"|"$/g, "");
@@ -195,6 +207,7 @@ document.getElementById("watcherRunOnce").addEventListener("click", async () => 
   msg.textContent = j.msg || j.error || ("failed (" + r.status + ")");
 });
 
+const POD_THEAD =
  "<tr><th>#</th><th>Type</th><th>Name</th><th>Output File</th></tr>";
 
 // Switch the shared "dropped file" panel + Generate form between pod mode and
@@ -356,8 +369,14 @@ async function uploadPod(file) {
   document.querySelector("#analyticsTable thead").innerHTML = POD_THEAD;
   const form = new FormData();
   form.append("pod", file);
-  const res = await fetch("/api/upload-pod", { method: "POST", body: form });
-  const data = await res.json();
+  let res, data;
+  try {
+    res = await fetch("/api/upload-pod", { method: "POST", body: form });
+    data = await res.json();
+  } catch (err) {
+    alert("Upload failed: " + err + " (if the app was just updated, restart Start_web.bat and press Ctrl+F5).");
+    return;
+  }
   if (!res.ok) {
     alert("Upload failed: " + data.error);
     return;

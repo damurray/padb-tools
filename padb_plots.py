@@ -22883,6 +22883,37 @@ def _load_histogram_csv(csv_path: Path) -> dict:
     if not values:
         return {}
 
+    # --- per-row limits: when the rows carry DIFFERENT limits (one per condition,
+    # e.g. one per detector), a single global limit is wrong -- every other
+    # condition's rows would be judged against the first row's limit. Emit
+    # per-measurement arrays then, and judge each row against its OWN limit.
+    # Uniform limits keep the scalar path (output unchanged).
+    def _row_lims(substr, neg_none):
+        col = next((c for c in df.columns if substr in c.lower()), None)
+        if not col:
+            return None
+        ser = pd.to_numeric(df[col], errors="coerce")
+        out = []
+        for i in range(len(df)):
+            if pd.isna(vser.iloc[i]):
+                continue
+            x = ser.iloc[i]
+            if pd.isna(x) or (neg_none and float(x) < 0):
+                out.append(None)
+            else:
+                out.append(round(float(x), 6))
+        return out
+    lim_hi_row = _row_lims("upper limit", True)
+    lim_lo_row = _row_lims("lower limit", True)
+    per_row = False
+    for arr in (lim_hi_row, lim_lo_row):
+        if arr is not None and len(set(arr)) > 1:
+            per_row = True
+    if per_row:
+        hi = lo = None
+    else:
+        lim_hi_row = lim_lo_row = None
+
     dims = [{"col_id": re.sub(r"[^\w]+", "_", k), "label": k,
              "vals": sorted(dim_seen[k]), "_key": k} for k in cond_keys]
     # remap dimvals to col_id keys for the JS payload
@@ -22894,6 +22925,7 @@ def _load_histogram_csv(csv_path: Path) -> dict:
         "values": values, "serials": serials, "ser_list": sorted(ser_seen),
         "dims": dims, "dimvals": dimvals_out,
         "limit_hi": hi, "limit_lo": lo, "vlabel": vlabel, "vunit": vunit,
+        "lim_hi_row": lim_hi_row, "lim_lo_row": lim_lo_row,
     }
 
 
@@ -22906,13 +22938,23 @@ function _hpct(sorted,p){ if(!sorted.length) return NaN; var i=(p/100)*(sorted.l
 function _hSelDims(){ var out={}; DIMS.forEach(function(d){ var sel=new Set(); document.querySelectorAll('.hf_'+d.col_id).forEach(function(c){ if(c.checked) sel.add(c.value); }); out[d.col_id]=sel; }); return out; }
 function _hSelSer(){ var s=new Set(); document.querySelectorAll('.hf_serial').forEach(function(c){ if(c.checked) s.add(c.value); }); return s; }
 function _hIsFail(v){ return (LIMIT_HI!==null&&v>LIMIT_HI)||(LIMIT_LO!==null&&v<LIMIT_LO); }
+/* Per-measurement limits. When the data carries a DIFFERENT limit per condition
+   (LIM_HI_ROW / LIM_LO_ROW, built by the loader only when the limits vary) every
+   row is judged against its OWN limit; otherwise the single page limit applies. */
+function _hPerRow(){ return !!(LIM_HI_ROW||LIM_LO_ROW); }
+function _hLimAt(i){ var hi=LIM_HI_ROW?LIM_HI_ROW[i]:LIMIT_HI, lo=LIM_LO_ROW?LIM_LO_ROW[i]:LIMIT_LO; return [(hi===undefined?null:hi),(lo===undefined?null:lo)]; }
+function _hFailAt(i){ var L=_hLimAt(i), v=VALUES[i]; return (L[0]!==null&&v>L[0])||(L[1]!==null&&v<L[1]); }
+function _hHasSpec(){ if(LIMIT_HI!==null||LIMIT_LO!==null) return true; var a=LIM_HI_ROW,b=LIM_LO_ROW,i;
+  if(a) for(i=0;i<a.length;i++){ if(a[i]!==null) return true; }
+  if(b) for(i=0;i<b.length;i++){ if(b[i]!==null) return true; }
+  return false; }
 function _hPfMode(){ var el=document.getElementById('h_pf'); return el?el.value:'all'; }
-function _hFilteredIdx(){ var ds=_hSelDims(), ss=_hSelSer(), hasSer=SERIAL_LIST.length>0, pf=_hPfMode(), out=[];
+function _hFilteredIdx(noPf){ var ds=_hSelDims(), ss=_hSelSer(), hasSer=SERIAL_LIST.length>0, pf=noPf?'all':_hPfMode(), out=[];
   for(var i=0;i<VALUES.length;i++){ var ok=true;
     if(_hAutoExcl.has(i)) continue;   // auto-filter exclusion (this view's GF equivalent)
     for(var k=0;k<DIMS.length;k++){ var d=DIMS[k]; if(!ds[d.col_id].has(DIMVALS[d.col_id][i])){ok=false;break;} }
     if(ok&&hasSer&&!ss.has(SERIAL[i])) ok=false;
-    if(ok&&pf!=='all'){ var f=_hIsFail(VALUES[i]); if((pf==='fail')!==f) ok=false; }
+    if(ok&&pf!=='all'){ var f=_hFailAt(i); if((pf==='fail')!==f) ok=false; }
     if(ok) out.push(i);
   } return out; }
 function _hCond(i){ if(!DIMS.length) return 'All'; return DIMS.map(function(d){return d.label+'='+DIMVALS[d.col_id][i];}).join('  |  '); }
@@ -22952,6 +22994,24 @@ var _HCOLORS=['#4a78c0','#c0504a','#4aa564','#9a6fb0','#d08a34','#3aa0a0','#b050
 function hSetAuto(){ document.getElementById('h_binmode').value='auto'; update(); }
 function hSetManual(){ document.getElementById('h_binmode').value='manual'; update(); }
 function _hFail(vals){ var f=0; for(var i=0;i<vals.length;i++){ if(_hIsFail(vals[i])) f++; } return f; }
+var _hGFail={};   // failing-measurement count per condition group, set by update() from each row's own limit
+/* Failing units: serial, #failing / #measured, and WHICH conditions failed. Counted
+   over the dim + serial filters but NOT the pass/fail filter (so the measured count
+   stays the unit's real total). Lists the worst unit first. */
+function _hFailPanel(){
+  var el=document.getElementById('h_fail_panel'); if(!el) return;
+  if(!_hHasSpec()){ el.style.display='none'; return; }
+  var idx=_hFilteredIdx(true), m={}, order=[];
+  idx.forEach(function(i){ var s=SERIAL_LIST.length?(SERIAL[i]||'(no serial)'):'(all)'; var u=m[s]; if(!u){ u=m[s]={serial:s,n:0,f:0,conds:{},worst:0}; order.push(s); }
+    u.n++; if(_hFailAt(i)){ u.f++; var c=_hCond(i); var L=_hLimAt(i), v=VALUES[i], d=0; if(L[0]!==null&&v>L[0]) d=v-L[0]; else if(L[1]!==null&&v<L[1]) d=L[1]-v; var e=u.conds[c]||(u.conds[c]={n:0,d:0}); e.n++; if(d>e.d) e.d=d; if(d>u.worst) u.worst=d; } });
+  var bad=order.map(function(s){return m[s];}).filter(function(u){return u.f>0;}).sort(function(a,b){return b.f-a.f||b.worst-a.worst;});
+  var nf=0; bad.forEach(function(u){nf+=u.f;});
+  if(!bad.length){ el.style.display=''; el.innerHTML='<div style="font-size:12px;color:#2a7a2a;padding:4px 2px"><b>No failing measurements</b> in the current selection ('+idx.length.toLocaleString()+' measured, each against its own limit).</div>'; return; }
+  var h='<div style="font-size:12px;padding:4px 2px"><b style="color:#c04000">'+nf+' failing measurement(s) on '+bad.length+' unit(s)</b> of '+order.length+' &mdash; each measurement is judged against its own limit.</div>'+
+    '<table class="htbl"><thead><tr><th>Serial</th><th>Failing</th><th>Measured</th><th>Failing condition(s)</th></tr></thead><tbody>';
+  bad.forEach(function(u){ var cs=Object.keys(u.conds).sort().map(function(c){ return _hEsc(c)+' ('+u.conds[c].n+'x, worst +'+u.conds[c].d.toFixed(4)+' past limit)'; }).join('; ');
+    h+='<tr><td>'+_hEsc(u.serial)+'</td><td style="color:#c04000;font-weight:bold">'+u.f+'</td><td>'+u.n+'</td><td style="text-align:left">'+cs+'</td></tr>'; });
+  el.innerHTML=h+'</tbody></table>'; el.style.display=''; }
 /* What's currently narrowing the data, for the active-filters chip. Non-swept view
    (no freq); its "GF equivalent" auto-exclusion (_hAutoExcl) is cleared separately,
    so "Show all data"=hResetFilters deliberately leaves it (matches other views' GF). */
@@ -22971,7 +23031,7 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
   var vmin=Infinity,vmax=-Infinity; for(var i=0;i<vals.length;i++){ if(vals[i]<vmin)vmin=vals[i]; if(vals[i]>vmax)vmax=vals[i]; }
   if(!isFinite(vmin)){ vmin=0; vmax=1; }
   var size=(vmax-vmin)/nb; if(!(size>0)) size=1;
-  var groups={}; idx.forEach(function(i){ var k=_hCond(i); (groups[k]=groups[k]||[]).push(VALUES[i]); });
+  var groups={}; _hGFail={}; idx.forEach(function(i){ var k=_hCond(i); (groups[k]=groups[k]||[]).push(VALUES[i]); if(_hFailAt(i)) _hGFail[k]=(_hGFail[k]||0)+1; });
   var keys=Object.keys(groups).sort();
   var multi=keys.length>1;
   var traces=keys.map(function(k,gi){ return {type:'histogram',x:groups[k],name:k,opacity:multi?0.55:0.85,
@@ -22980,7 +23040,15 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
       hovertemplate:k+'<br>'+VLABEL+': %{x}<br>count: %{y}<extra></extra>'}; });
   var shapes=[],ann=[],hide=document.getElementById('h_hidespec').checked;
   function spec(v,lbl){ if(v===null||!isFinite(v)) return; shapes.push({type:'line',x0:v,x1:v,yref:'paper',y0:0,y1:1,line:{color:'#c00',dash:'dash',width:2}}); ann.push({x:v,yref:'paper',y:1.0,yanchor:'bottom',text:lbl,showarrow:false,font:{color:'#c00',size:11}}); }
-  if(!hide){ spec(LIMIT_HI,'Upper limit '+LIMIT_HI); spec(LIMIT_LO,'Lower limit '+LIMIT_LO); }
+  if(!hide){
+    if(!_hPerRow()){ spec(LIMIT_HI,'Upper limit '+LIMIT_HI); spec(LIMIT_LO,'Lower limit '+LIMIT_LO); }
+    else {   /* limits differ by condition: draw a line only when every shown row shares it, never one global line */
+      var uh={},ul={}; idx.forEach(function(i){ var L=_hLimAt(i); uh[String(L[0])]=L[0]; ul[String(L[1])]=L[1]; });
+      var kh=Object.keys(uh), kl=Object.keys(ul);
+      if(kh.length===1) spec(uh[kh[0]],'Upper limit '+uh[kh[0]]);
+      if(kl.length===1) spec(ul[kl[0]],'Lower limit '+ul[kl[0]]);
+      if(kh.length>1||kl.length>1) ann.push({xref:'paper',x:0,yref:'paper',y:1.0,xanchor:'left',yanchor:'bottom',text:'limits differ by condition - pass/fail uses each measurement\'s own limit',showarrow:false,font:{color:'#c00',size:11}});
+    } }
   var xt=VLABEL+(VUNIT?' ('+VUNIT+')':'');
   Plotly.react('plot',traces,{barmode:'overlay',bargap:0.02,
       xaxis:{title:{text:xt,standoff:8}},yaxis:{title:{text:'Count'}},
@@ -22993,32 +23061,35 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
       {responsive:true,displaylogo:false});
   var nEl=document.getElementById('h_n'); if(nEl) nEl.textContent=vals.length.toLocaleString()+' measurements'+(multi?' in '+keys.length+' conditions':'');
   buildStats(groups,keys,multi);
+  _hFailPanel();
   updateSitePanel();   // no-op unless the Site Population Check panel is open (compare pages only)
   PADB_setFilterChip(_hActiveFilters(),'hResetFilters','');
 }
 function buildStats(groups,keys,multi){
   var el=document.getElementById('h_stats'); if(!el||el.style.display==='none') return;
-  function row(label,vals){ var s=vals.slice().sort(function(a,b){return a-b;}),n=s.length,mean=0; for(var i=0;i<n;i++) mean+=s[i]; mean=n?mean/n:NaN; var fail=_hFail(vals),spec=(LIMIT_HI!==null||LIMIT_LO!==null);
+  function row(label,vals,fail){ var s=vals.slice().sort(function(a,b){return a-b;}),n=s.length,mean=0; for(var i=0;i<n;i++) mean+=s[i]; mean=n?mean/n:NaN; var spec=_hHasSpec();
     return '<tr><td>'+label+'</td><td>'+n+'</td><td>'+(n?mean.toFixed(2):'--')+'</td><td>'+(n?_hpct(s,50).toFixed(2):'--')+'</td><td>'+(n?_hpct(s,95).toFixed(2):'--')+'</td><td>'+(n?_hpct(s,99).toFixed(2):'--')+'</td><td>'+(n?s[n-1].toFixed(2):'--')+'</td><td'+(spec&&n&&fail>0?' style="color:#c04000;font-weight:bold"':'')+'>'+(spec?(n?(100*fail/n).toFixed(1)+'%':'--'):'n/a')+'</td></tr>'; }
   var h='<table class="htbl"><thead><tr><th>Condition</th><th>n</th><th>Mean</th><th>Median</th><th>p95</th><th>p99</th><th>Max</th><th>% out-of-spec</th></tr></thead><tbody>';
-  if(multi){ var all=[]; keys.forEach(function(k){ all=all.concat(groups[k]); }); h+=row('<b>All</b>',all); }
-  keys.forEach(function(k){ h+=row(k,groups[k]); });
+  if(multi){ var all=[]; keys.forEach(function(k){ all=all.concat(groups[k]); }); h+=row('<b>All</b>',all,Object.keys(_hGFail).reduce(function(a,k){return a+_hGFail[k];},0)); }
+  keys.forEach(function(k){ h+=row(k,groups[k],_hGFail[k]||0); });
   el.innerHTML=h+'</tbody></table>';
 }
 function toggleStats(){ var el=document.getElementById('h_stats'),b=document.getElementById('h_stats_btn'); var show=el.style.display==='none'; el.style.display=show?'':'none'; b.textContent=(show?'▼':'▶')+' Statistics'; if(show) PADB_deferRender(el, update, 'Building Statistics&hellip;'); }
 function hResetFilters(){ document.querySelectorAll('.fchk_h').forEach(function(c){c.checked=true;}); document.getElementById('h_binmode').value='auto'; document.getElementById('h_hidespec').checked=false; var pf=document.getElementById('h_pf'); if(pf)pf.value='all'; update(); }
 function _hCsvCell(x){ x=(x===null||x===undefined)?'':String(x); return /[",\n\r]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x; }
 function hExportCsv(){
-  var idx=_hFilteredIdx(), hasSer=SERIAL_LIST.length>0, spec=(LIMIT_HI!==null||LIMIT_LO!==null);
+  var idx=_hFilteredIdx(), hasSer=SERIAL_LIST.length>0, spec=_hHasSpec(), perRow=_hPerRow();
   var header=DIMS.map(function(d){return d.label;});
   if(hasSer) header.push('Serial');
   header.push(VLABEL+(VUNIT?' ('+VUNIT+')':''));
+  if(perRow){ header.push('Upper limit'); header.push('Lower limit'); }
   if(spec) header.push('Out of spec');
   var lines=[header.map(_hCsvCell).join(',')];
   for(var j=0;j<idx.length;j++){ var i=idx[j], row=DIMS.map(function(d){return DIMVALS[d.col_id][i];});
     if(hasSer) row.push(SERIAL[i]);
     row.push(VALUES[i]);
-    if(spec){ row.push(_hIsFail(VALUES[i])?'Y':'N'); }
+    if(perRow){ var L=_hLimAt(i); row.push(L[0]); row.push(L[1]); }
+    if(spec){ row.push(_hFailAt(i)?'Y':'N'); }
     lines.push(row.map(_hCsvCell).join(','));
   }
   var blob=new Blob([lines.join('\r\n')],{type:'text/csv;charset=utf-8;'});
@@ -23077,7 +23148,7 @@ function _hApplyImport(text,fname){
   if(loIdx>=0){ for(var r=1;r<rows.length;r++){ var x=parseFloat(rows[r][loIdx]); if(!isNaN(x)){nlo=x;break;} } }
   if(nhi!==null&&nhi<0) nhi=null; if(nlo!==null&&nlo<0) nlo=null;
   if(hiIdx<0&&loIdx<0){ nhi=LIMIT_HI; nlo=LIMIT_LO; }  // clean export: keep this plot's spec
-  VALUES=nv; SERIAL=ns; SERIAL_LIST=Object.keys(serSet).sort(); DIMS=ndims; DIMVALS=ndimvals; LIMIT_HI=nhi; LIMIT_LO=nlo; VLABEL=vname||'Value'; VUNIT=vunit;
+  VALUES=nv; SERIAL=ns; SERIAL_LIST=Object.keys(serSet).sort(); DIMS=ndims; DIMVALS=ndimvals; LIMIT_HI=nhi; LIMIT_LO=nlo; LIM_HI_ROW=null; LIM_LO_ROW=null; VLABEL=vname||'Value'; VUNIT=vunit;
   /* Re-wire the Site Population Check to the re-imported data. Its dims get fresh
      col_ids on every import, so a stale SITE_COL_ID would leave the fence panel
      blank. This is what makes the "no GF on the histogram, so export -> edit out
@@ -23104,15 +23175,16 @@ function _hApplyImport(text,fname){
    built per is the combination of the OTHER dims, not (temp, freq) as in boxplot.
    Mirrors the boxplot Site Population Check's fence + triage + per-point/per-DUT
    tables + CSV export, adapted to the histogram's own data model. */
-function _hTowardFail(){ if(LIMIT_HI!==null&&LIMIT_LO===null) return 'high'; if(LIMIT_LO!==null&&LIMIT_HI===null) return 'low'; return null; }
+function _hTowardFail(){ var hs=LIMIT_HI!==null||(LIM_HI_ROW&&LIM_HI_ROW.some(function(x){return x!==null;})), ls=LIMIT_LO!==null||(LIM_LO_ROW&&LIM_LO_ROW.some(function(x){return x!==null;})); if(hs&&!ls) return 'high'; if(ls&&!hs) return 'low'; return null; }
 function _hSiteK(){ var el=document.getElementById('h_site_k'); var k=el?parseFloat(el.value):1.5; return (isFinite(k)&&k>=0)?k:1.5; }
 function _hSiteFence(vals,k){ return PADB_fence(vals,k); }   // single shared Tukey fence (_COMMON_JS)
 /* Comparison basis 'spec': judge a non-primary measurement against the datasheet
    Spec/Limit (page LIMIT_HI/LIMIT_LO), not the primary fence. verdict 'OUTSIDE'
    == fails spec; reuses the downstream triage verbatim. Same rule as the other
    views (vs Limit, side-aware). */
-function _hSiteSpecClass(p){   // page LIMIT_HI/LIMIT_LO; classify via shared PADB_specClass
-  return PADB_specClass(p.value, LIMIT_HI, LIMIT_LO);
+function _hSiteSpecClass(p){   // this row's own limit (per-row arrays, else page LIMIT_HI/LIMIT_LO); classify via shared PADB_specClass
+  var L=_hLimAt(p.i);
+  return PADB_specClass(p.value, L[0], L[1]);
 }
 function _hSiteBasis(){ var el=document.getElementById('h_site_basis'); return el?el.value:'fence'; }
 function _hSiteTriage(d,towardFail){ if(!d.outside) return null;
@@ -23142,7 +23214,7 @@ function updateSitePanel(){
       if(!ok) continue;   // respects dim + serial filters; deliberately NOT the pass/fail filter (the fence must see the whole distribution)
       var site=DIMVALS[SITE_COL_ID][i], bk=bucketKey(i);
       if(site===PRIMARY_SITE){ (primaryBuckets[bk]=primaryBuckets[bk]||[]).push(VALUES[i]); }
-      else { others.push({site:site,serial:hasSer?SERIAL[i]:'',bucket:bk,value:VALUES[i]}); }
+      else { others.push({site:site,serial:hasSer?SERIAL[i]:'',bucket:bk,value:VALUES[i],i:i}); }
     }
     if(!others.length){ el.innerHTML='<i style="color:#888">No non-'+PRIMARY_SITE+' data in the current selection.</i>'; return; }
     var towardFail=_hTowardFail(), kFence=_hSiteK(), siteBasis=_hSiteBasis();
@@ -23288,7 +23360,7 @@ function _histAutoBadPoints(basis){
   Object.keys(buckets).forEach(function(bk){
     var idxs=buckets[bk]; if(idxs.length<4) return;
     var score=_afScorer(basis, idxs.map(function(i){return VALUES[i];}),
-      (typeof LIMIT_HI!=='undefined'?LIMIT_HI:null), (typeof LIMIT_LO!=='undefined'?LIMIT_LO:null));
+      _hLimAt(idxs[0])[0], _hLimAt(idxs[0])[1]);
     idxs.forEach(function(i){ var r=score(VALUES[i]); if(!r)return;
       var _site=(typeof SITE_COL_ID!=='undefined'&&SITE_COL_ID&&DIMVALS[SITE_COL_ID])?DIMVALS[SITE_COL_ID][i]:'';
       out.push({serial:(hasSer?SERIAL[i]:'(all)'),port:'',cond:bk,temp:'All',freq:0,freqLabel:bk,value:VALUES[i],mag:r.mag,dir:r.dir,site:_site,key:String(i)});
@@ -23315,7 +23387,7 @@ var HIST_AF={basisSel:'h_auto_basis',levelSel:'h_auto_level',panel:'h_auto_panel
   nDuts:function(){return SERIAL_LIST.length||1;},
   nConds:function(){var s={};for(var i=0;i<VALUES.length;i++)s[_hCond(i)]=1;return Object.keys(s).length;},
   nFreqs:function(){return 1;}, multiTemp:function(){return false;},
-  hasSpec:function(){return (typeof LIMIT_HI!=='undefined'&&LIMIT_HI!==null)||(typeof LIMIT_LO!=='undefined'&&LIMIT_LO!==null);},
+  hasSpec:function(){return _hHasSpec();},
   compute:function(basis,level){return _afCompute(_histAutoBadPoints(basis),HIST_AF);},
   getFreq:function(){return {lo:-Infinity,hi:Infinity};}, setFreq:function(){},
   getSerials:function(){return Array.prototype.slice.call(document.querySelectorAll('.hf_serial:checked')).map(function(c){return c.value;});},
@@ -23420,6 +23492,8 @@ def histogram(csv_path: Path, cfg: dict, output_html: Path) -> None:
         f"var DIMVALS={json.dumps(payload['dimvals'])};\n"
         f"var LIMIT_HI={json.dumps(payload['limit_hi'])};\n"
         f"var LIMIT_LO={json.dumps(payload['limit_lo'])};\n"
+        f"var LIM_HI_ROW={json.dumps(payload.get('lim_hi_row'))};\n"
+        f"var LIM_LO_ROW={json.dumps(payload.get('lim_lo_row'))};\n"
         f"var VLABEL={json.dumps(payload['vlabel'])};\n"
         f"var VUNIT={json.dumps(payload['vunit'])};\n"
         f"var PRIMARY_SITE={json.dumps(primary_site if site_compare_enabled else None)};\n"
@@ -23446,9 +23520,14 @@ def histogram(csv_path: Path, cfg: dict, output_html: Path) -> None:
         ".out{color:#c04000;font-weight:bold}"
         ".csv-btn{font-size:12px;padding:2px 9px;border:1px solid #bbb;border-radius:3px;background:#f4f4f4;cursor:pointer}"
     )
-    has_spec = payload["limit_hi"] is not None or payload["limit_lo"] is not None
+    per_row_lims = bool(payload.get("lim_hi_row") or payload.get("lim_lo_row"))
+    has_spec = (payload["limit_hi"] is not None or payload["limit_lo"] is not None
+                or any(x is not None for x in (payload.get("lim_hi_row") or []))
+                or any(x is not None for x in (payload.get("lim_lo_row") or [])))
     spec_note = ""
-    if has_spec:
+    if per_row_lims:
+        spec_note = " &nbsp;|&nbsp; limits differ by condition: each measurement is judged against its own limit"
+    elif has_spec:
         parts = []
         if payload["limit_hi"] is not None:
             parts.append(f"upper {payload['limit_hi']:g}")
@@ -23506,6 +23585,7 @@ def histogram(csv_path: Path, cfg: dict, output_html: Path) -> None:
         + "<div id='plot'></div>\n"
         "<div style='margin:6px 2px'><button class='hbtn' id='h_stats_btn' onclick='toggleStats()'>"
         "&#9654; Statistics</button></div>\n"
+        "<div id='h_fail_panel' style='display:none;padding:2px 2px 8px'></div>\n"
         "<div id='h_stats' style='display:none;padding:0 2px 16px'></div>\n"
         + (
             "<div style='margin:6px 2px'><button class='hbtn' id='h_site_btn' onclick='toggleSitePanel()'>"

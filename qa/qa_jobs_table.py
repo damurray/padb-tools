@@ -359,6 +359,23 @@ def main() -> int:
     fl = page.evaluate("() => ({t: document.getElementById('generateStatus').textContent, c: document.getElementById('generateStatus').className, dis: document.querySelector('#generateForm button[type=submit]').disabled})")
     check("JT-GEN: a failed conversion shows the reason in the status line (red), re-enables the button, and raises one dialog",
           "out of memory" in fl["t"] and "err" in fl["c"] and not fl["dis"] and any("out of memory" in d for d in dialogs), (fl, dialogs))
+    # JT-DROP: a pod dropped on the page is uploaded -- on the zone AND anywhere else on the page (a drop that
+    # missed the small box used to do nothing), with no script error (a lost `const POD_THEAD` made every drop throw)
+    pod_txt = "\n".join(["[POD]", "DataSource=EXTRACT", "", "[Extract]", "Device_Device='X'", "", "[PADBAnalytic1]", "Type=80", "AnalyticName=DropA", "OutputConfig_OutputFile=DropA", ""])
+    errs_before = len(errs)
+    for sel in ("#dropzone", "body", "h1"):
+        page.evaluate("() => { document.getElementById('uploadResult').classList.add('hidden'); document.getElementById('uploadPodName').textContent = ''; }")
+        page.evaluate("""([sel, txt]) => { const dt = new DataTransfer(); dt.items.add(new File([txt], 'DropPod.pod'));
+            const el = document.querySelector(sel); el.dispatchEvent(new DragEvent('dragover', {dataTransfer: dt, bubbles: true, cancelable: true}));
+            el.dispatchEvent(new DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true})); }""", [sel, pod_txt])
+        try:
+            page.wait_for_function("() => !document.getElementById('uploadResult').classList.contains('hidden')", timeout=8000)
+            shown = page.inner_text("#uploadPodName")
+            tbl = page.inner_text("#analyticsTable tbody")
+        except Exception:
+            shown, tbl = "", ""
+        check("JT-DROP: a pod dropped on %s is uploaded (name shown, analytic listed)" % sel, shown == "DropPod.pod" and "DropA" in tbl, (shown, tbl))
+    check("JT-DROP: no script errors while dropping", len(errs) == errs_before, errs[errs_before:][:2])
     check("JT-GEN: no page errors", not errs, errs[:2])
     check("JT-API: no page errors", not errs, errs[:2])
     br.close()
