@@ -572,6 +572,15 @@ function applyFilters(data){
   });
 }
 
+/* x values of the rows the scatter currently shows (conditions, temperature, pass/fail, GF and the frequency window all applied), for the
+   in-page Auto Zoom Bands. "Full range" (full=true) falls back to every x in the dataset. */
+function _padbVisibleXs(full){
+  if(full) return null;
+  var seen={}, out=[];
+  applyFilters(DATA).forEach(function(r){ var x=r.Frequency_MHz; if(x!=null&&!seen[x]){ seen[x]=1; out.push(Number(x)); } });
+  return out;
+}
+
 /* Detect a genuinely frequency-varying spec (e.g. a phase-noise mask, PADB "Line" limit
    type) vs. a constant spec with only sub-dBc MU-adjustment noise. Constant specs keep
    the existing full-width dashed-line rendering; masks get a proper per-frequency step
@@ -2222,6 +2231,19 @@ def _short_x_label(x_label: str) -> str:
     return "Freq" if short == "Frequency" else short
 
 
+def _inpage_zoom_ok(df, cfg) -> bool:
+    """True when a standard page can offer in-page Auto Zoom Bands (see PADB_zoomEligible in the shared JS): a frequency-like x
+    axis (not an offset axis) with at least 8 distinct x values. The viewer's own custom plots get a static _zoom_bands instead."""
+    try:
+        if "offset" in str((cfg or {}).get("x_label") or "").lower():
+            return False
+        if "Frequency_MHz" not in df.columns:
+            return False
+        return int(df["Frequency_MHz"].dropna().nunique()) >= 8
+    except Exception:
+        return False
+
+
 def _has_segmentable_spec(df: pd.DataFrame) -> bool:
     """Whether the "Segment by: Spec/Limit/Uncertainty" control has anything
     to offer for this dataset -- true iff at least one of the three key-pairs
@@ -2785,7 +2807,7 @@ def _build_av_freq_html(df: pd.DataFrame, cfg: dict, title: str) -> str:
     x_unit    = cfg.get("x_unit", "MHz")
     y_lim     = cfg.get("y_lim")
     log_x_cfg = cfg.get("log_x", None)   # None = auto-detect
-    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
+    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands")) or _inpage_zoom_ok(df, cfg)
 
     group_cols = _detect_group_cols(df)
 
@@ -4548,7 +4570,85 @@ function PADB_edgeTxt(v,side){
   return String(v);
 }
 function PADB_hasNamedBands(){ return typeof NAMED_BANDS!=='undefined'&&NAMED_BANDS&&NAMED_BANDS.length>0; }
-function PADB_hasZoomBands(){ return typeof ZOOM_BANDS!=='undefined'&&ZOOM_BANDS&&ZOOM_BANDS.length>0; }
+/* IN-PAGE Auto Zoom Bands (standard pages). The viewer hands a custom plot its own ZOOM_BANDS (static, made from that plot's slice). A standard
+   page has none, so it makes them HERE, from the x values of the data currently shown (the view's own filtered rows where it exposes them:
+   _padbVisibleXs; else the dataset's x values inside the frequency window): the same auto_bands split as padb_bands.auto_bands (log-spaced over
+   >= 2 decades, else linear, interior edges to 2 significant digits, true min/max at the ends). The split is a SNAPSHOT (stepping narrows the
+   window, so a live re-split would shrink the bands under the user): it is taken when Auto Zoom Bands is first offered, and again when the user
+   presses "Re-split from what is shown" (= drill into the current window: step into a band, press it, get sub-bands) or "Full range" (back to
+   every x the filters allow). Not offered for an offset axis, or with fewer than 8 distinct x. */
+var _padbZoomStatic=null, _padbZoomInit=false;
+function PADB_zoomIsStatic(){
+  if(_padbZoomStatic===null) _padbZoomStatic=(typeof ZOOM_BANDS!=='undefined'&&ZOOM_BANDS&&ZOOM_BANDS.length>0);
+  return _padbZoomStatic;
+}
+function PADB_zoomEligible(){
+  if(PADB_zoomIsStatic()) return false;
+  if(typeof X_LABEL!=='undefined'&&/offset/i.test(String(X_LABEL))) return false;
+  if(typeof ZOOM_BANDS==='undefined') return false;
+  return !!(typeof FREQ_VALS!=='undefined'&&FREQ_VALS&&FREQ_VALS.length>=8)||!!(typeof BOX_FREQ_VALS!=='undefined'&&BOX_FREQ_VALS&&BOX_FREQ_VALS.length>=8);
+}
+function PADB_zoomWindow(){
+  var a=document.getElementById('freq_lo_txt')||document.getElementById('box_freq_lo'), b=document.getElementById('freq_hi_txt')||document.getElementById('box_freq_hi');
+  var lo=a&&a.value!==''?parseFloat(a.value):-Infinity, hi=b&&b.value!==''?parseFloat(b.value):Infinity;
+  return {lo:isFinite(lo)?lo:-Infinity, hi:isFinite(hi)?hi:Infinity};
+}
+function PADB_zoomXs(full){
+  var w=full?{lo:-Infinity,hi:Infinity}:PADB_zoomWindow(), src=null;
+  if(typeof _padbVisibleXs==='function'){ try{ src=_padbVisibleXs(!!full); }catch(e){ src=null; } }
+  if(!src){ src=(typeof FREQ_VALS!=='undefined'&&FREQ_VALS&&FREQ_VALS.length)?FREQ_VALS:((typeof BOX_FREQ_VALS!=='undefined'&&BOX_FREQ_VALS)?BOX_FREQ_VALS:[]); }
+  var seen={}, out=[];
+  for(var i=0;i<src.length;i++){ var x=Number(src[i]); if(isFinite(x)&&x>=w.lo&&x<=w.hi&&!seen[x]){ seen[x]=1; out.push(x); } }
+  out.sort(function(p,q){return p-q;});
+  return out;
+}
+/* Round to `sig` significant digits EXACTLY like Python's round(x, d) (round-half-to-even on the exact binary value), so the in-page split
+   equals padb_bands.auto_bands: 10500 -> 10000 (an exact tie goes to the even digit), 0.35 stays 0.35. JS rounds ties up, hence the digit test. */
+function PADB_roundSig(x,sig){
+  if(x===0||!isFinite(x)) return 0;
+  var neg=x<0, a=Math.abs(x), e=a.toExponential(40), m=/^(\d)\.(\d+)e([+-]\d+)$/.exec(e);
+  if(!m) return Number(x.toPrecision(sig));
+  var digs=(m[1]+m[2]).split(''), exp=parseInt(m[3],10), tail=digs.slice(sig), r;
+  var tie=(tail[0]==='5')&&tail.slice(1).every(function(c){return c==='0';});
+  if(tie&&(parseInt(digs[sig-1],10)%2===0)){ r=Number(digs.slice(0,sig).join('').replace(/^(\d)/,'$1.')+'e'+exp); }
+  else r=Number(a.toPrecision(sig));
+  return neg?-r:r;
+}
+function PADB_fmtEdge(x){ x=PADB_roundSig(x,4); return (x===Math.floor(x))?String(x):String(parseFloat(x.toPrecision(4))); }
+function PADB_autoBandsJS(xs,unit,target){
+  target=target||4;
+  if(!xs||xs.length<2) return [];
+  var lo=xs[0], hi=xs[xs.length-1]; if(!(hi>lo)) return [];
+  var n=Math.max(1,Math.min(target,xs.length-1)), edges=[], i;
+  if(lo>0&&hi/lo>=100){ var l0=Math.log10(lo), l1=Math.log10(hi); for(i=0;i<=n;i++) edges.push(Math.pow(10,l0+(l1-l0)*i/n)); }
+  else { for(i=0;i<=n;i++) edges.push(lo+(hi-lo)*i/n); }
+  var e2=[lo]; for(i=1;i<edges.length-1;i++) e2.push(PADB_roundSig(edges[i],2)); e2.push(hi);
+  var clean=[e2[0]]; for(i=1;i<e2.length;i++){ if(e2[i]>clean[clean.length-1]) clean.push(e2[i]); }
+  if(clean.length<2) clean=[lo,hi];
+  var u=unit?(' '+unit):'', out=[];
+  for(i=0;i<clean.length-1;i++) out.push({name:'Band '+(i+1)+' ('+PADB_fmtEdge(clean[i])+'-'+PADB_fmtEdge(clean[i+1])+u+')',lo:clean[i],hi:clean[i+1]});
+  return out;
+}
+function PADB_zoomResplit(full){
+  if(!PADB_zoomEligible()) return;
+  var xs=PADB_zoomXs(full);
+  ZOOM_BANDS=(xs.length>=3)?PADB_autoBandsJS(xs,(typeof X_UNIT!=='undefined')?X_UNIT:'',4):[];
+  _padbZoomInit=true;
+  if(full){ /* "Full range": the stepper's window goes back to everything the filters allow */
+    var a=document.getElementById('freq_lo_txt')||document.getElementById('box_freq_lo'), b=document.getElementById('freq_hi_txt')||document.getElementById('box_freq_hi');
+    if(xs.length&&typeof setFreqBand==='function'&&document.getElementById('freq_lo_txt')){ setFreqBand(xs[0],xs[xs.length-1]); }
+  }
+  if(typeof _segIdxPinned!=='undefined') _segIdxPinned=false;
+  if(typeof _recomputeSpecSegments==='function') _recomputeSpecSegments();
+  PADB_zoomButtons();
+}
+function PADB_zoomInitOnce(){
+  if(_padbZoomInit||!PADB_zoomEligible()) return;
+  _padbZoomInit=true;
+  var xs=PADB_zoomXs(false);
+  ZOOM_BANDS=(xs.length>=8)?PADB_autoBandsJS(xs,(typeof X_UNIT!=='undefined')?X_UNIT:'',4):[];
+}
+function PADB_hasZoomBands(){ PADB_zoomInitOnce(); return typeof ZOOM_BANDS!=='undefined'&&ZOOM_BANDS&&ZOOM_BANDS.length>0; }
 function PADB_bandSegs(key){
   var BL=(key==='zoom')?((typeof ZOOM_BANDS!=='undefined')?ZOOM_BANDS:[]):((typeof NAMED_BANDS!=='undefined')?NAMED_BANDS:[]);
   /* Named-band "segments" for the segment stepper, clamped to the data's x range
@@ -4584,7 +4684,7 @@ function PADB_zoomTip(){
     +'into it. They are NOT the named bands of the main page and not the band file: those are the Named bands option.';
 }
 function PADB_ensureZoomOption(){
-  if(!PADB_hasZoomBands()) return;
+  if(!PADB_hasZoomBands()&&!PADB_zoomEligible()) return;
   var sel=document.getElementById('segKeySel'); if(!sel) return;
   var have=false;
   for(var i=0;i<sel.options.length;i++){ if(sel.options[i].value==='zoom'){ sel.options[i].title=PADB_zoomTip(); have=true; break; } }
@@ -4661,7 +4761,8 @@ function PADB_bandButtons(){
 function PADB_zoomButtons(){
   /* A second row, only when the viewer gave this plot Auto Zoom Bands: sub-ranges of THIS plot's own data. Clearly labelled as such --
      they are not the main page's Named bands (the row above). Same stepper, so window / plot / tables stay coupled. */
-  if(!PADB_hasZoomBands()) return;
+  var _inpage=PADB_zoomEligible();
+  if(!PADB_hasZoomBands()&&!_inpage) return;
   var sel=document.getElementById('segKeySel'); if(!sel) return;
   var host=document.getElementById('padb_zoom_btns');
   if(!host){
@@ -4681,10 +4782,16 @@ function PADB_zoomButtons(){
        'style="margin-right:3px;padding:1px 8px;border:1px solid '+(on?'#0a7a4a':'#aaa')+';border-radius:3px;background:'+(on?'#0a7a4a':'#fff')+';color:'+(on?'#fff':(ok?'#222':'#aaa'))+';cursor:'+(ok?'pointer':'not-allowed')+'">'+
        (typeof PADB_fmtRange==='function'?PADB_fmtRange(b.lo,b.hi):nm).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>';
   });
+  if(_inpage){
+    h+=' <button type="button" id="padb_zoom_resplit" title="Split the x range now shown into new Auto Zoom Bands (step into a band, then press this to drill further)" style="margin-left:6px;padding:1px 8px;border:1px solid #0a7a4a;border-radius:3px;background:#fff;color:#0a7a4a;cursor:pointer">Re-split from what is shown</button>'
+      +' <button type="button" id="padb_zoom_full" title="Back to every x the filters allow, split afresh" style="padding:1px 8px;border:1px solid #888;border-radius:3px;background:#fff;color:#444;cursor:pointer">Full range</button>';
+  }
   host.innerHTML=h;
   host.querySelectorAll('.padb_zoom_btn').forEach(function(btn){
     btn.onclick=function(){ PADB_pickBand(btn.getAttribute('data-band'),'zoom'); };
   });
+  var _rs=document.getElementById('padb_zoom_resplit'); if(_rs) _rs.onclick=function(){ PADB_zoomResplit(false); };
+  var _fu=document.getElementById('padb_zoom_full'); if(_fu) _fu.onclick=function(){ PADB_zoomResplit(true); };
 }
 function PADB_pickBand(name,key){
   key=key||'bands';
@@ -6007,7 +6114,7 @@ def _build_env_distribution_html(df: pd.DataFrame, cfg: dict, title: str) -> str
 
     x_unit = cfg.get("x_unit", "MHz")
     x_label = cfg.get("x_label", "Frequency (MHz)")
-    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
+    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands")) or _inpage_zoom_ok(df, cfg)
 
     # -------------------------------------------------------------------------
     # 0.  KDE helpers
@@ -10940,7 +11047,7 @@ def _build_stat_summary_html(
     x_unit = cfg.get("x_unit", "MHz")
     y_lim = cfg.get("y_lim")
     log_x_cfg = cfg.get("log_x", None)
-    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
+    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands")) or _inpage_zoom_ok(df, cfg)
 
     freq_min = float(df["Frequency_MHz"].min()) if len(df) else 0.0
     freq_max = float(df["Frequency_MHz"].max()) if len(df) else 1.0
@@ -19403,7 +19510,7 @@ def _stat_boxplot_interactive(csv_path: Path, cfg: dict, output_html: Path) -> N
     padb_freq_field = (padb_field_prefix + ":" + _x_axis_field) if padb_field_prefix else ""
     y_lim = cfg.get("y_lim")
     lo_spec, hi_spec = _get_spec(df, cfg)
-    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
+    has_segments = _has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands")) or _inpage_zoom_ok(df, cfg)
 
     # Same rule as the summary view: a detected CSV limit always wins (no
     # selector). With no CSV limit, always show the live TLL-direction

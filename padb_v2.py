@@ -599,7 +599,7 @@ def render_env_coverage(
         df, [(f"_grp_{d['col']}", d["label"]) for d in cond_dims],
         pod_filter_expression=cfg.get("pod_filter_expression", ""),
     )
-    has_segments = _pp._has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
+    has_segments = _pp._has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands")) or _pp._inpage_zoom_ok(df, cfg)
 
     all_freqs = sorted(set(f for cd in env_data for f in cd["freqs"] if f is not None))
     freq_min = float(min(all_freqs)) if all_freqs else 0.0
@@ -1037,7 +1037,7 @@ def render_summary(
     freq_vals = sorted(float(f) for f in df["Frequency_MHz"].dropna().unique())
     freq_min  = freq_vals[0] if freq_vals else 0.0
     freq_max  = freq_vals[-1] if freq_vals else 1.0
-    has_segments = _pp._has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands"))
+    has_segments = _pp._has_segmentable_spec(df) or bool(cfg.get("_named_bands")) or bool(cfg.get("_zoom_bands")) or _pp._inpage_zoom_ok(df, cfg)
 
     # Cross-site comparison (compare_csv tags each row's Group text "Site: <name>"
     # before this function ever sees it -- see _build_compare_csv). "Site" already

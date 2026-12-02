@@ -490,6 +490,83 @@ def check_browser(B, br):
     leg3 = page.evaluate("() => ({sel: document.getElementById('padb_legend_sel').value, o: (document.getElementById('plot').layout.legend || {}).orientation})")
     page.evaluate("() => localStorage.removeItem('padb_legend_pos')")
     check("TR-LEGEND[%s]: the choice survives a fresh load of the page (Below, horizontal)" % tag, leg3["sel"] == "below" and leg3["o"] == "h", leg3)
+    # TR-ZOOM: a STANDARD page makes its own Auto Zoom Bands in the page from the x of the data it shows (same split as padb_bands.auto_bands),
+    # each band is a step whose points equal the truth (lo <= x < hi, top band closed), "Re-split from what is shown" drills into the current
+    # window, follows the live filters (Failing only), and "Full range" returns to the whole-data split
+    import padb_bands
+    page.evaluate("() => { localStorage.clear(); }")
+    page.goto(page.url)
+    page.wait_for_function("() => document.getElementById('plot') && document.getElementById('plot').data", timeout=60000)
+    page.wait_for_timeout(700)
+    xs_all = sorted(set(t["x"]))
+    exp_z = padb_bands.auto_bands(xs_all, tag, 4)
+    opts = page.evaluate("() => [...document.getElementById('segKeySel').options].map(o => o.value)")
+    got_z = page.evaluate("() => ZOOM_BANDS.map(b => [b.lo, b.hi, b.name])")
+
+    def same_bands(got, exp):
+        return len(got) == len(exp) and all(abs(g[0] - e["lo"]) <= 1e-9 * max(1, abs(e["lo"])) and abs(g[1] - e["hi"]) <= 1e-9 * max(1, abs(e["hi"])) for g, e in zip(got, exp))
+    check("TR-ZOOM[%s]: a standard page offers 'Auto Zoom Bands' beside Named bands, and its in-page bands == padb_bands.auto_bands over the data's x (%d bands: %s)"
+          % (tag, len(exp_z), [(round(e["lo"], 6), round(e["hi"], 6)) for e in exp_z]),
+          "zoom" in opts and "bands" in opts and same_bands(got_z, exp_z) and len(exp_z) >= 3, (opts, got_z, exp_z))
+    nbtn = page.evaluate("() => document.querySelectorAll('.padb_zoom_btn').length")
+    check("TR-ZOOM[%s]: one button per Auto Zoom Band, labelled as this plot only" % tag,
+          nbtn == len(exp_z) and "this plot only" in page.evaluate("() => document.getElementById('padb_zoom_btns').textContent"), nbtn)
+    for i, e in enumerate(exp_z):
+        page.evaluate("(i) => document.querySelectorAll('.padb_zoom_btn')[i].click()", i)
+        page.wait_for_timeout(500)
+        top = exp_z[-1]["hi"]
+        exp = t[(t["x"] >= e["lo"]) & ((t["x"] <= e["hi"]) if e["hi"] == top else (t["x"] < e["hi"]))]
+        got = page.evaluate(_COUNT_JS)
+        basis = page.evaluate("() => document.getElementById('segKeySel').value")
+        check("TR-ZOOM[%s]: zoom band %d [%g..%g) shows %d points == truth and selects Auto Zoom Bands" % (tag, i + 1, e["lo"], e["hi"], len(exp)),
+              got == len(exp) and basis == "zoom", (got, len(exp), basis))
+    # drill: step into the biggest band, re-split from what is shown -> bands of THAT window's x only
+    cnt = [(len(t[(t["x"] >= e["lo"]) & (t["x"] < e["hi"] if e["hi"] != exp_z[-1]["hi"] else t["x"] <= e["hi"])]["x"].unique()), i) for i, e in enumerate(exp_z)]
+    nx, bi = max(cnt)
+    e = exp_z[bi]
+    page.evaluate("(i) => document.querySelectorAll('.padb_zoom_btn')[i].click()", bi)
+    page.wait_for_timeout(500)
+    win_xs = sorted(x for x in xs_all if x >= e["lo"] and (x <= e["hi"] if e["hi"] == exp_z[-1]["hi"] else x < e["hi"]))
+    page.click("#padb_zoom_resplit")
+    page.wait_for_timeout(600)
+    got_d = page.evaluate("() => ZOOM_BANDS.map(b => [b.lo, b.hi, b.name])")
+    exp_d = padb_bands.auto_bands(win_xs, tag, 4)
+    check("TR-ZOOM[%s]: 'Re-split from what is shown' inside band %d makes sub-bands of ONLY that window's %d x values (== auto_bands of them)" % (tag, bi + 1, len(win_xs)),
+          nx >= 3 and same_bands(got_d, exp_d) and got_d[0][0] >= e["lo"] - 1e-9 and got_d[-1][1] <= e["hi"] + 1e-9, (got_d, exp_d, nx))
+    for j, ed in enumerate(exp_d):
+        page.evaluate("(j) => document.querySelectorAll('.padb_zoom_btn')[j].click()", j)
+        page.wait_for_timeout(500)
+        topd = exp_d[-1]["hi"]
+        exp = t[(t["x"] >= ed["lo"]) & ((t["x"] <= ed["hi"]) if ed["hi"] == topd else (t["x"] < ed["hi"]))]
+        got = page.evaluate(_COUNT_JS)
+        off = page.evaluate("(j) => document.querySelectorAll('.padb_zoom_btn')[j].disabled", j)
+        if len(exp) == 0:
+            check("TR-ZOOM[%s]: drilled sub-band %d [%g..%g) holds no point, so its button is disabled (greyed) and a click changes nothing" % (tag, j + 1, ed["lo"], ed["hi"]), off, off)
+        else:
+            check("TR-ZOOM[%s]: drilled sub-band %d [%g..%g] shows %d points == truth" % (tag, j + 1, ed["lo"], ed["hi"], len(exp)), got == len(exp) and not off, (got, len(exp), off))
+    page.click("#padb_zoom_full")
+    page.wait_for_timeout(700)
+    got_f = page.evaluate("() => ZOOM_BANDS.map(b => [b.lo, b.hi, b.name])")
+    win_f = page.evaluate("() => [document.getElementById('freq_lo_txt').value, document.getElementById('freq_hi_txt').value]")
+    check("TR-ZOOM[%s]: 'Full range' returns to the whole-data split and the whole window" % tag,
+          same_bands(got_f, exp_z) and abs(float(win_f[0]) - xs_all[0]) <= 1e-3 * max(1, scale) and abs(float(win_f[1]) - xs_all[-1]) <= 1e-3 * max(1, scale), (got_f, win_f))
+    # the split follows the live filters: Failing only, narrowed to the one serial whose failures touch the fewest x -> bands of THOSE x
+    cands = sorted((len(set(t[t["fail"] & (t["serial"] == s_)]["x"])), s_) for s_ in sorted(set(t["serial"])))
+    cands = [c for c in cands if 3 <= c[0] < len(xs_all)]
+    ser = cands[0][1] if cands else None
+    page.evaluate("""(s) => { var col = GROUP_COLS.filter(function(p){ return /serial/i.test(p[1]); })[0][0];
+        document.querySelectorAll('.fchk[data-col="' + col + '"]').forEach(function(c){ c.checked = (c.value === s); }); update(); }""", ser)
+    page.evaluate(_PF_JS, "failing")
+    page.wait_for_timeout(400)
+    page.click("#padb_zoom_resplit")
+    page.wait_for_timeout(600)
+    fx = sorted(set(t[t["fail"] & (t["serial"] == ser)]["x"]))
+    got_ff = page.evaluate("() => ZOOM_BANDS.map(b => [b.lo, b.hi, b.name])")
+    exp_ff = padb_bands.auto_bands(fx, tag, 4)
+    check("TR-ZOOM[%s]: with Failing only on serial %s, Re-split makes bands of the %d x values that have such a failing point (the live filter), not of all %d x" % (tag, ser, len(fx), len(xs_all)),
+          ser is not None and same_bands(got_ff, exp_ff) and len(fx) < len(xs_all), (got_ff, exp_ff, len(fx), ser))
+    page.evaluate(_PF_JS, "all")
+    page.evaluate("() => localStorage.clear()")
     check("TR-FAIL[%s]: no page errors" % tag, not errs, errs[:2])
     page.close()
     # every view with the stepper offers the same buttons and a click moves its frequency window to the band
@@ -514,6 +591,22 @@ def check_browser(B, br):
         check("TR-BANDBTN[%s]: view %s offers the non-empty bands as enabled buttons and a click on %s selects Named bands with its frequency window inside [%g..%g]"
               % (tag, f.stem, first, b0[1], b0[2]),
               names == ne_names and w[2] == "bands" and w[0] not in (None, "") and float(w[0]) >= b0[1] * scale - 1e-3 * scale and float(w[1]) <= b0[2] * scale + 1e-3 * scale and not verrs, (names, w, verrs[:1]))
+        # TR-ZOOM in every view that has the stepper: Auto Zoom Bands == auto_bands of the data's x; stepping into the last band and pressing
+        # Re-split makes sub-bands of ONLY that window's x values (views other than the scatter have no filtered-row hook: they use the window)
+        if pg.evaluate("() => !!document.getElementById('padb_zoom_resplit')"):
+            top_z = exp_z[-1]
+            z0 = pg.evaluate("() => ZOOM_BANDS.map(b => [b.lo, b.hi, b.name])")
+            pg.evaluate("(i) => document.querySelectorAll('.padb_zoom_btn')[i].click()", len(exp_z) - 1)
+            pg.wait_for_timeout(1200)
+            pg.click("#padb_zoom_resplit")
+            pg.wait_for_timeout(900)
+            z1 = pg.evaluate("() => ZOOM_BANDS.map(b => [b.lo, b.hi, b.name])")
+            wx = sorted(x for x in xs_all if x >= top_z["lo"] and x <= top_z["hi"])
+            e1 = padb_bands.auto_bands(wx, tag, 4)
+            check("TR-ZOOM[%s]: view %s offers Auto Zoom Bands == auto_bands of the data's x, and Re-split inside the top band makes sub-bands of only that window's %d x" % (tag, f.stem, len(wx)),
+                  same_bands(z0, exp_z) and same_bands(z1, e1) and not verrs, (z0, z1, e1, verrs[:1]))
+        else:
+            print("  NOTE  TR-ZOOM[%s]: view %s has the stepper but no in-page Auto Zoom Bands" % (tag, f.stem))
         pg.close()
 
 

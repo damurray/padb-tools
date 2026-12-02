@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-01 (v3.0) - in-page Auto Zoom Bands on standard HTML plots
+
+- Standard (self-contained) pages now offer **Auto Zoom Bands (this plot only)** in Segment by, built in the page from the x values currently shown with the same split as `padb_bands.auto_bands` (round-half-even like Python). Buttons per band, **Re-split from what is shown** (drill into the current window) and **Full range**. The split is a snapshot (stepping does not shrink it). Scatter follows its live filtered rows; other views use the dataset's x inside the frequency window. Not offered for an offset axis or < 8 distinct x. Pinned by qa_truth TR-ZOOM (269); 6 mutations proven.
+
+
 Pulled directly from git history. Newest summary first; the full day-by-day log follows.
 
 ---
