@@ -4805,6 +4805,31 @@ function PADB_pickBand(name,key){
   for(var i=0;i<segs.length;i++){ if(segs[i].name===name){ _segIdx=i; break; } }
   if(segs.length&&typeof segTab==='function') segTab(0);
 }
+/* Hover help on the segment label (Summary page only): what the "upper / lower" values in "Segment 2 of 3 (..., upper: 2.2, lower: -2.8)" are,
+   and that they are NOT the lines drawn on the plot (the Summary draws the per-condition Spec Hi / Spec Lo lines, flat across the width; the
+   segment values are the tightest Upper/Lower Limit found at each frequency, shown only in this label). Title attribute only: nothing about
+   the plot, the filters or the stepper changes. */
+function PADB_segHoverText(){
+  if(typeof _segKey==='undefined'||typeof _specSegments==='undefined'||typeof _segIdx==='undefined') return '';
+  var seg=_specSegments[_segIdx]; if(!seg) return '';
+  var k=_segKey, rng=(typeof PADB_fmtRange==='function')?PADB_fmtRange(seg.lo,seg.hi):(seg.lo+' to '+seg.hi);
+  var head='Segment '+(_segIdx+1)+' of '+_specSegments.length+': '+rng+'.\n';
+  if(k==='bands') return head+'Named band "'+(seg.name||'')+'" (from the band file): a frequency range only, it carries no limit values.';
+  if(k==='zoom') return head+'Auto Zoom Band (this plot only): a frequency range made from the x values shown here, it carries no limit values.';
+  var what=(k==='limit')?'Upper / Lower Limit':((k==='uncertainty')?'Upper / Lower Uncertainty':'Upper / Lower Spec');
+  var vals=[]; if(seg.hiValue!=null) vals.push('upper '+seg.hiValue); if(seg.loValue!=null) vals.push('lower '+seg.loValue);
+  return head+'Basis: '+what+'. The values ('+(vals.join(', ')||'none')+') are the TIGHTEST '+what.toLowerCase()+' found at each frequency across the conditions now selected; a new segment starts where either side changes (rounded to 2 decimals).\n'
+    +'They are NOT drawn on the plot: the lines shown are the per-condition Spec Hi / Spec Lo values, flat across the width. Pass/fail is not affected by this label.';
+}
+(function(){
+  function go(){ try{
+    if(!(document.getElementById('sum_table_mode')||document.getElementById('sum_gf_chk')||document.getElementById('sum_hide_spec_chk'))) return;   /* Summary page only (the hide-spec box is absent when the data has no spec lines) */
+    var el=document.getElementById('segTabLabel'); if(!el) return;
+    var t=PADB_segHoverText(); if(t&&el.title!==t) el.title=t;
+  }catch(e){} }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ go(); setInterval(go,300); });
+  else { go(); setInterval(go,300); }
+})();
 """
 # Active-filters chip helper (David 2026-09-25): a per-view status line that makes the
 # current data-narrowing state visible with a one-click way back to the full data. "Show

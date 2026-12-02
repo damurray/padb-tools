@@ -31,6 +31,7 @@ the bands is exercised).
 """
 import json
 import os
+import re
 import math
 import subprocess
 import sys
@@ -641,6 +642,18 @@ def check_browser(B, br):
                   abs(fw[0] - xs_all[0]) <= tol and abs(fw[1] - xs_all[-1]) <= tol and same_bands(fw[2], exp_z) and not verrs, (fw, verrs[:1]))
         else:
             print("  NOTE  TR-ZOOM[%s]: view %s has the stepper but no in-page Auto Zoom Bands" % (tag, f.stem))
+        # TR-SEGHOVER: on the Summary page the segment label's hover says what its upper/lower values are (and that the plot draws other lines);
+        # no other view gets the hover (display-only, summary only)
+        tip = pg.evaluate("""() => { var sel = document.getElementById('segKeySel'); sel.value = 'limit'; segKeyChange();
+            return new Promise(function(res){ setTimeout(function(){ var el = document.getElementById('segTabLabel'); res({title: el.title || '', text: el.textContent, n: _specSegments.length}); }, 900); }); }""")
+        if f.stem.endswith("_summary") and not f.stem.endswith("_stat_summary"):
+            ups = [m for m in re.findall(r"upper: (-?[0-9.]+)", tip["text"])]
+            check("TR-SEGHOVER[%s]: the Summary segment label (%s) has a hover naming the basis, the tightest-limit rule, the label's own upper value (%s) and that the plot draws other lines"
+                  % (tag, tip["text"][:60], ups[:1]),
+                  tip["n"] >= 2 and "Upper / Lower Limit" in tip["title"] and "TIGHTEST" in tip["title"] and "NOT drawn" in tip["title"]
+                  and bool(ups) and ("upper " + ups[0]) in tip["title"] and not verrs, (tip, verrs[:1]))
+        else:
+            check("TR-SEGHOVER[%s]: view %s (not the Summary) is unchanged: no hover on its segment label" % (tag, f.stem), tip["title"] == "", tip)
         pg.close()
 
 
