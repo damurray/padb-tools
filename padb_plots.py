@@ -1623,7 +1623,7 @@ function _zoomSyncFreq(lo,hi){
 }
 function _onPlotRelayout(ed){
   if(!ed) return;
-  if(ed['xaxis.autorange']){ _zoomSyncFreq(FREQ_MIN,FREQ_MAX); return; }
+  if(ed['xaxis.autorange']){ if(typeof PADB_modebarAutoscale==='function'&&PADB_modebarAutoscale()) return; _zoomSyncFreq(FREQ_MIN,FREQ_MAX); return; }
   var lo=ed['xaxis.range[0]'],hi=ed['xaxis.range[1]'];
   if(Array.isArray(ed['xaxis.range'])){lo=ed['xaxis.range'][0];hi=ed['xaxis.range'][1];}
   if(lo===undefined||hi===undefined) return;
@@ -4909,8 +4909,20 @@ _XWINRESET_JS = r"""
    data's own extent: the plot inherited that window, so "reset" means back to what the main page showed. Plotly reports every one of
    those as a relayout with xaxis.autorange=true (the modebar and the views' own Reset buttons alike), so one listener, re-attached
    on every newPlot/react (a purge drops it), re-applies the window. A page with no X_WINDOW (not opened from the viewer) is untouched. */
+/* The modebar's "Autoscale" button means "fit the axes to the data I am looking at" -- NOT "undo my frequency filter". Plotly reports it as
+   the same xaxis.autorange=true relayout as "Reset axes" / a double-click, and the views answer that by widening the frequency filter to
+   the whole data (right for Reset, wrong for Autoscale, reported 2026-12-02 on AM1 scatter: Autoscale after stepping into a band brought
+   every point back). So a click on the Autoscale button is noted (capture phase, so before Plotly handles it) and the views leave the
+   filter alone for the next 1.5 s: the axes autorange to the plotted, i.e. filtered, data. Any other modebar click clears the note. */
+var _padbMbAuto=0;
+document.addEventListener('click',function(e){
+  var t=e&&e.target, btn=(t&&t.closest)?t.closest('.modebar-btn'):null;
+  if(btn) _padbMbAuto=(btn.getAttribute('data-title')==='Autoscale')?Date.now():0;
+},true);
+function PADB_modebarAutoscale(){ return _padbMbAuto>0&&(Date.now()-_padbMbAuto)<1500; }
 function PADB_xwinOnRelayout(ed){
   if(!ed||ed['xaxis.autorange']!==true) return;
+  if(PADB_modebarAutoscale()) return;
   if(typeof X_WINDOW==='undefined'||!X_WINDOW) return;
   /* later, not now: stat_summary / env_coverage answer the same event by re-setting the band and redrawing (async), which would
      otherwise land after this and put the data's own extent back */
@@ -10814,6 +10826,7 @@ function _onPlotRelayout(ed){
      autoscale relayouts get here with the guard down. */
   if(_ssBandRelayouting) return;
   if(ed['xaxis.autorange']){
+    if(typeof PADB_modebarAutoscale==='function'&&PADB_modebarAutoscale()) return;   /* Autoscale = fit to the filtered data, keep the filter */
     /* Double-click / "Reset axes" -- always wins even if some Plotly versions
        also include a computed 'xaxis.range' alongside autorange:true. */
     setFreqBand(FREQ_MIN,FREQ_MAX);
@@ -12749,6 +12762,7 @@ function _onPlotRelayout(ed){
   if(!ed) return;
   if(_ecBandRelayouting) return;   // ignore our own programmatic relayout (avoid loop, David 2026-09-24)
   if(ed['xaxis.autorange']){
+    if(typeof PADB_modebarAutoscale==='function'&&PADB_modebarAutoscale()) return;   /* Autoscale = fit to the filtered data, keep the filter */
     setFreqBand(EC_FREQ_MIN,EC_FREQ_MAX);
     return;
   }
@@ -18559,6 +18573,7 @@ function _onPlotRelayout(ed){
      Y" flag (which is what triggers an auto re-fit on a condition change). */
   if(ed['yaxis.autorange']!==undefined||ed['yaxis.range']!==undefined||ed['yaxis.range[0]']!==undefined) _yPinnedByAutoscale=false;
   if(ed['xaxis.autorange']){
+    if(typeof PADB_modebarAutoscale==='function'&&PADB_modebarAutoscale()) return;   /* Autoscale = fit to the filtered data, keep the filter */
     document.getElementById('box_freq_lo').value=BOX_FREQ_MIN;
     document.getElementById('box_freq_hi').value=BOX_FREQ_MAX;
     update();

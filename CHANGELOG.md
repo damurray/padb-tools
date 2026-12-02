@@ -3,6 +3,7 @@
 ## 2026-12-01 (v3.0) - in-page Auto Zoom Bands on standard HTML plots
 
 - Standard (self-contained) pages now offer **Auto Zoom Bands (this plot only)** in Segment by, built in the page from the x values currently shown with the same split as `padb_bands.auto_bands` (round-half-even like Python). Buttons per band, **Re-split from what is shown** (drill into the current window) and **Full range**. The split is a snapshot (stepping does not shrink it). Scatter follows its live filtered rows; other views use the dataset's x inside the frequency window. Not offered for an offset axis or < 8 distinct x. Pinned by qa_truth TR-ZOOM (281); 7 mutations proven. Fix: Full range on the box plot now resets box_freq_lo/hi (it only knew freq_lo_txt, so the box plot stayed narrowed).
+- **Autoscale (2026-12-02):** the modebar Autoscale button now fits the axes to the filtered data and KEEPS the frequency filter (it used to widen the filter to the whole data, like Reset axes); scatter, stat_summary, env_coverage, box plot and viewer pages. Reset axes / double-click still go back to everything. Pinned by qa_truth TR-AUTOSC (299); 4 mutations proven.
 
 
 Pulled directly from git history. Newest summary first; the full day-by-day log follows.
