@@ -369,6 +369,40 @@ Applies to a boxplot, `stat_summary`, or `summary` page built from a `compare_cs
 
 ---
 
+## Zoom bands, Full range and Autoscale (all six frequency views; added 2026-12-02)
+
+Automated: `qa_truth` TR-ZOOM / TR-AUTOSC / TR-SEGHOVER. Eyeball once on any scatter / box plot page with a wide frequency sweep:
+
+- [ ] **Segment by** offers **Auto Zoom Bands (this plot only)**; one button per band appears, labelled as this plot only. Not offered on an *offset* axis or with fewer than 8 distinct x values.
+- [ ] Click a zoom band: the plot, the frequency boxes and the table all show just that window (a point exactly on a band's upper edge belongs to the NEXT band; the top band keeps its upper edge).
+- [ ] Inside a band press **Re-split from what is shown**: new sub-bands cover only that window. Tick **Failing only**, re-split: the bands are built from the failing points' x values.
+- [ ] **Full range** returns to the whole data and clears the frequency window -- including on the **box plot**.
+- [ ] Filter (e.g. one serial), then the plot's modebar **Autoscale**: the axes fit the filtered data and the frequency filter is **kept**. Modebar **Reset axes** goes back to everything.
+- [ ] Drag-zoom a box, then **Full range**: the data returns, the tables follow.
+- [ ] **Summary:** hover the segment label (the "upper / lower" text) -- a tooltip explains what the values are.
+
+## Histogram view -- tests with no swept x (added 2026-12-02)
+
+Automated: `qa/qa_histogram.py` (per-row limits, failing units, serial hover; mutation-proved). Eyeball on a real no-sweep result (RF-detector pod `RDC_RF_Detectors`, switching speed):
+
+- [ ] The page title line says "limits differ by condition" when each condition has its own limit, and shows no single red limit line.
+- [ ] **Spec: Fail only** shows ONLY measurements that really fail their own limit (compare a few against the CSV). It must not show a whole detector/condition whose values are fine for its own limit.
+- [ ] The **failing-units panel** lists every failing serial with failing / measured counts and the failing condition(s); with nothing failing it says "No failing measurements".
+- [ ] Hover a bar: serial list with repeat counts, **FAIL** on failing units, "+N more" past 12. Change a filter or the bins slider: the hover follows.
+- [ ] **Statistics** table: per-condition `% out-of-spec` matches the panel; **Export CSV** has `Upper limit` / `Lower limit` columns and `Out of spec` Y only for the failing rows.
+- [ ] The pod used `TestRun_RunStatus = {All}` (otherwise failing runs were never extracted).
+
+## Web app (added 2026-12-02)
+
+Automated: `qa_jobs_table` (JT-DROP, JT-BANNER) and `qa_webapp`. After a code update restart `Start_web.bat`, then Ctrl+F5.
+
+- [ ] Drop a `.pod` **on the dashed box**, then again **anywhere else on the page** (header, empty space): both list the pod's analytics and show the Generate section. A failed upload shows an alert.
+- [ ] Switch a quick-filter chip on (e.g. **Failed**): an amber banner appears naming it with "showing N of M jobs". Add text in **Find**: the banner names both. Reload: the banner is still there.
+- [ ] **Show all jobs** clears chips, Find, List, Mode and Kind; the banner disappears and every job is listed.
+- [ ] The data folder shown by `/api/config` / the jobs list is the one you expect (`data_dir` in `padb_config.json`).
+
+---
+
 ## Known limitations (not regressions)
 
 - NP TI is set to null when the serial filter is active — this is by design.
