@@ -86,7 +86,14 @@ def value_for(serial, band, f, f_i, mode, run):
     return round(v, 2)
 
 
-def make_rows(with_unc=False):
+STATION_B = ("US003", "US004", "US005")      # with_station=True: the three repeatable-outlier units were all tested on station ST-B; everyone else on ST-A
+
+
+def station_of(serial):
+    return "ST-B" if serial in STATION_B else "ST-A"
+
+
+def make_rows(with_unc=False, with_station=False):
     """-> list of dict rows in the PADB scatter-CSV layout. with_unc=True adds the Upper Spec / Upper Uncertainty columns
     (spec = limit + uncertainty exactly, as the database stores them); the limit and values are unchanged."""
     rows = []
@@ -102,6 +109,8 @@ def make_rows(with_unc=False):
                             "Group": "Mode: %s  Test Run Datetime: %s  Test Event Status: P" % (mode, stamp),
                             "Serial Number": serial, X_COL: f, Y_COL: value_for(serial, band, f, f_i, mode, run),
                             HI_COL: LIMIT[band], "Test Step": "Room"})
+                        if with_station:
+                            rows[-1]["Test Station"] = station_of(serial)
                         if with_unc:
                             rows[-1][SPEC_COL] = round(LIMIT[band] + UNC[band], 2)
                             rows[-1][UNC_COL] = UNC[band]
@@ -144,12 +153,12 @@ def bands_doc():
     return {"unit": "MHz", "bands": [{"name": n, "lo": lo, "hi": hi} for n, lo, hi in BANDS]}
 
 
-def write_all(folder, with_unc=False):
+def write_all(folder, with_unc=False, with_station=False):
     """Write the fixture to `folder`; -> {csv, parquet, bands, job} paths."""
     import pandas as pd
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    df = pd.DataFrame(make_rows(with_unc))
+    df = pd.DataFrame(make_rows(with_unc, with_station))
     csv, pq_, bands = folder / "assess_fixture.csv", folder / "assess_fixture.parquet", folder / "bands.json"
     df.to_csv(csv, index=False)
     df.astype(str).to_parquet(pq_, index=False)          # same all-string layout padb-tools' own sidecar has

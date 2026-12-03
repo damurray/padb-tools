@@ -167,8 +167,8 @@ removing common-cause (multi-unit) outliers automatically; a server component.
 | 1 (engine DONE 2026-12-02; stat_summary parity deferred to Stage 4) | slice index + yield engine (unit / point yield, CI, scenarios, uncertainty modes) | independent numpy/scipy oracle on the fixtures; stored-uncertainty arithmetic == `stat_summary`'s four modes |
 | 2 (DONE 2026-12-02) | unit classification -> recommendations + decisions file; calls existing detectors | known-outlier recovery; systemic never auto-removed; inconclusive slices; parity with `padb_subpop` / `_exclude_gross_runs` |
 | 3 (DONE 2026-12-02) | cleaned-parquet writer + verification (`apply`) | row accounting; every removed row justified; re-analysed through `padb_v2` == independent recompute; mask is unit x slice exact |
-| 4 (report DONE 2026-12-02 -- scenario editor, yield table, recommendations, approve/export, manual decisions, sanity note; NOT yet: removed-vs-kept distributions, concentration by station/date, flips panel, stat_summary parity) | interactive report (scenario editor, yield table, recommendations, sanity panel, export) | real-browser checks vs the engine and oracle; plot==table; every control proven by mutation |
-| 5 | sample-size panel (+ engine) | closed-form oracle (binomial / k-factor / NP TI), bootstrap CI coverage check on simulated data |
+| 4 (DONE 2026-12-02; sanity panel + stat_summary parity DONE 2026-12-03 as stage 4b) | interactive report (scenario editor, yield table, recommendations, sanity panel, export) | real-browser checks vs the engine and oracle; plot==table; every control proven by mutation |
+| 5 (DONE 2026-12-03) | sample-size panel (+ engine) | closed-form oracle (binomial / k-factor / NP TI), bootstrap CI coverage check on simulated data |
 | 6 | webapp panel + job generator; docs (guide, QA checklist, CHANGELOG, CLAUDE.md) | `qa_webapp`, `qa_jobs_table`, doc checks; gate GREEN |
 | 7+ | section 7 extras, in the order the user picks | per extra |
 

@@ -37,6 +37,16 @@ def _json(o):
     return json.dumps(o, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
 
 
+def _z_rel(r):
+    from scipy.stats import norm
+    return float(norm.ppf(r))
+
+
+def _ktab(r, c):
+    from .samplesize import k_table
+    return k_table(r, c)
+
+
 def build_report(cfg, out_path=None, recommend=True, params=None):
     """-> {"problems": [...], "written": path|None, "bytes": int}. Never raises on data problems."""
     res = {"problems": [], "written": None, "bytes": 0}
@@ -88,13 +98,18 @@ def build_report(cfg, out_path=None, recommend=True, params=None):
     for t in uniq:
         sl = dict(zip(dims, t))
         slices.append({"dims": sl, "key": slice_key(sl)})
+    stations = sorted(rows["station"].astype(str).unique())
+    dates = sorted(rows["date"].astype(str).unique())
+    stix, dtix = {v: i for i, v in enumerate(stations)}, {v: i for i, v in enumerate(dates)}
     serials = sorted(rows["serial"].astype(str).unique())
     six = {s: i for i, s in enumerate(serials)}
     data = {"n": int(len(rows)), "u": [six[s] for s in rows["serial"].astype(str)], "s": [sid[t] for t in tuples], "x": _col(rows["x"]), "v": _col(rows["v"]),
             "lh": _col(rows["lim_hi"]), "ll": _col(rows["lim_lo"]), "sh": _col(rows["spec_hi"]), "sl": _col(rows["spec_lo"]),
-            "uh": _col(rows["unc_hi"]), "ul": _col(rows["unc_lo"])}
+            "uh": _col(rows["unc_hi"]), "ul": _col(rows["unc_lo"]),
+            "st": [stix[v] for v in rows["station"].astype(str)], "dt": [dtix[v] for v in rows["date"].astype(str)]}
     job_path = Path(cfg.get("_job_path") or "assess_job.json")
     meta = {"serials": serials, "slices": slices, "slice_dims": list(dims), "dim_values": frame.dim_values, "x_label": frame.x_label, "x_unit": frame.x_unit,
+            "stations": stations, "dates": dates, "reliability": float(cfg.get("reliability", 0.90)), "z_rel": _z_rel(float(cfg.get("reliability", 0.90))), "ktab": _ktab(float(cfg.get("reliability", 0.90)), float(cfg.get("confidence", 0.90))), "target_pct": round(100.0 * float(cfg.get("target_yield", cfg.get("reliability", 0.90))), 6),
             "min_units": min_units, "confidence": float(cfg.get("confidence", 0.90)), "removal_warn": REMOVAL_WARN,
             "state_key": "%s|%s" % (job_path.stem, len(rows)), "job_name": job_path.name, "title": str(cfg.get("description") or job_path.stem),
             "notes": frame.notes}
@@ -152,6 +167,20 @@ Only approved <i>remove</i> decisions change the cleaned data, and only when you
 <details><summary>Add a decision by hand</summary><div class="row"><label>Unit <input type="text" id="man_ser" size="14"></label>%(man_dims)s
 <label>Action <select id="man_act"><option>remove</option><option>rerun</option><option>keep</option></select></label><label>Reason <input type="text" id="man_reason" size="26"></label><button id="man_add" type="button">Add</button><span id="man_msg" class="err"></span></div>
 <div class="mut">Leave a slice dimension at (any) to cover every slice of that dimension.</div></details></section>
+<section><h2>Sanity checks</h2>
+<div class="mut">Look at these before approving: a cleaning that changes the verdict, or that lands on one station or one day, needs a second look. All four follow the approved removals live.</div>
+<h3>Where the removals are</h3><div id="san_conc"></div>
+<h3>Removed vs kept</h3><div class="row"><span id="san_dist_scope" class="mut"></span><button id="san_dist_all" type="button" title="Show the removed-vs-kept distribution for every slice again">Show all slices</button></div><div id="san_dist"></div>
+<h3>Slices whose verdict changes</h3><div class="row"><label>Target unit yield (%%) <input type="number" step="any" min="0" max="100" id="san_target" title="A slice meets the target when its unit yield is at least this; the verdict is compared as collected vs cleaned"></label><span class="mut">meets / below / inconclusive (fewer units than the minimum)</span></div><div id="san_flips"></div>
+<h3>Units removed from several slices</h3><div id="san_multi"></div></section>
+<section><h2>Sample size</h2>
+<div class="mut">How many more units before the spec can be claimed? Per slice, on the cleaned units. Claims are made at <span id="ss_cr"></span>; the target unit yield is <b id="ss_target_show"></b> (set in the verdict panel above).</div>
+<div class="row"><label>Project to <input type="number" min="2" max="500" step="1" id="ss_ntarget" title="Project every slice to this many units (2-500): the unit yield and the margin bound you would see if the units measured so far are representative"> units</label>
+<label>Add passing <input type="number" min="0" step="1" id="ss_add_pass" title="What-if: add this many PASSING units to every slice"></label><label>Add failing <input type="number" min="0" step="1" id="ss_add_fail" title="What-if: add this many FAILING units to every slice"></label>
+<label>or add <input type="number" min="0" step="1" id="ss_like_k" title="What-if: add this many units that behave like the unit named next, in every slice that unit was measured in"> units like <input type="text" size="12" id="ss_like_ser" placeholder="serial"></label></div>
+<div id="ss_head"></div>
+<table id="ss_tbl"><thead><tr><th class="n">priority</th><th>slice</th><th class="n">units</th><th class="n">failing</th><th class="n">unit yield [interval]</th><th class="n">zero-failure: more units</th><th class="n">with observed failures: more units</th><th>margin form: units needed</th><th>projection (5 / 50 / 95 %%)</th><th>what-if</th></tr></thead><tbody id="ss_tbody"></tbody></table>
+<div id="ss_notes"></div></section>
 <section><h2>Export</h2>
 <div class="row"><button id="btn_dec" type="button" class="pri">decisions.json</button><button id="btn_scn" type="button">scenarios.json</button><button id="btn_csv" type="button">yield table (CSV)</button></div>
 <div class="mut">Save decisions.json over the file next to the job, then run (the cleaned parquet cannot be written from a page):</div><pre id="apply_cmd"></pre></section>

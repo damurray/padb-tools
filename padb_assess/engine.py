@@ -111,6 +111,8 @@ def frame_from_df(df, x_label, x_unit, bands=None, slice_by=None, notes=None):
             notes.append("serial taken from the Group key %r" % sk)
     rk = next((k for k in keys if _RUN_RE.search(k) and not _SERIAL_RE.search(k)), None)
     rows["run"] = groups.map(lambda g: parsed[g].get(rk, "")).astype(str) if rk else ""
+    rows["station"] = (df["Station"].fillna("").astype(str).str.strip() if "Station" in df.columns else pd.Series("", index=df.index))
+    rows["date"] = rows["run"].map(_date_of)
     nv = {}
     for k in keys:
         vals = {parsed[g].get(k) for g in parsed if parsed[g].get(k) not in (None, "")}
@@ -157,6 +159,15 @@ def frame_from_df(df, x_label, x_unit, bands=None, slice_by=None, notes=None):
     if len(rows) != n0:
         notes.append("%d row(s) without a numeric x or value were left out" % (n0 - len(rows)))
     return Frame(rows, dims, dim_values, x_label, x_unit, bands, notes)
+
+
+_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _date_of(run):
+    """The calendar date of a run stamp (YYYY-MM-DD) when it has one, else the stamp itself ('' stays '')."""
+    m = _DATE_RE.search(str(run))
+    return m.group(0) if m else str(run)
 
 
 def _natkey(s):
@@ -246,6 +257,17 @@ def effective_limits(rows, scenario):
     return hi, lo, basis
 
 
+def margin_vector(rows, scenario):
+    """Per-row margin to the effective limit (dB or the data's unit): upper limit - value, value - lower limit, the smaller of the
+    sides that exist; negative = fails, 0 = exactly on the limit (passes, strict); +inf where nothing is scored."""
+    hi, lo, _b = effective_limits(rows, scenario)
+    v = rows["v"].to_numpy()
+    with np.errstate(invalid="ignore"):
+        mh = np.where(np.isnan(hi), np.inf, hi - v)
+        ml = np.where(np.isnan(lo), np.inf, v - lo)
+    return np.minimum(mh, ml)
+
+
 def fail_vector(rows, scenario):
     """-> (fail bool array, scored bool array, exceed float array [dB past the limit, 0 = within], basis text)."""
     hi, lo, basis = effective_limits(rows, scenario)
@@ -280,10 +302,22 @@ def evaluate(frame, scenario, removed=None, min_units=6, confidence=0.90, name=N
     key_df["fail"] = fail
     key_df["scored"] = scored
     key_df["ex"] = exceed
+    key_df["mg"] = margin_vector(rows, scenario)
+    key_df["st"] = rows["station"].to_numpy()
+    key_df["dt"] = rows["date"].to_numpy()
     work = key_df[key_df["scored"]]
     scols = ["s%d" % i for i in range(len(dims))]
     by_unit = work.groupby(scols + ["serial"], sort=False, dropna=False) if scols else work.groupby(["serial"], sort=False)
-    ut = by_unit.agg(pts=("fail", "size"), fails=("fail", "sum"), max_exceed=("ex", "max")).reset_index()
+    ut = by_unit.agg(pts=("fail", "size"), fails=("fail", "sum"), max_exceed=("ex", "max"), margin=("mg", "min")).reset_index()
+
+    def _mode_attr(col):
+        """{(slice cols..., serial): the value of `col` holding most of that unit's scored points in the slice (ties: smallest)}."""
+        keys = scols + ["serial"]
+        g = work.groupby(keys + [col], sort=False, dropna=False).size().reset_index(name="c")
+        g = g.sort_values(keys + ["c", col], ascending=[True] * len(keys) + [False, True], kind="stable")
+        g = g.drop_duplicates(subset=keys, keep="first")
+        return {tuple(r[k] for k in keys): r[col] for r in g.to_dict("records")}
+    st_mode, dt_mode = _mode_attr("st"), _mode_attr("dt")
     runs = work.groupby(scols + ["serial", "run"], sort=False).agg(rf=("fail", "sum"), rn=("fail", "size")).reset_index() \
         if scols else work.groupby(["serial", "run"], sort=False).agg(rf=("fail", "sum"), rn=("fail", "size")).reset_index()
     run_map = {}
@@ -304,6 +338,9 @@ def evaluate(frame, scenario, removed=None, min_units=6, confidence=0.90, name=N
                 used_removals.add(ri)
         urow = {"serial": rec["serial"], "slice": sl, "key": skey, "pts": int(rec["pts"]), "fails": int(rec["fails"]),
                 "passed": int(rec["fails"]) == 0, "max_exceed": float(rec["max_exceed"]), "removed": rm,
+                "margin": float(rec["margin"]),
+                "station": st_mode.get(tuple(rec["s%d" % i] for i in range(len(dims))) + (rec["serial"],), ""),
+                "date": dt_mode.get(tuple(rec["s%d" % i] for i in range(len(dims))) + (rec["serial"],), ""),
                 "runs": run_map.get(tuple(rec["s%d" % i] for i in range(len(dims))) + (rec["serial"],), {})}
         unit_rows.append(urow)
         slice_units.setdefault(skey, (sl, []))[1].append(urow)
