@@ -420,3 +420,16 @@ def _slice_order(frame, slices):
 def check_scenarios(doc):
     """-> problems for a scenarios document (format findings only)."""
     return validate_scenarios(doc)
+
+
+def effective_specs(rows, scenario):
+    """-> (spec_hi, spec_lo) numpy arrays: the datasheet spec the effective limit corresponds to, i.e. limit + the uncertainty that
+    was taken off it (stored: the row's own; typed: the typed total). Moving the spec by d moves the limit by d. NaN where a side has none."""
+    hi, lo, _b = effective_limits(rows, scenario)
+    tot = uncertainty_total((scenario or {}).get("uncertainty", "stored"))
+    if tot is None:
+        uh = np.where(np.isnan(rows["unc_hi"].to_numpy()), 0.0, rows["unc_hi"].to_numpy())
+        ul = np.where(np.isnan(rows["unc_lo"].to_numpy()), 0.0, rows["unc_lo"].to_numpy())
+    else:
+        uh = ul = float(tot)
+    return hi + uh, lo - ul

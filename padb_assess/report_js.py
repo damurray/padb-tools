@@ -351,6 +351,78 @@ function capNow(){
   return {confidence:C,target:target,slices:rows};
 }
 
+/* ---- spec suggester (padb_assess.suggest) ---- */
+var sgIn={g:'',s:''};
+function cpLower(k,n,C){if(n<=0) return null;if(k===0) return 0;return bis(function(p){return (1-binCdf(k-1,n,p))>=(1-C);},0,1);}
+function kRequired(n,C,target){
+  if(n<1||cpLower(n,n,C)<target-1e-12) return null;
+  var lo=1,hi=n;
+  while(lo<hi){var mid=Math.floor((lo+hi)/2);if(cpLower(mid,n,C)>=target-1e-12) hi=mid; else lo=mid+1;}
+  return lo;
+}
+function quot(x,st){var q=x/st,r=Math.floor(q+0.5);return Math.abs(q-r)<=1e-9?r:q;}
+function roundUp(x,st){return Math.ceil(quot(x,st))*st;}
+function roundDown(x,st){return Math.floor(quot(x,st))*st;}
+function uniformValue(mn,mx){if(mn===Infinity) return null;return (mx-mn)<=1e-9*Math.max(1,Math.abs(mx))?mn:null;}
+function passesAt(units,dh,dl){var k=0;units.forEach(function(u){if(u[0]+(dh===null?0:dh)>=0&&u[1]+(dl===null?0:dl)>=0) k++;});return k;}
+function sgGuard(){var t=String(sgIn.g).trim();if(t==='') return META.suggest_guard;var v=Number(t);if(!isFinite(v)||v<0) throw new Error('guard must be a number >= 0');return v;}
+function sgStep(){var t=String(sgIn.s).trim();if(t==='') return META.suggest_step;var v=Number(t);if(!isFinite(v)||v<=0) throw new Error('rounding step must be a number > 0');return v;}
+function suggestNow(){
+  if(!lastEval) return null;
+  var C=META.confidence,target=targetPct/100,guard=sgGuard(),step=sgStep(),sc=scen[curName];
+  var c=cols(),e=effLimits(sc),tot=uncTotal(sc.uncertainty);
+  var rm={};lastEval.slices.forEach(function(s){s.units.forEach(function(x){if(x.rm) rm[s.sid*U+x.u]=1;});});
+  var umh={},uml={},sp={};
+  for(var i=0;i<N;i++){
+    var h=e.hi[i],l=e.lo[i];
+    if(isNaN(h)&&isNaN(l)) continue;
+    var k=c.s[i]*U+c.u[i];
+    if(rm[k]) continue;
+    var mh=isNaN(h)?Infinity:h-c.v[i],ml=isNaN(l)?Infinity:c.v[i]-l;
+    if(!(k in umh)){umh[k]=Infinity;uml[k]=Infinity;}
+    if(mh<umh[k]) umh[k]=mh;
+    if(ml<uml[k]) uml[k]=ml;
+    var s0=c.s[i],o=sp[s0]||(sp[s0]={hmn:Infinity,hmx:-Infinity,lmn:Infinity,lmx:-Infinity});
+    if(!isNaN(h)){var sh=h+(tot===null?(isNaN(c.uh[i])?0:c.uh[i]):tot);if(sh<o.hmn)o.hmn=sh;if(sh>o.hmx)o.hmx=sh;}
+    if(!isNaN(l)){var sl=l-(tot===null?(isNaN(c.ul[i])?0:c.ul[i]):tot);if(sl<o.lmn)o.lmn=sl;if(sl>o.lmx)o.lmx=sl;}
+  }
+  var byS={};
+  Object.keys(umh).forEach(function(k){var s0=Math.floor(Number(k)/U);(byS[s0]||(byS[s0]=[])).push([umh[k],uml[k]]);});
+  var zf=nZeroFail(C,target),rows=[];
+  lastEval.slices.forEach(function(s){
+    var all=byS[s.sid];if(!all) return;
+    var units=all.filter(function(u){return isFinite(Math.min(u[0],u[1]));}),n=units.length;
+    var hasHi=units.some(function(u){return isFinite(u[0]);}),hasLo=units.some(function(u){return isFinite(u[1]);}),o=sp[s.sid];
+    var row={key:s.key,slice:s.slice,n:n,status:'ok',inconclusive:n<META.min_units,k_required:null,has_hi:hasHi,has_lo:hasLo,
+      spec_hi:hasHi?uniformValue(o.hmn,o.hmx):null,spec_lo:hasLo?uniformValue(o.lmn,o.lmx):null,zero_fail_n:zf,
+      shift_tight:null,shift_guarded:null,shift_hi:null,shift_lo:null,shift_final:null,
+      spec_tight_hi:null,spec_tight_lo:null,spec_final_hi:null,spec_final_lo:null,
+      k_now:null,k_tight:null,k_final:null,lower_now:null,lower_tight:null,lower_final:null};
+    rows.push(row);
+    if(n===0){row.status='nodata';return;}
+    row.k_now=passesAt(units,0,0);row.lower_now=cpLower(row.k_now,n,C);
+    var kq=kRequired(n,C,target);
+    if(kq===null){row.status='needs_units';return;}
+    row.k_required=kq;
+    var ms=units.map(function(u){return Math.min(u[0],u[1]);}).sort(function(a,b){return b-a;});
+    var d0=-ms[kq-1],d1=d0+guard;
+    row.shift_tight=d0;row.shift_guarded=d1;
+    var dh=null,dl=null;
+    if(hasHi){dh=(row.spec_hi!==null&&step)?roundUp(row.spec_hi+d1,step)-row.spec_hi:(step?roundUp(d1,step):d1);}
+    if(hasLo){dl=(row.spec_lo!==null&&step)?row.spec_lo-roundDown(row.spec_lo-d1,step):(step?roundUp(d1,step):d1);}
+    row.shift_hi=dh;row.shift_lo=dl;
+    row.shift_final=Math.max.apply(null,[dh,dl].filter(function(x){return x!==null;}));
+    if(row.spec_hi!==null){row.spec_tight_hi=row.spec_hi+d0;row.spec_final_hi=row.spec_hi+dh;}
+    if(row.spec_lo!==null){row.spec_tight_lo=row.spec_lo-d0;row.spec_final_lo=row.spec_lo-dl;}
+    row.k_tight=passesAt(units,hasHi?d0:null,hasLo?d0:null);
+    row.k_final=passesAt(units,dh,dl);
+    row.lower_tight=cpLower(row.k_tight,n,C);row.lower_final=cpLower(row.k_final,n,C);
+  });
+  var ok=rows.filter(function(r){return r.status==='ok'&&!r.inconclusive;}),overall=null;
+  if(ok.length){var best=ok[0];for(var q=1;q<ok.length;q++) if(ok[q].shift_final>best.shift_final) best=ok[q];overall={shift:best.shift_final,key:best.key,slices:ok.length};}
+  return {confidence:C,target_yield:target,guard:guard,step:step,slices:rows,overall:overall};
+}
+
 /* ---- helpers for the page ---- */
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function pct(v){return v===null||v===undefined?'n/a':(100*v).toFixed(1)+'%';}
@@ -360,15 +432,15 @@ function $(id){return document.getElementById(id);}
 
 /* ---- state persistence (cleared by Reset) ---- */
 function save(){
-  try{localStorage.setItem(STATE_KEY,JSON.stringify({scen:scen,cur:curName,decisions:decisions,by:byName,edited:edited,recsFor:recsFor,target:targetPct,ss:ssIn,cap:capIn}));}catch(e){}
+  try{localStorage.setItem(STATE_KEY,JSON.stringify({scen:scen,cur:curName,decisions:decisions,by:byName,edited:edited,recsFor:recsFor,target:targetPct,ss:ssIn,cap:capIn,sg:sgIn}));}catch(e){}
 }
 function load(){
-  try{var o=JSON.parse(localStorage.getItem(STATE_KEY)||'null');if(o&&o.scen&&o.cur&&o.scen[o.cur]){scen=o.scen;curName=o.cur;decisions=o.decisions||[];byName=o.by||'';edited=o.edited||{};recsFor=o.recsFor||null;ssIn=(o.ss&&typeof o.ss==='object')?{nt:o.ss.nt||'',ap:o.ss.ap||'',af:o.ss.af||'',ls:o.ss.ls||'',lk:o.ss.lk||''}:{nt:'',ap:'',af:'',ls:'',lk:''};targetPct=(typeof o.target==='number'&&isFinite(o.target))?o.target:META.target_pct;capIn=(o.cap&&typeof o.cap==='object'&&typeof o.cap.t==='string')?{t:o.cap.t}:{t:''};return true;}}catch(e){}
+  try{var o=JSON.parse(localStorage.getItem(STATE_KEY)||'null');if(o&&o.scen&&o.cur&&o.scen[o.cur]){scen=o.scen;curName=o.cur;decisions=o.decisions||[];byName=o.by||'';edited=o.edited||{};recsFor=o.recsFor||null;ssIn=(o.ss&&typeof o.ss==='object')?{nt:o.ss.nt||'',ap:o.ss.ap||'',af:o.ss.af||'',ls:o.ss.ls||'',lk:o.ss.lk||''}:{nt:'',ap:'',af:'',ls:'',lk:''};targetPct=(typeof o.target==='number'&&isFinite(o.target))?o.target:META.target_pct;capIn=(o.cap&&typeof o.cap==='object'&&typeof o.cap.t==='string')?{t:o.cap.t}:{t:''};sgIn=(o.sg&&typeof o.sg==='object'&&typeof o.sg.g==='string'&&typeof o.sg.s==='string')?{g:o.sg.g,s:o.sg.s}:{g:'',s:''};return true;}}catch(e){}
   return false;
 }
 function initFresh(){
   scen=JSON.parse(JSON.stringify(ASSESS_SCENARIOS));curName=ASSESS_DEFAULT;edited={};byName='';
-  decisions=JSON.parse(JSON.stringify(ASSESS_DECISIONS));recsFor=ASSESS_DEFAULT;targetPct=META.target_pct;ssIn={nt:'',ap:'',af:'',ls:'',lk:''};capIn={t:''};
+  decisions=JSON.parse(JSON.stringify(ASSESS_DECISIONS));recsFor=ASSESS_DEFAULT;targetPct=META.target_pct;ssIn={nt:'',ap:'',af:'',ls:'',lk:''};capIn={t:''};sgIn={g:'',s:''};
 }
 
 /* ---- scenario bar ---- */
@@ -426,7 +498,7 @@ function render(){
   try{lastEval=evaluate(sc,removals());}catch(e){lastErr=String(e.message||e);}
   $('sc_err').textContent=lastErr;
   $('basis').textContent=lastEval?('Basis: '+lastEval.basis+'. Judged per point against the effective limit (spec - uncertainty); a unit fails a slice if any scored point fails.'):'';
-  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();
+  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();renderSug();
   save();
 }
 function renderYield(){
@@ -514,6 +586,38 @@ function renderSample(){
   if(pl.slices.some(function(r){return r.inconclusive;})) n.push('Slices shown in grey have fewer than '+META.min_units+' units after removals: their numbers are shown but support no claim.');
   n.push('Assumptions: "with observed failures" assumes every added unit passes; the margin form treats the units\' worst margins as a normal sample (no normality test is made here); projections assume the units measured so far are representative of the units still to come. Removals shrink n, and the n shown is the cleaned n.');
   $('ss_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
+}
+function renderSug(){
+  var tb=$('sg_tbody');tb.innerHTML='';$('sg_notes').innerHTML='';$('sg_head').innerHTML='';$('sg_err').textContent='';
+  $('sg_guard').value=sgIn.g;$('sg_guard').placeholder=String(META.suggest_guard);
+  $('sg_step').value=sgIn.s;$('sg_step').placeholder=META.suggest_step?String(META.suggest_step):'none';
+  var sg;
+  try{sg=suggestNow();}catch(e){$('sg_err').textContent=String(e.message||e);return;}
+  if(!sg||!sg.slices.length) return;
+  function f3(v){return (v===null||v===undefined)?'':String(Number(Number(v).toPrecision(6)));}
+  function sgn(v){return v===null?'':((v>=0?'+':'')+f3(v));}
+  function yl(k,n,lw){return k+' / '+n+' (lower bound '+pct(lw)+')';}
+  function specTxt(r,tight){
+    var o=[];
+    if(r.has_hi) o.push(r.spec_hi!==null?('upper '+f3(tight?r.spec_tight_hi:r.spec_final_hi)):('upper: shift '+sgn(tight?r.shift_tight:r.shift_hi)));
+    if(r.has_lo) o.push(r.spec_lo!==null?('lower '+f3(tight?r.spec_tight_lo:r.spec_final_lo)):('lower: shift '+sgn(tight?r.shift_tight:r.shift_lo)));
+    return o.join('; ');
+  }
+  var TP=Math.round(100*sg.target_yield*1000)/1000;
+  if(sg.overall){var b=sg.slices.filter(function(r){return r.key===sg.overall.key;})[0];
+    $('sg_head').innerHTML='<div><b>One spec for every conclusive slice:</b> move the limits outward by '+sgn(sg.overall.shift)+' (negative = they could be tighter); the slice that binds it is '+esc(slLabel(b.slice))+'.</div>';}
+  sg.slices.forEach(function(r){
+    var tr=document.createElement('tr');tr.className=r.inconclusive?'inc':'';
+    var cells;
+    if(r.status==='ok') cells='<td class="n">'+r.k_required+' of '+r.n+'</td><td class="n">'+yl(r.k_now,r.n,r.lower_now)+'</td><td>'+esc(specTxt(r,true))+'<br><span class="mut">shift '+sgn(r.shift_tight)+'</span></td><td><b>'+esc(specTxt(r,false))+'</b><br><span class="mut">shift '+sgn(r.shift_final)+(r.shift_hi!==null&&r.shift_lo!==null&&r.shift_hi!==r.shift_lo?' (hi '+sgn(r.shift_hi)+', lo '+sgn(r.shift_lo)+')':'')+'</span></td><td class="n">'+yl(r.k_final,r.n,r.lower_final)+'</td>';
+    else if(r.status==='needs_units') cells='<td colspan="5">no spec can demonstrate '+TP+'% with '+r.n+' units at '+Math.round(100*sg.confidence)+'% confidence (needs at least '+r.zero_fail_n+' units): more units, not a different spec.</td>';
+    else cells='<td colspan="5">no scored units</td>';
+    tr.innerHTML='<td>'+esc(slLabel(r.slice))+'</td><td class="n">'+r.n+'</td>'+cells;
+    tb.appendChild(tr);
+  });
+  var n=['The suggestion is the smallest outward move of the spec (the limit moves with it, on this scenario\'s uncertainty basis) under which enough of THESE units pass for the lower bound on the unit yield to reach '+TP+'% at '+Math.round(100*sg.confidence)+'% confidence. It describes this sample: a different population needs it re-derived. Rounding is always outward, so it can only keep or raise the yield. Where a slice has one spec value the absolute number is given, otherwise only the shift.'];
+  if(sg.slices.some(function(r){return r.inconclusive;})) n.unshift('Slices shown in grey have fewer than '+META.min_units+' units after removals: their numbers are shown but support no claim and are left out of the one-spec line.');
+  $('sg_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
 }
 function renderCap(){
   var cp0=capNow(),tb=$('cap_tbody');tb.innerHTML='';$('cap_notes').innerHTML='';
@@ -627,7 +731,8 @@ function wire(){
     delete scen[curName];delete edited[curName];curName=Object.keys(scen)[0];fillScenarioSelect();writeScenarioFields();render();});
   [['ss_ntarget','nt'],['ss_add_pass','ap'],['ss_add_fail','af'],['ss_like_ser','ls'],['ss_like_k','lk']].forEach(function(p){$(p[0]).addEventListener('input',function(){ssIn[p[1]]=$(p[0]).value;renderSample();save();});});
   $('cap_target').addEventListener('input',function(){capIn.t=$('cap_target').value;renderCap();save();});
-  $('san_target').addEventListener('input',function(){var v=Number($('san_target').value);if(isFinite(v)&&v>0&&v<=100){targetPct=v;renderSanity();save();}});
+  [['sg_guard','g'],['sg_step','s']].forEach(function(p){$(p[0]).addEventListener('input',function(){sgIn[p[1]]=$(p[0]).value;renderSug();save();});});
+  $('san_target').addEventListener('input',function(){var v=Number($('san_target').value);if(isFinite(v)&&v>0&&v<=100){targetPct=v;renderSanity();renderSug();save();}});
   $('san_dist_all').addEventListener('click',function(){selKey=null;renderYield();renderUnits();renderSanity();});
   $('by_name').addEventListener('input',function(){byName=$('by_name').value.trim();renderNotes();save();});
   $('btn_approve_remove').addEventListener('click',function(){decisions.forEach(function(d){if(d.action==='remove') setApproved(d,true);});render();});
@@ -646,7 +751,7 @@ function wire(){
   $('btn_reset').addEventListener('click',function(){
     if(!confirm('Reset this page to the files it was built from? Scenario edits and approvals made here are discarded.')) return;
     try{localStorage.removeItem(STATE_KEY);}catch(e){}
-    initFresh();selKey=null;$('by_name').value='';$('ss_ntarget').value='';$('ss_add_pass').value='';$('ss_add_fail').value='';$('ss_like_ser').value='';$('ss_like_k').value='';$('cap_target').value='';fillScenarioSelect();writeScenarioFields();render();});
+    initFresh();selKey=null;$('by_name').value='';$('ss_ntarget').value='';$('ss_add_pass').value='';$('ss_add_fail').value='';$('ss_like_ser').value='';$('ss_like_k').value='';$('cap_target').value='';$('sg_guard').value='';$('sg_step').value='';fillScenarioSelect();writeScenarioFields();render();});
   $('btn_help').addEventListener('click',function(){var h=$('help');h.style.display=(h.style.display==='block')?'none':'block';});
 }
 function init(){
@@ -657,7 +762,7 @@ function init(){
 }
 window.PADB_ASSESS={evaluate:function(sc,rm){return evaluate(sc,rm||[]);},effLimits:effLimits,cp:cp,mergeDecisions:mergeDecisions,
   state:function(){return {scen:scen,cur:curName,decisions:decisions,by:byName,lastErr:lastErr};},decisionsDoc:decisionsDoc,scenariosDoc:scenariosDoc,yieldCsv:yieldCsv,
-  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
+  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},suggest:function(){return suggestNow();},kRequired:function(n,C,t){return kRequired(n,C,t);},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
 document.addEventListener('DOMContentLoaded',init);
 })();
 """

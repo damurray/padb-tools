@@ -111,7 +111,7 @@ def build_report(cfg, out_path=None, recommend=True, params=None):
     job_path = Path(cfg.get("_job_path") or "assess_job.json")
     meta = {"serials": serials, "slices": slices, "slice_dims": list(dims), "dim_values": frame.dim_values, "x_label": frame.x_label, "x_unit": frame.x_unit,
             "stations": stations, "dates": dates, "reliability": float(cfg.get("reliability", 0.90)), "z_rel": _z_rel(float(cfg.get("reliability", 0.90))), "ktab": _ktab(float(cfg.get("reliability", 0.90)), float(cfg.get("confidence", 0.90))), "target_pct": round(100.0 * float(cfg.get("target_yield", cfg.get("reliability", 0.90))), 6),
-            "cpk_target": float(cfg.get("cpk_target", DEFAULT_CPK_TARGET)), "min_units": min_units, "confidence": float(cfg.get("confidence", 0.90)), "removal_warn": REMOVAL_WARN,
+            "cpk_target": float(cfg.get("cpk_target", DEFAULT_CPK_TARGET)), "suggest_guard": float(cfg.get("suggest_guard") or 0.0), "suggest_step": float(cfg.get("suggest_step") or 0.0), "min_units": min_units, "confidence": float(cfg.get("confidence", 0.90)), "removal_warn": REMOVAL_WARN,
             "state_key": "%s|%s" % (job_path.stem, len(rows)), "job_name": job_path.name, "title": str(cfg.get("description") or job_path.stem),
             "notes": frame.notes}
     out = Path(out_path) if out_path else Path(cfg["results_dir"]) / (job_path.stem.replace("_assess_job", "").replace("_job", "") + "_assess.html")
@@ -187,6 +187,13 @@ Only approved <i>remove</i> decisions change the cleaned data, and only when you
 <div class="row"><label>Target Cpk <input type="number" step="any" min="0" id="cap_target" title="A slice is capable when the lower end of its Cpk interval is at or above this (the job's cpk_target unless typed here)"></label></div>
 <table id="cap_tbl"><thead><tr><th>slice</th><th class="n">units</th><th class="n">mean margin</th><th class="n">spread (sd)</th><th class="n">Cpk</th><th class="n">interval</th><th>verdict</th></tr></thead><tbody id="cap_tbody"></tbody></table>
 <div id="cap_notes"></div></section>
+<section><h2>Spec suggestion</h2>
+<div class="mut">The tightest spec under which the units measured still demonstrate the target unit yield (the target in the sanity panel), per slice, on the cleaned units. Always rounded outward. Nothing here changes a verdict or a decision.</div>
+<div class="row"><label>Extra margin (guard) <input type="number" step="any" min="0" id="sg_guard" title="Added outward to the tightest spec (in the data's units). Blank = the job's suggest_guard (default 0)"></label><label>Round to a multiple of <input type="number" step="any" min="0" id="sg_step" title="Spec (or, where a slice has no single spec value, the shift) is rounded OUTWARD to a multiple of this. Blank = the job's suggest_step (default none)"></label></div>
+<div class="err" id="sg_err"></div>
+<div id="sg_head"></div>
+<table id="sg_tbl"><thead><tr><th>slice</th><th class="n">units</th><th class="n">passing units needed</th><th class="n">yield now (lower bound)</th><th>tightest spec</th><th>suggested spec (margin, rounded)</th><th class="n">yield at suggestion (lower bound)</th></tr></thead><tbody id="sg_tbody"></tbody></table>
+<div id="sg_notes"></div></section>
 <section><h2>Export</h2>
 <div class="row"><button id="btn_dec" type="button" class="pri">decisions.json</button><button id="btn_scn" type="button">scenarios.json</button><button id="btn_csv" type="button">yield table (CSV)</button></div>
 <div class="mut">Save decisions.json over the file next to the job, then run (the cleaned parquet cannot be written from a page):</div><pre id="apply_cmd"></pre></section>

@@ -166,6 +166,8 @@ SCHEMA = {
     "target_yield": F(NUM, "assess", "assess", "Unit yield the spec suggestion and sample-size questions aim for.",
                       lo=0, hi=1, exclusive_lo=True),
     "result": F("str", "assess", "assess", "Which Result stream of a multi-result padbloader file to assess (e.g. \"Harmonics (dBc)\"); default: the plot job's result_default, else the only result that has limits. Results are never assessed together."),
+    "suggest_guard": F(NUM, "assess", "assess", "Extra margin added outward to the suggested spec (in the data's units; default 0).", lo=0),
+    "suggest_step": F(NUM, "assess", "assess", "Round the suggested spec outward to a multiple of this (default none).", lo=0, exclusive_lo=True),
     "cpk_target": F(NUM, "assess", "assess", "Cpk a slice is judged against (default 1.33): capable = the lower end of its interval is at or above it.",
                     lo=0, exclusive_lo=True),
 }
