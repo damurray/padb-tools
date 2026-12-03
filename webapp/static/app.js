@@ -545,6 +545,53 @@ function renderGenerated(data) {
 // Compare mode
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Spec assessment (v4.0): create an *_assess_job.json from a plot job
+// ---------------------------------------------------------------------------
+
+function refreshAssessSources() {
+  const sel = document.getElementById("assessFrom");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = "";
+  for (const j of allJobs.filter(j => j.kind === "plot")) {
+    const o = document.createElement("option");
+    o.value = j.path;
+    o.textContent = j.name;
+    sel.appendChild(o);
+  }
+  if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  document.getElementById("assessCreateBtn").disabled = !sel.options.length;
+  // only own the hint while there is nothing to pick -- never wipe the result line of a create that just happened
+  const hint = document.getElementById("assessHint");
+  const NONE = "No plot jobs yet -- generate or drop one first.";
+  if (!sel.options.length) hint.textContent = NONE;
+  else if (hint.textContent === NONE) hint.textContent = "";
+}
+
+document.getElementById("assessForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const hint = document.getElementById("assessHint");
+  const v = id => document.getElementById(id).value.trim();
+  const body = {
+    from_job: v("assessFrom"), name: v("assessName"), slice_by: v("assessSliceBy"), min_units: v("assessMinUnits"),
+    confidence: v("assessConf"), reliability: v("assessRel"), target_yield: v("assessTarget"),
+    force: document.getElementById("assessForce").checked,
+  };
+  hint.textContent = "Creating...";
+  try {
+    const res = await fetch("/api/assess-create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) { hint.textContent = "Not created: " + (data.error || res.status); return; }
+    const nm = data.path.split(/[\/]/).pop();
+    hint.textContent = (data.created ? "Created " : "Kept existing ") + nm + " -- find it under Kind = Assessments, tick it and Run Selected." +
+      (data.problems && data.problems.length ? " (" + data.problems.join("; ") + ")" : "");
+    await loadJobs();
+  } catch (e) {
+    hint.textContent = "Not created: " + e;
+  }
+});
+
 let comparePreviewOk = false; // true once a preview call has run against the current selection
 let allCompareCsvs = []; // cached /api/compare-csvs list, re-filtered client-side by name
 
@@ -802,6 +849,7 @@ async function loadJobs() {
   allJobs = data.jobs;
   await loadJobLists();
   renderJobsTable();
+  refreshAssessSources();
 }
 
 // ---- jobs table: find / chips / grouping (display only; never touches job files) ----
@@ -831,7 +879,7 @@ function jobMatchesFind(job, q) {
 
 function jobGroupKey(job, by) {
   if (by === "family") return job.family || "(unknown)";
-  if (by === "kind") return job.kind === "run" ? "Run jobs (PADB-R extraction)" : "Plot jobs (HTML from a CSV / parquet)";
+  if (by === "kind") return job.kind === "run" ? "Run jobs (PADB-R extraction)" : job.kind === "assess" ? "Assessments (spec assessment report)" : "Plot jobs (HTML from a CSV / parquet)";
   if (by === "mode") return job.mode || "(none)";
   if (by === "schedule") return job.scheduled ? "Scheduled" : "Not scheduled";
   if (by === "lastrun") {

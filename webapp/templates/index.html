@@ -139,6 +139,31 @@
     </details>
   </section>
 
+  <section id="assess-section">
+    <details id="assessDetails" title="Creates a spec-assessment job from one of your plot jobs: yield per slice, what the spec would need to be, which units to remove or re-run, and how many more units a claim needs.">
+      <summary><h2>3b. Spec assessment</h2></summary>
+      <p class="hint">Makes a <code>*_assess_job.json</code> from a plot job (it inherits that job's data and axis settings). It does <b>not</b> run it &mdash; set <i>Kind</i> to <i>Assessments</i> in the Jobs table, tick it and Run Selected; the result is an interactive report (<code>*_assess.html</code>) opened from the Results column. Nothing is published.</p>
+      <form id="assessForm">
+        <div class="toolbar">
+          <label title="The plot job whose data the assessment uses.">Plot job <select id="assessFrom"></select></label>
+          <label title="File stem of the new job (default: the plot job's name). An existing assessment of that name is kept unless 'Overwrite' is ticked.">Name <input type="text" id="assessName" placeholder="optional"></label>
+          <label title="Optional -- comma-separated condition names that define a slice, in place of the default (frequency bands x temperature x conditions).">Slice by <input type="text" id="assessSliceBy" placeholder="default"></label>
+        </div>
+        <div class="toolbar">
+          <label title="A slice with fewer units than this is reported as inconclusive and never gets a recommendation.">Min units <input type="number" id="assessMinUnits" min="1" step="1" placeholder="6" style="width:60px"></label>
+          <label title="Confidence for yield intervals and sample-size claims (0-1).">Confidence <input type="number" id="assessConf" min="0.01" max="0.999" step="0.01" placeholder="0.90" style="width:70px"></label>
+          <label title="Reliability (proportion) for sample-size claims (0-1).">Reliability <input type="number" id="assessRel" min="0.01" max="0.999" step="0.01" placeholder="0.90" style="width:70px"></label>
+          <label title="Unit yield the sample-size and verdict questions aim for (0-1).">Target yield <input type="number" id="assessTarget" min="0.01" max="1" step="0.01" placeholder="= reliability" style="width:70px"></label>
+          <label title="Rewrite an existing assessment job of this name (a hand-edited one is otherwise kept)."><input type="checkbox" id="assessForce"> Overwrite</label>
+        </div>
+        <div class="toolbar">
+          <button type="submit" id="assessCreateBtn" title="Writes the assessment job file only; it does not run it.">Create assessment job</button>
+          <span id="assessHint" class="hint"></span>
+        </div>
+      </form>
+    </details>
+  </section>
+
   <section id="jobs-section">
     <h2>4. Jobs</h2>
     <div class="toolbar">
@@ -155,6 +180,7 @@
           <option value="all">All</option>
           <option value="run">Run jobs</option>
           <option value="plot">Plot jobs</option>
+          <option value="assess">Assessments</option>
         </select>
       </label>
       <label title="Case-insensitive search over job name, description, pod and test family. Every word must match (e.g. 'harmonics amc2').">Find <input type="text" id="nameFilter" placeholder="name, description, pod…" size="24"></label>

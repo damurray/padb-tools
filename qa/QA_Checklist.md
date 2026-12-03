@@ -401,6 +401,18 @@ Automated: `qa_jobs_table` (JT-DROP, JT-BANNER) and `qa_webapp`. After a code up
 - [ ] **Show all jobs** clears chips, Find, List, Mode and Kind; the banner disappears and every job is listed.
 - [ ] The data folder shown by `/api/config` / the jobs list is the one you expect (`data_dir` in `padb_config.json`).
 
+## Spec assessment (added 2026-12-03)
+
+Automated: `qa_assess_stage0`-`6` (engine, report, sanity, sample size, web app). Eyeball on a real padbloader dataset; restart `Start_web.bat` first after a code update.
+
+- [ ] Web app **3b. Spec assessment** lists your plot jobs (not run jobs). **Create assessment job** writes `<stem>_assess_job.json` in the Data folder and says so; creating it again says it kept the existing one; **Overwrite** rewrites it.
+- [ ] **Kind = Assessments** shows it; **Run Selected** builds `<stem>_assess_results\<stem>_assess.html`; the Results link opens that page. No PADB-R window appears.
+- [ ] In the report: the `datasheet` scenario's yield per slice agrees with a spot check against the scatter page (a unit with one failing point fails that slice). A slice with fewer units than the minimum is greyed "inconclusive" with no recommendation.
+- [ ] Change the spec in a scenario: yield changes at once, the basis line names the exact limit and uncertainty in force. Reload: the scenario and your approvals are still there; **Reset** clears them.
+- [ ] Approve a removal: the cleaned yield updates and the sanity panel shows where it lands (station / date / band) and any slice whose verdict flips.
+- [ ] **Download decisions.json** into the results folder, `py padb_assess_apply.py <job> --dry-run` names the same units, then the real run writes `*_cleaned.parquet`; `--verify` says OK. The plot job's own results are unchanged.
+- [ ] Sample-size panel: zero-failure n is 22 at 0.90 / 0.90; the limiting slice is the one with the most units still needed.
+
 ---
 
 ## Known limitations (not regressions)

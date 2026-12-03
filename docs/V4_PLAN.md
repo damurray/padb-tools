@@ -169,7 +169,7 @@ removing common-cause (multi-unit) outliers automatically; a server component.
 | 3 (DONE 2026-12-02) | cleaned-parquet writer + verification (`apply`) | row accounting; every removed row justified; re-analysed through `padb_v2` == independent recompute; mask is unit x slice exact |
 | 4 (DONE 2026-12-02; sanity panel + stat_summary parity DONE 2026-12-03 as stage 4b) | interactive report (scenario editor, yield table, recommendations, sanity panel, export) | real-browser checks vs the engine and oracle; plot==table; every control proven by mutation |
 | 5 (DONE 2026-12-03) | sample-size panel (+ engine) | closed-form oracle (binomial / k-factor / NP TI), bootstrap CI coverage check on simulated data |
-| 6 | webapp panel + job generator; docs (guide, QA checklist, CHANGELOG, CLAUDE.md) | `qa_webapp`, `qa_jobs_table`, doc checks; gate GREEN |
+| 6 (DONE 2026-12-03: `padb_make_assess_job.py`, web app Kind = Assessments + panel 3b, `docs/Spec_Assessment_Guide.md`, `qa_assess_stage6`) | `qa_webapp`, `qa_jobs_table`, doc checks; gate GREEN |
 | 7+ | section 7 extras, in the order the user picks | per extra |
 
 ## 9. Risks and open questions

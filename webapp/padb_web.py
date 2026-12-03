@@ -212,6 +212,22 @@ def _persist_console_log(job_id: str, job_path: Path, cfg: dict) -> None:
         pass
 
 
+def _assess_report_path(job_path: Path, cfg: dict) -> Path | None:
+    """The `<stem>_assess.html` an assessment job writes (None until it has been built). Same naming as
+    padb_assess.report.build_report; the folder comes from padb_assess.job.load_assess_job so `from_job`
+    inheritance and the default `<stem>_results` folder resolve exactly as the build does."""
+    try:
+        from padb_assess.job import load_assess_job
+        acfg, _ = load_assess_job(job_path)
+    except Exception:
+        return None
+    if not acfg or not acfg.get("results_dir"):
+        return None
+    name = job_path.stem.replace("_assess_job", "").replace("_job", "") + "_assess.html"
+    p = Path(acfg["results_dir"]) / name
+    return p if p.is_file() else None
+
+
 def _job_index_path(job_dir: Path, cfg: dict) -> Path | None:
     """Path to that job's results_dir/index.html, if it exists on disk."""
     results_dir = cfg.get("results_dir")
@@ -297,7 +313,10 @@ def _job_result_index_path(job_path: Path, cfg: dict) -> Path | None:
     extraction-summary page -- the two are different results_dir values by
     design (padb_make_v2_job.py: "All plot jobs for one pod share one
     results_dir"). Falls back to the job's own index if no sibling has one
-    yet (e.g. extraction ran but plots haven't been built)."""
+    yet (e.g. extraction ran but plots haven't been built). An assessment
+    job's result is its interactive report, `<stem>_assess.html`."""
+    if cfg.get("analysis") == "spec_assessment":
+        return _assess_report_path(job_path, cfg)
     if cfg.get("mode") == "interactive" and job_path.name.endswith("_run_job.json"):
         for plot_job in _find_v2_siblings(job_path, cfg):
             try:
@@ -819,7 +838,12 @@ def _worker() -> None:
             # padb_v2.py builds it (padb_run.py has no --pdf-report), so it rides
             # the plot-job command and the interactive sibling chain.
             pdf_report = bool(job.get("pdf_report"))
-            if "pod" in cfg:
+            if cfg.get("analysis") == "spec_assessment":
+                # v4.0 spec assessment: classify + build the interactive report from the data the
+                # job (or its from_job) names. No PADB-R.exe, no publish; --dry-run is ignored.
+                rc = _stream([sys.executable, str(TOOLS_DIR / "padb_assess.py"), str(job_path)], job_id)
+                ok = rc == 0
+            elif "pod" in cfg:
                 cmd = [sys.executable, str(TOOLS_DIR / "padb_run.py"), str(job_path)]
                 if job.get("dry_run"):
                     cmd.append("--dry-run")
@@ -1683,6 +1707,45 @@ def _compare_check(csv_a: Path, csv_b: Path) -> dict:
     }
 
 
+@app.route("/api/assess-create", methods=["POST"])
+def assess_create():
+    """Create (never run) a `<stem>_assess_job.json` from a plot job in the Data folder. An existing one is kept
+    unless `force`; the response says which happened. Run it from the jobs table (Kind = Assessment)."""
+    import padb_make_assess_job as mk
+    body = request.get_json(force=True) or {}
+    src = _editable_plot_source(body.get("from_job", ""))
+    if src is None:
+        return jsonify(error="from_job must be a *_job.json plot job in the Data folder"), 400
+
+    def num(k):
+        v = body.get(k)
+        return None if v in (None, "") else float(v)
+    try:
+        mu = body.get("min_units")
+        r = mk.make_assess_job(
+            src, out_dir=DATA_DIR, name=(body.get("name") or None) and str(body["name"]),
+            slice_by=[s.strip() for s in str(body.get("slice_by") or "").split(",") if s.strip()] or None,
+            min_units=None if mu in (None, "") else int(mu), confidence=num("confidence"), reliability=num("reliability"),
+            target_yield=num("target_yield"), description=(body.get("description") or "").strip() or None,
+            force=bool(body.get("force")))
+    except (TypeError, ValueError) as exc:
+        return jsonify(error="bad number: %s" % exc), 400
+    if r["path"] is None:
+        return jsonify(error="; ".join(r["problems"])), 400
+    return jsonify(path=r["path"], created=r["created"], problems=r["problems"])
+
+
+def _editable_plot_source(raw: str) -> Path | None:
+    """A *_job.json directly in DATA_DIR whose kind is `plot` -- the only thing an assessment is made from."""
+    p = _editable_job_path(raw)
+    if p is None:
+        return None
+    try:
+        return p if _job_kind(json.loads(p.read_text(encoding="utf-8-sig"))) == "plot" else None
+    except (OSError, ValueError):
+        return None
+
+
 @app.route("/api/compare-csvs")
 def compare_csvs():
     return jsonify(csvs=_discover_extracted_csvs())
@@ -1800,6 +1863,8 @@ def compare_create():
 
 
 def _job_kind(cfg: dict) -> str:
+    if cfg.get("analysis") == "spec_assessment":
+        return "assess"
     if "pod" in cfg:
         return "run"
     if "csv_path" in cfg or "parquet_path" in cfg or "analytic" in cfg or "compare_csv" in cfg:
@@ -2255,7 +2320,7 @@ def execute_job():
             cfg = json.loads(Path(p).read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             cfg = {}
-        return 0 if _job_kind(cfg) == "run" else 1
+        return {"run": 0, "assess": 2}.get(_job_kind(cfg), 1)   # extraction first, assessments after the plots
     paths = sorted(paths, key=_kind_rank)
 
     job_ids = []

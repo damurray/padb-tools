@@ -122,6 +122,16 @@ Every key below is optional and defaults to prior behaviour (no existing pod's o
 
 ---
 
+## v4.0 spec assessment (`padb_assess/`, branch `v4.0`; plan `docs/V4_PLAN.md`, user guide `docs/Spec_Assessment_Guide.md`)
+
+A new job kind `analysis:"spec_assessment"` (`padb_jobschema.job_kind` -> `assess`) that never touches the data. Durable rules:
+
+- **Layout:** `padb_assess/` = `job` (load + `from_job` inheritance), `engine` (slice index, yield, per-unit margin / station / date), `classify` + `recommend` (rerun / remove / keep, decisions.json merge), `apply` (cleaned parquet), `report` + `report_js` (the self-contained `<stem>_assess.html`), `sanity`, `samplesize`. CLIs: `padb_make_assess_job.py` (plot job -> assess job), `padb_assess.py` (classify + report), `padb_assess_apply.py` (write / verify the cleaned parquet). **Only `approved:true` `remove` decisions are ever applied**; the report cannot write files (download decisions.json, then apply).
+- **Definitions (one place each):** the unit is the independent sample; a unit passes a slice iff no scored point fails (strict `>` / `<`, limit-first); unit yield interval = Clopper-Pearson; slice = band x temperature x condition dims (`lo <= x < hi`). The page re-does scenario arithmetic, sanity and sample-size in JS as line-for-line ports of `engine` / `sanity` / `samplesize`; the QA holds JS == Python in real Chromium (bootstrap included: seeded mulberry32, B = 2000, seed 12345). **When you change one side, change the other** -- `qa_assess_stage1-5` fail otherwise.
+- **Uncertainty:** the database stores ONE rolled-up value (`spec = limit + uncertainty`); scenarios use `stored` / `total` / `split` (typed split is labelled an assumption). `stat_summary` in its default `nothing` mode reads the data limit as the spec, so its TLL is lower by the stored uncertainty; with `uncertainty_includes:"unknown"` (the padbloader adapter) they agree (pinned, `qa_assess_stage4b` B32).
+- **Generator / web app (stage 6):** `make_assess_job` writes `<stem>_assess_job.json` with `from_job` and its OWN `<stem>_assess_results` folder (never the plot job's), keeps an existing job unless `force`, refuses run / assess jobs. Web app: `_job_kind` = `assess`, a queued assessment runs `padb_assess.py <job>` only (no publish flags), queue order run -> plot -> assess, Results link = `_assess_report_path` (via `load_assess_job`), `/api/assess-create` only creates (source must be a plot job in the Data folder), panel `3b` in `index.html`. Pinned by `qa/qa_assess_stage6.py` (18 mutations). **When you add an assessment key, add it to `padb_jobschema.SCHEMA`.**
+- **QA:** `qa/qa_assess_stage0..6.py` (+ `qa_assess_stage4b`), fixtures in `qa/assess_fixtures.py`; each pinned by mutation. Real-browser tiers honest-exit 3 with no browser.
+
 ## PADB-R.exe quirks
 
 - **WinForms app** — always `capture_output=False`; `capture_output=True` hangs forever (waits for a GUI message loop).

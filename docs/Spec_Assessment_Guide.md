@@ -1,0 +1,71 @@
+# Spec assessment guide (v4.0)
+
+What this is for: you have a dataset of measurements against a datasheet limit and want to answer, with evidence, *"how many units meet the spec, what would the spec have to be, which units are the problem, and how many more units do I need before I can make the claim?"* -- without silently changing the data.
+
+An assessment **never modifies your data**. It reads the dataset, shows the numbers for a spec basis you choose (a *scenario*), recommends what to do with outlying units, and records what *you* approve. Only the separate "apply" step writes a cleaned copy, and only for removals you approved.
+
+## The flow
+
+1. **Have a plot job** for the dataset (a padbloader parquet turned into a job, a compare job, or any `*_v2_job.json` with a `csv_path` / `parquet_path`).
+2. **Create the assessment job** -- from the web app (section *3b. Spec assessment*: pick the plot job, optionally name it, **Create assessment job**) or from a terminal:
+
+   ```powershell
+   py padb_make_assess_job.py <plot_job.json> [--name STEM] [--slice-by Mode,Port] [--min-units 6] [--confidence 0.90] [--reliability 0.90] [--target-yield 0.90] [--force]
+   ```
+
+   It writes `<stem>_assess_job.json` beside the plot job. The job inherits the data source and axis settings through `from_job` (the dataset is described once) and gets its **own** results folder, `<stem>_assess_results` -- the plot job's folder is never touched. Nothing is published. An existing assessment job is **kept** unless you pass `--force`, so a hand-edited one is never clobbered.
+3. **Run it.** In the web app set **Kind = Assessments** in the Jobs table, tick it, **Run Selected**; or `py padb_assess.py <assess_job.json>`. This classifies the units, merges recommendations into `decisions.json` (existing decisions are never lost) and builds `<stem>_assess.html`. The **Results** link opens it.
+4. **Work in the report** (below): pick or edit a scenario, read the yield table, approve or reject recommendations, check the sanity panel, ask the sample-size questions. **Download decisions.json** when done (a static page cannot write files).
+5. **Apply** (optional, only if you want a cleaned copy):
+
+   ```powershell
+   py padb_assess_apply.py <assess_job.json> --dry-run
+   py padb_assess_apply.py <assess_job.json>
+   py padb_assess_apply.py <assess_job.json> --verify
+   ```
+
+   Writes `<stem>_cleaned.parquet` (the source rows minus the approved removals; same columns and order), a record of exactly what was applied with fingerprints of the source and the output, and a before/after page. `--verify` re-checks a cleaned file against its source at any later time. Plot the cleaned parquet like any other dataset.
+
+## Job keys (assessment)
+
+| key | meaning |
+|---|---|
+| `analysis` | `"spec_assessment"` -- what makes a job an assessment |
+| `from_job` | an existing plot job to inherit data source and axis settings from (the assessment's own keys win) |
+| `parquet_path` / `csv_path` / `compare_csv` | the data, if not taken from `from_job` |
+| `slice_by` | which condition dimensions define a slice (default: datasheet bands x temperature x condition dimensions) |
+| `scenarios_file`, `decisions_file` | default `scenarios.json`, `decisions.json` in the results folder |
+| `min_units_per_slice` | fewer units than this = *inconclusive*, never a recommendation (default 6) |
+| `confidence`, `reliability` | for yield intervals and sample-size claims (default 0.90 / 0.90) |
+| `target_yield` | the unit yield the verdicts and sample-size questions aim for (default = `reliability`) |
+
+All are in the job schema (`padb_jobschema`), so the job editor's Review step and `padb_analyze` validate them.
+
+## Words used in the report
+
+- **Slice** -- one band x temperature x condition combination. **Unit** -- one serial number; *the independent sample*.
+- A unit **passes a slice** when none of its scored points in that slice fails (strictly above the upper limit / below the lower). **Unit yield** = passing units / units; the interval is Clopper-Pearson at the chosen confidence. **Point yield** is shown beside it.
+- **Scenario** -- a named spec basis (spec, uncertainty) applied live in the page. It changes which limit points are judged against; it never edits data. Uncertainty is *stored* (the database's one rolled-up M.U.+DEnv+GB, the default), a single *total*, or a typed *split* (labelled "assumption, not stored data"). Judging is limit-first, as in every other view.
+- **Recommendation** -- `rerun` (looks like a test / fixture / station problem: new data needed, *not* a removal), `remove` (repeatable outlier or unit-specific defect, with the evidence), `keep`. Only decisions you **approve** are ever applied.
+
+## Sanity checks (on by default in the report)
+
+Before trusting a cleaned yield, the report asks: *Where are the removals?* (piled on one station, date or slice value is a test problem, not a unit problem -- one-sided hypergeometric p <= 0.05 with >= 3 removals and >= 3 on that value is flagged); *removed vs kept* (worst-margin distributions on shared bins); *which slices change verdict* when the removals are applied (meets / below target yield / inconclusive, collected vs cleaned); *units removed from several slices* (removed from every slice they were measured in = a unit-level problem).
+
+## Sample size -- "how many more units?"
+
+Per slice, on the **cleaned** units (a removal shrinks n and the page shows the shrunken n beside every claim):
+
+- **Zero-failure demonstration** -- the smallest n with R^n <= 1 - C (22 units at 0.90 / 0.90), independent of the data.
+- **With the observed failures** -- the smallest total n for which the one-sided binomial bound on the unit failure rate is under 1 - target, *assuming every added unit passes*.
+- **Margin form** -- each unit's worst margin to the limit treated as a normal sample: the smallest n whose one-sided tolerance bound stays on the passing side, or "not reachable at any n" when the mean is already at or beyond the spec. A normality assumption, labelled.
+- **Projection to n units** -- exact binomial quantiles of the unit yield and a seeded unit bootstrap of the margin bound. The interval is the answer; it assumes the sample is representative.
+- **What-if** -- "+a passing, +b failing units" or "+k units like serial X".
+- **Priority** -- the slice that needs the most units is the limiting one; add units there first.
+
+## Known differences and limits
+
+- **stat_summary parity.** The assessment starts from the stored *spec*. `stat_summary` in its default mode reads the data's *limit* as the spec, so its TLL is lower by the stored uncertainty. With `uncertainty_includes: "unknown"` (what the padbloader adapter writes) the two agree.
+- The page re-does the scenario arithmetic in JavaScript; the Python engine is held equal to it by `qa_assess_stage4*`.
+- A page cannot write `decisions.json`: download it from the page into the results folder, then run apply.
+- Plots and assessments are separate: re-running the plot job does not touch the assessment, and vice versa.
