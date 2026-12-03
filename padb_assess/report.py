@@ -194,6 +194,11 @@ Only approved <i>remove</i> decisions change the cleaned data, and only when you
 <div id="sg_head"></div>
 <table id="sg_tbl"><thead><tr><th>slice</th><th class="n">units</th><th class="n">passing units needed</th><th class="n">yield now (lower bound)</th><th>tightest spec</th><th>suggested spec (margin, rounded)</th><th class="n">yield at suggestion (lower bound)</th></tr></thead><tbody id="sg_tbody"></tbody></table>
 <div id="sg_notes"></div></section>
+<section><h2>Drift and stability</h2>
+<div class="mut">Is a slice's problem a test problem rather than a unit problem? Per slice, over every unit collected: a trend of the units' margins over run date, and whether the failing units are piled up on one station or one date.</div>
+<div id="dr_head"></div>
+<table id="dr_tbl"><thead><tr><th>slice</th><th class="n">units</th><th class="n">failing</th><th>trend of margin over date</th><th>failing units by station</th><th>failing units by date</th><th>pattern</th></tr></thead><tbody id="dr_tbody"></tbody></table>
+<div id="dr_notes"></div></section>
 <section><h2>Export</h2>
 <div class="row"><button id="btn_dec" type="button" class="pri">decisions.json</button><button id="btn_scn" type="button">scenarios.json</button><button id="btn_csv" type="button">yield table (CSV)</button></div>
 <div class="mut">Save decisions.json over the file next to the job, then run (the cleaned parquet cannot be written from a page):</div><pre id="apply_cmd"></pre></section>

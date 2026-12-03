@@ -20,7 +20,7 @@ label{margin-right:10px;white-space:nowrap}input[type=number],input[type=text],s
 input[type=number]{width:90px}button{background:var(--hd);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:4px 10px;cursor:pointer;font:inherit}
 button:hover{border-color:var(--acc)}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}button:disabled{opacity:.5;cursor:default}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:3px 7px;text-align:left;vertical-align:top}th{background:var(--hd);font-weight:600}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.inc td{color:var(--inc);background:var(--hd)}td.cap-capable{color:#157f3b;font-weight:600}td.cap-below{color:#b3261e;font-weight:600}td.cap-not_demonstrated{color:#9a6700;font-weight:600}tr.sel td{outline:2px solid var(--acc);outline-offset:-2px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.inc td{color:var(--inc);background:var(--hd)}td.dr-flag{color:#9a6700;font-weight:600}td.cap-capable{color:#157f3b;font-weight:600}td.cap-below{color:#b3261e;font-weight:600}td.cap-not_demonstrated{color:#9a6700;font-weight:600}tr.sel td{outline:2px solid var(--acc);outline-offset:-2px}
 tr.clk{cursor:pointer}.note{background:var(--warn);border:1px solid var(--warnb);border-radius:4px;padding:6px 9px;margin:8px 0}.err{color:var(--bad);font-weight:600}
 .mut{color:var(--mut)}.badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:12px;border:1px solid var(--line)}
 .b-remove{border-color:var(--bad);color:var(--bad)}.b-rerun{border-color:var(--warnb)}.b-keep{border-color:var(--ok);color:var(--ok)}
@@ -423,6 +423,92 @@ function suggestNow(){
   return {confidence:C,target_yield:target,guard:guard,step:step,slices:rows,overall:overall};
 }
 
+/* ---- drift / stability (padb_assess.drift) ---- */
+var DRIFT={alpha:0.05,minFails:3,minDates:3,minTrendUnits:4};
+function erfc(x){
+  var ax=Math.abs(x),r;
+  if(ax<2){var t=ax,s=ax,k=0;while(k<80){k++;t*=-ax*ax/k;s+=t/(2*k+1);if(Math.abs(t)<1e-18) break;}r=1-2/Math.sqrt(Math.PI)*s;}
+  else{var f=ax;for(var q=300;q>=1;q--) f=ax+(q/2)/f;r=Math.exp(-ax*ax)/Math.sqrt(Math.PI)/f;}
+  return x<0?2-r:r;
+}
+function dcmp(a,b){return (b>a)-(b<a);}
+function tieTerms(vals){
+  var cnt={},a=0,b=0,c=0,d=0;
+  vals.forEach(function(v){var k=(typeof v)+':'+v;cnt[k]=(cnt[k]||0)+1;});
+  Object.keys(cnt).forEach(function(k){var t=cnt[k];a+=t*(t-1)/2;b+=t*(t-1)*(2*t+5);c+=t*(t-1)*(t-2);d+=t*(t-1);});
+  return [a,b,c,d];
+}
+function kendallTau(xs,ys){
+  var n=xs.length,S=0,i,j;
+  for(i=0;i<n;i++) for(j=i+1;j<n;j++) S+=dcmp(xs[i],xs[j])*dcmp(ys[i],ys[j]);
+  var n0=n*(n-1)/2,tx=tieTerms(xs),ty=tieTerms(ys),out={n:n,S:S,tau:null,z:null,p:null,status:'ok'};
+  if(n<2||n0-tx[0]===0||n0-ty[0]===0){out.status='constant';return out;}
+  out.tau=S/Math.sqrt((n0-tx[0])*(n0-ty[0]));
+  var v=(n*(n-1)*(2*n+5)-tx[1]-ty[1])/18;
+  if(n>2) v+=(tx[2]*ty[2])/(9*n*(n-1)*(n-2));
+  v+=(tx[3]*ty[3])/(2*n*(n-1));
+  if(!(v>0)){out.status='constant';return out;}
+  out.z=S/Math.sqrt(v);out.p=erfc(Math.abs(out.z)/Math.SQRT2);
+  return out;
+}
+function driftConc(us,get,failsTotal,al){
+  var vals=[];us.forEach(function(u){var v=get(u);if(v!==''&&vals.indexOf(v)<0) vals.push(v);});
+  vals.sort();
+  if(vals.length<2) return [];
+  var N=us.length,rows=[];
+  vals.forEach(function(v){
+    var K=0,k=0;us.forEach(function(u){if(get(u)===v){K++;if(!u.passed) k++;}});
+    var p=k>0?hyperSf(k,N,K,failsTotal):1;
+    var flag=failsTotal>=DRIFT.minFails&&k>=DRIFT.minFails&&p<=al&&(k/failsTotal)>(K/N);
+    rows.push({value:v,units:K,fails:k,p:p,flag:flag});
+  });
+  return rows;
+}
+function driftCore(slices,mu,alpha){
+  var al=(alpha===undefined||alpha===null)?DRIFT.alpha:alpha,mn=(mu===undefined||mu===null)?META.min_units:mu;
+  var rows=[],tests=0;
+  slices.forEach(function(s){
+    var us=s.units;
+    if(!us.length) return;
+    var n=us.length,dated=us.filter(function(u){return u.date!=='';}),dset=[],sset=[];
+    dated.forEach(function(u){if(dset.indexOf(u.date)<0) dset.push(u.date);});dset.sort();
+    us.forEach(function(u){if(u.station!==''&&sset.indexOf(u.station)<0) sset.push(u.station);});
+    var fails=us.filter(function(u){return !u.passed;});
+    var row={key:s.key,slice:s.slice,n:n,inconclusive:n<mn,dates:dset.length,stations:sset.length,
+      date_first:dset.length?dset[0]:null,date_last:dset.length?dset[dset.length-1]:null,fails:fails.length,
+      tau:null,z:null,p:null,trend:null,trend_status:'not_testable',station_rows:[],date_rows:[],newest_fails:0,fail_units:[],signals:[]};
+    if(dated.length>=DRIFT.minTrendUnits&&dset.length>=DRIFT.minDates){
+      var kd=kendallTau(dated.map(function(u){return u.date;}),dated.map(function(u){return u.margin;}));
+      row.trend_status=kd.status;
+      if(kd.status==='ok'){
+        if(!row.inconclusive) tests++;
+        row.tau=kd.tau;row.z=kd.z;row.p=kd.p;
+        if(kd.p<=al&&!row.inconclusive) row.trend=kd.tau<0?'worse':'better';
+      }
+    }
+    row.station_rows=driftConc(us,function(u){return u.station;},fails.length,al);
+    row.date_rows=driftConc(dated,function(u){return u.date;},dated.filter(function(u){return !u.passed;}).length,al);
+    if(fails.length>=DRIFT.minFails&&!row.inconclusive) tests+=(row.station_rows.length?1:0)+(row.date_rows.length?1:0);
+    var fst={};row.station_rows.forEach(function(r){if(r.flag) fst[r.value]=1;});
+    var newest=dset.length?dset[dset.length-1]:null;
+    fails.slice().sort(function(a,b){return a.serial<b.serial?-1:(a.serial>b.serial?1:0);}).forEach(function(u){
+      var on=newest!==null&&u.date===newest&&dset.length>=2;
+      if(on) row.newest_fails++;
+      row.fail_units.push({serial:u.serial,date:u.date,station:u.station,margin:u.margin,newest:on,flagged_station:!!fst[u.station]});
+    });
+    if(row.trend) row.signals.push('trend');
+    if(!row.inconclusive&&row.station_rows.some(function(r){return r.flag;})) row.signals.push('station');
+    if(!row.inconclusive&&row.date_rows.some(function(r){return r.flag;})) row.signals.push('date');
+    rows.push(row);
+  });
+  var flagged=rows.filter(function(r){return r.signals.length;}).length,tested=rows.filter(function(r){return !r.inconclusive;}).length;
+  return {alpha:al,min_fails:DRIFT.minFails,min_dates:DRIFT.minDates,slices:rows,summary:{slices:rows.length,tested:tested,flagged:flagged,tests:tests,expected_by_chance:al*tests}};
+}
+function driftNow(){
+  if(!lastEval) return null;
+  return driftCore(lastEval.slices.map(function(s){return {key:s.key,slice:s.slice,units:s.units.map(function(x){return {serial:META.serials[x.u],passed:x.fails===0,margin:x.mg,station:x.st,date:x.dt};})};}));
+}
+
 /* ---- helpers for the page ---- */
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function pct(v){return v===null||v===undefined?'n/a':(100*v).toFixed(1)+'%';}
@@ -498,7 +584,7 @@ function render(){
   try{lastEval=evaluate(sc,removals());}catch(e){lastErr=String(e.message||e);}
   $('sc_err').textContent=lastErr;
   $('basis').textContent=lastEval?('Basis: '+lastEval.basis+'. Judged per point against the effective limit (spec - uncertainty); a unit fails a slice if any scored point fails.'):'';
-  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();renderSug();
+  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();renderSug();renderDrift();
   save();
 }
 function renderYield(){
@@ -586,6 +672,28 @@ function renderSample(){
   if(pl.slices.some(function(r){return r.inconclusive;})) n.push('Slices shown in grey have fewer than '+META.min_units+' units after removals: their numbers are shown but support no claim.');
   n.push('Assumptions: "with observed failures" assumes every added unit passes; the margin form treats the units\' worst margins as a normal sample (no normality test is made here); projections assume the units measured so far are representative of the units still to come. Removals shrink n, and the n shown is the cleaned n.');
   $('ss_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
+}
+function renderDrift(){
+  var tb=$('dr_tbody');tb.innerHTML='';$('dr_notes').innerHTML='';$('dr_head').innerHTML='';
+  var dr=driftNow();
+  if(!dr||!dr.slices.length) return;
+  function f2(v){return (v===null||v===undefined)?'':Number(v).toFixed(2);}
+  function pf(v){return (v===null||v===undefined)?'':(v<0.001?'<0.001':v.toFixed(3));}
+  var sm=dr.summary;
+  $('dr_head').innerHTML='<div><b>'+sm.flagged+' of '+sm.tested+' slices show a pattern</b> that points at the test rather than the units. '+sm.tests+' tests were run at the '+Math.round(100*dr.alpha)+'% level, so about '+sm.expected_by_chance.toFixed(1)+' flags would appear by chance alone.</div>';
+  var VS={trend:'trend over time',station:'failures on one station',date:'failures on one date'};
+  dr.slices.forEach(function(r){
+    var tr=document.createElement('tr');tr.className=r.inconclusive?'inc':'';
+    var trend=r.trend_status==='ok'?('tau '+f2(r.tau)+', p '+pf(r.p)+(r.trend==='worse'?' &mdash; later units are WORSE':(r.trend==='better'?' &mdash; later units are better':'')) ):(r.trend_status==='constant'?'no spread':'<span class="mut">not testable ('+r.dates+' date'+(r.dates===1?'':'s')+')</span>');
+    function conc(rows){var fl=rows.filter(function(x){return x.flag;});return fl.length?fl.map(function(x){return esc(x.value)+': '+x.fails+' of '+x.units+' units fail (p '+pf(x.p)+')';}).join('<br>'):(rows.length?'<span class="mut">none</span>':'<span class="mut">n/a</span>');}
+    var sig=r.signals.length?r.signals.map(function(k){return VS[k];}).join('; '):'<span class="mut">none</span>';
+    tr.innerHTML='<td>'+esc(slLabel(r.slice))+'</td><td class="n">'+r.n+'</td><td class="n">'+r.fails+'</td><td>'+trend+'</td><td>'+conc(r.station_rows)+'</td><td>'+conc(r.date_rows)+'</td><td class="'+(r.signals.length?'dr-flag':'')+'">'+sig+(r.newest_fails&&r.fails?'<br><span class="mut">'+r.newest_fails+' of '+r.fails+' failing units are on the newest date ('+esc(r.date_last)+')</span>':'')+'</td>';
+    tb.appendChild(tr);
+  });
+  var n=['Over ALL units collected in the slice, before any removal. The trend is Kendall\'s tau-b between a unit\'s date and its worst margin (ties allowed; a negative tau means later units sit closer to or past the limit). Station and date concentration ask whether the FAILING units are piled up on one value more than chance allows (hypergeometric). Station and date are the only run attributes the data carries; a condition such as firmware is a slice dimension instead.',
+    'A flag is a pointer, not proof: the p-values are not corrected for the number of slices and tests, and a flag says "look at the test conditions (re-run) before removing units". Nothing here changes a recommendation or a decision.'];
+  if(dr.slices.some(function(r){return r.inconclusive;})) n.unshift('Slices shown in grey have fewer than '+META.min_units+' units: their numbers are shown but they are never flagged.');
+  $('dr_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
 }
 function renderSug(){
   var tb=$('sg_tbody');tb.innerHTML='';$('sg_notes').innerHTML='';$('sg_head').innerHTML='';$('sg_err').textContent='';
@@ -762,7 +870,7 @@ function init(){
 }
 window.PADB_ASSESS={evaluate:function(sc,rm){return evaluate(sc,rm||[]);},effLimits:effLimits,cp:cp,mergeDecisions:mergeDecisions,
   state:function(){return {scen:scen,cur:curName,decisions:decisions,by:byName,lastErr:lastErr};},decisionsDoc:decisionsDoc,scenariosDoc:scenariosDoc,yieldCsv:yieldCsv,
-  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},suggest:function(){return suggestNow();},kRequired:function(n,C,t){return kRequired(n,C,t);},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
+  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},suggest:function(){return suggestNow();},drift:function(){return driftNow();},driftCore:function(s,mu,al){return driftCore(s,mu,al);},erfc:function(x){return erfc(x);},kendall:function(a,b){return kendallTau(a,b);},kRequired:function(n,C,t){return kRequired(n,C,t);},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
 document.addEventListener('DOMContentLoaded',init);
 })();
 """

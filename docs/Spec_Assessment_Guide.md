@@ -74,6 +74,10 @@ Per slice, on the cleaned units: **the tightest spec under which the units you m
 
 Read it as a statement about *these units*, not about the product: it is a sample-based proposal, a different population needs it re-derived. When a slice has too few units to demonstrate the target whatever the spec (12 units cannot at 0.90 / 0.90; 22 are needed with no failure), it says so: more units, not a different spec. Nothing here changes a verdict or a decision.
 
+## Drift and stability
+
+Before you remove a unit, ask whether the *test* changed. Per slice, over every unit collected (removals do not change this section), the page shows: a **trend of the unit's worst margin over run date** (Kendall tau-b; a negative tau means later units sit closer to or past the limit), and whether the **failing units are piled up on one station or one date** more than chance allows (and whether they sit on the newest date). A slice with a pattern is pointing at the test conditions: re-run before removing. The head line says how many tests were run and how many flags chance alone would give, because the p-values are **not** corrected for the number of slices: a flag is a pointer, not proof. Needs run dates on >= 3 distinct days for the trend and >= 3 failing units for the concentration tests; a slice below the minimum units is shown grey and never flagged. Station and date are the only run attributes the data carries (a condition such as firmware is a slice dimension, i.e. separate slices). Nothing here changes a recommendation or a decision.
+
 ## Known differences and limits
 
 - **stat_summary parity.** The assessment starts from the stored *spec*. `stat_summary` in its default mode reads the data's *limit* as the spec, so its TLL is lower by the stored uncertainty. With `uncertainty_includes: "unknown"` (what the padbloader adapter writes) the two agree.
