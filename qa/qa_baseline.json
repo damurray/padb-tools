@@ -120,6 +120,10 @@
       "passed": 26,
       "failed": 0
     },
+    "qa_assess_stage0": {
+      "passed": 81,
+      "failed": 0
+    },
     "qa_jobs_table": {
       "passed": 62,
       "failed": 0

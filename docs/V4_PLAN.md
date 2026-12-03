@@ -163,7 +163,7 @@ removing common-cause (multi-unit) outliers automatically; a server component.
 
 | stage | deliverable | proof |
 |---|---|---|
-| 0 | branch `v4.0`; this plan reviewed; `kind:"assess"` + keys in `SCHEMA`; empty `padb_assess` package; fixtures: synthetic datasets with KNOWN yields, KNOWN outlier units, KNOWN systemic cases, a banded sweep | `qa_jobschema` JS/key coverage; fixture generator test |
+| 0 (DONE 2026-12-02) | branch `v4.0`; this plan reviewed; `kind:"assess"` + keys in `SCHEMA`; empty `padb_assess` package; fixtures: synthetic datasets with KNOWN yields, KNOWN outlier units, KNOWN systemic cases, a banded sweep | `qa_jobschema` JS/key coverage; fixture generator test |
 | 1 | slice index + yield engine (unit / point yield, CI, scenarios, uncertainty modes) | independent numpy/scipy oracle on the fixtures; stored-uncertainty arithmetic == `stat_summary`'s four modes |
 | 2 | unit classification -> recommendations + decisions file; calls existing detectors | known-outlier recovery; systemic never auto-removed; inconclusive slices; parity with `padb_subpop` / `_exclude_gross_runs` |
 | 3 | cleaned-parquet writer + verification (`apply`) | row accounting; every removed row justified; re-analysed through `padb_v2` == independent recompute; mask is unit x slice exact |

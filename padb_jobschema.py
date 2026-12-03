@@ -145,6 +145,26 @@ SCHEMA = {
                     "\"\" / false / null = do not publish)."),
     "room_only_full_views": F("bool", "plot", "analysis", "No longer has any effect.", deprecated="summary and "
                               "stat_summary are Room-only defaults now"),
+    # ---- v4.0 spec assessment (kind "assess"; padb_assess). The data source is the ordinary csv_path / parquet_path /
+    # compare_csv, or `from_job` (take them from an existing plot job).
+    "analysis": F("str", "assess", "assess", "Tags the job as a spec assessment (the only value is spec_assessment).",
+                  enum=("spec_assessment",)),
+    "from_job": F("str", "assess", "assess", "An existing *_v2_job.json whose data source, x settings and results_dir "
+                  "this assessment inherits (the assess job's own keys win)."),
+    "slice_by": F("list", "assess", "assess", "Dimensions that define a slice (default: datasheet bands x condition "
+                  "dimensions).", item_types=("str",)),
+    "scenarios_file": F("str", "assess", "assess", "The scenarios (spec / M.U. / DEnv / G.B. sets) JSON; default "
+                        "scenarios.json beside the results."),
+    "decisions_file": F("str", "assess", "assess", "The per-(serial, slice) decisions JSON; default decisions.json "
+                        "beside the results."),
+    "min_units_per_slice": F("int", "assess", "assess", "A slice with fewer units than this is inconclusive, never a "
+                             "recommendation (default 6).", lo=1),
+    "reliability": F(NUM, "assess", "assess", "Reliability (proportion) for yield and sample-size claims (default 0.90).",
+                     lo=0, hi=1, exclusive=True),
+    "confidence": F(NUM, "assess", "assess", "Confidence for yield intervals and sample-size claims (default 0.90).",
+                    lo=0, hi=1, exclusive=True),
+    "target_yield": F(NUM, "assess", "assess", "Unit yield the spec suggestion and sample-size questions aim for.",
+                      lo=0, hi=1, exclusive_lo=True),
 }
 
 SECONDARY = {
@@ -240,8 +260,14 @@ def _unknown(key, known, where=""):
     return _issue("warn", where + key, msg, close[0] if close else "")
 
 
+ASSESS_SOURCE_KEYS = ("csv_path", "parquet_path", "compare_csv", "from_job")
+
+
 def job_kind(job: dict) -> str:
-    """'run' (extraction: has a pod), 'plot' (has a data source) or 'unknown'."""
+    """'assess' (tagged analysis: spec_assessment), 'run' (extraction: has a pod), 'plot' (has a data source) or
+    'unknown'."""
+    if job.get("analysis") == "spec_assessment":
+        return "assess"
     if "pod" in job:
         return "run"
     if any(k in job for k in ("csv_path", "parquet_path", "compare_csv", "analytic")):
@@ -269,7 +295,13 @@ def validate(job) -> list:
         out.append(_issue("warn", "mode", "'legacy' is retired: it runs as 'interactive' (set \"mode\": \"interactive\")"))
     # ---- a data source
     kind = job_kind(job)
-    if kind == "unknown":
+    if kind == "assess":
+        if not any(k in job for k in ASSESS_SOURCE_KEYS):
+            out.append(_issue("error", "", "an assessment needs a data source: `parquet_path` / `csv_path` / "
+                              "`compare_csv`, or `from_job` (an existing plot job to inherit them from)"))
+        if "pod" in job:
+            out.append(_issue("warn", "pod", "an assessment reads data; it does not run an extraction (`pod` is ignored)"))
+    elif kind == "unknown":
         out.append(_issue("error", "", "no data source: set `pod` (extraction) or `csv_path` / `parquet_path` / `compare_csv` (plot)"))
     if "pod" in job and not job.get("run_analytics", True) and not any(k in job for k in ("csv_path", "parquet_path")):
         pass  # a run job that reuses existing output is legitimate

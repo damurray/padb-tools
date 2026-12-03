@@ -36,7 +36,7 @@ DATA_DIR = Path(r"C:\Users\damurray\OneDrive - Keysight Technologies\Documents\P
 FILE_FORMAT_KEYS = {"unit", "bands", "limits"}
 SCAN_FILES = ["padb_v2.py", "padb_plots.py", "padb_refstats.py", "padb_run.py", "padb_make_job.py",
               "padb_make_v2_job.py", "padb_loader_adapter.py", "padb_analyze.py", "padb_pdf_report.py",
-              "padb_compress.py", "padb_tiers.py", "padb_simple.py", "padb_batch.py"]
+              "padb_compress.py", "padb_tiers.py", "padb_simple.py", "padb_batch.py", "padb_assess/job.py"]
 
 
 def check(desc, cond, detail=""):
@@ -60,7 +60,7 @@ def sample_for(key, spec):
     t = spec["types"]
     if key == "views":
         return ["scatter", "boxplot"]
-    if key in ("proportion", "confidence", "proportion_env", "confidence_env"):
+    if key in ("proportion", "confidence", "proportion_env", "confidence_env", "reliability", "target_yield"):
         return 0.9
     if key == "tier_budget_s":
         return 300

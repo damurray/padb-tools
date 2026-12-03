@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-02 (v4.0, stage 0) - spec assessment: job kind, formats, loader, fixtures
+
+- New branch `v4.0` (from v3.0). Plan: `docs/V4_PLAN.md`. Stage 0 is additive: nothing existing changes.
+- **Job kind `assess`** (`padb_jobschema.job_kind`): a job tagged `"analysis": "spec_assessment"`. New schema keys: `analysis`, `from_job`, `slice_by`, `scenarios_file`, `decisions_file`, `min_units_per_slice`, `confidence`, `reliability`, `target_yield` (an assessment needs a data source: `parquet_path` / `csv_path` / `compare_csv` / `from_job`).
+- **`padb_assess/`** package: `formats.py` (scenarios.json with `stored` / `total` / `split` uncertainty; decisions.json per (serial, slice) with remove / rerun / keep, approved + who approved; validators never raise), `job.py` (`load_assess_job`: paths, defaults, `from_job` inheritance where the assess job's own keys win; `ensure_scenarios` never overwrites).
+- **Fixtures** `qa/assess_fixtures.py`: 4 datasheet bands x 2 modes x 2 runs x 12 serials with a cast of known problem units and the expected yields stated by construction; `qa/qa_assess_stage0.py` (81) re-derives them with an independent recount (it caught a real fixture bug while being written: 480 MHz was not in the Mid sweep) and 12 mutations of the production code are each caught.
+
 ## 2026-12-01 (v3.0) - in-page Auto Zoom Bands on standard HTML plots
 
 - Standard (self-contained) pages now offer **Auto Zoom Bands (this plot only)** in Segment by, built in the page from the x values currently shown with the same split as `padb_bands.auto_bands` (round-half-even like Python). Buttons per band, **Re-split from what is shown** (drill into the current window) and **Full range**. The split is a snapshot (stepping does not shrink it). Scatter follows its live filtered rows; other views use the dataset's x inside the frequency window. Not offered for an offset axis or < 8 distinct x. Pinned by qa_truth TR-ZOOM (281); 7 mutations proven. Fix: Full range on the box plot now resets box_freq_lo/hi (it only knew freq_lo_txt, so the box plot stayed narrowed).
