@@ -1,5 +1,13 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-02 (v4.0, stage 1) - spec assessment: slice index + yield engine
+
+- **`padb_assess/engine.py`**: `load_frame(cfg)` reads the job's parquet/csv through the SAME loader the views use (`padb_plots._load_scatter_for_stats`: Group parsing, serial, limits, Spec/Uncertainty columns) and builds the slice index (named band x temperature x every condition dimension that is not a serial / run / verdict key; `slice_by` chooses). `evaluate(frame, scenario, removed, min_units, confidence)` -> unit yield (a unit fails a slice if any scored point of it fails, any run), point yield, Clopper-Pearson interval on unit yield, failing units, per-unit per-run fail counts and max exceedance, AS COLLECTED and CLEANED side by side, inconclusive slices (fewer than `min_units_per_slice` units after removals) with the reason.
+- **Scenario arithmetic**: data spec = Spec_Hi/Lo else limit +/- stored uncertainty; scenario `spec_hi`/`spec_lo` and `ranges` (padb_limits semantics: edges inclusive, later wins, blank side keeps the data's); uncertainty `stored` / `total` / `split` (mu+denv+gb), limit = spec -/+ uncertainty. LIMIT-FIRST: with no spec override and stored uncertainty a row is judged against the data's own limit exactly as every other view does. Strict `>`/`<`, side-aware, rows with no limit are not scored. The basis text says whether the uncertainty is stored or a typed assumption.
+- **Removals** are (serial, partial slice) and drop that unit from every matching slice only; removals that match nothing are returned in `unknown_removals`, never silently dropped.
+- **`padb_assess/stats.py`**: `clopper_pearson`. Limits: `compare_csv` is declined with an error for now; "equals `stat_summary`'s four modes" is deferred to Stage 4 (browser) -- note `stat_summary`'s typed Spec override IS the limit under `unknown`, whereas an assessment spec has the uncertainty taken off it by design.
+- **QA** `qa/qa_assess_stage1.py` (55): fixtures' by-construction yields, a brute-force row-loop oracle written from the raw rows (no pandas/padb code), Clopper-Pearson by exact binomial bisection (no scipy), one-sided / lower-side / no-limit / equality cases. 19 engine mutations, all caught (two survivors found first and closed by adding the inconsistent-triple and lower-side tests). Fixture gained `with_unc=True` (Upper Spec / Upper Uncertainty columns).
+
 ## 2026-12-02 (v4.0, stage 0) - spec assessment: job kind, formats, loader, fixtures
 
 - New branch `v4.0` (from v3.0). Plan: `docs/V4_PLAN.md`. Stage 0 is additive: nothing existing changes.

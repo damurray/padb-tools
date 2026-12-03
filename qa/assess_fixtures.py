@@ -42,6 +42,8 @@ SYSTEMIC_FREQ = 480.0
 SYSTEMIC_SERIALS = ["US007", "US008", "US009", "US010"]
 X_COL, Y_COL = "Frequency (MHz)", "Spur (dBc)"
 HI_COL = "Upper Limit (<=)"
+SPEC_COL, UNC_COL = "Upper Spec (<=)", "Upper Uncertainty (dB)"
+UNC = {"Low": 1.0, "Mid": 2.3, "High": 1.0, "Top": 1.5}      # stored uncertainty per band (with_unc=True): spec = limit + uncertainty
 MIN_UNITS = 6
 
 
@@ -79,8 +81,9 @@ def value_for(serial, band, f, f_i, mode, run):
     return round(v, 2)
 
 
-def make_rows():
-    """-> list of dict rows in the PADB scatter-CSV layout."""
+def make_rows(with_unc=False):
+    """-> list of dict rows in the PADB scatter-CSV layout. with_unc=True adds the Upper Spec / Upper Uncertainty columns
+    (spec = limit + uncertainty exactly, as the database stores them); the limit and values are unchanged."""
     rows = []
     for band, _lo, _hi in BANDS:
         serials = TOP_SERIALS if band == "Top" else SERIALS
@@ -94,6 +97,9 @@ def make_rows():
                             "Group": "Mode: %s  Test Run Datetime: %s  Test Event Status: P" % (mode, stamp),
                             "Serial Number": serial, X_COL: f, Y_COL: value_for(serial, band, f, f_i, mode, run),
                             HI_COL: LIMIT[band], "Test Step": "Room"})
+                        if with_unc:
+                            rows[-1][SPEC_COL] = round(LIMIT[band] + UNC[band], 2)
+                            rows[-1][UNC_COL] = UNC[band]
     return rows
 
 
@@ -133,12 +139,12 @@ def bands_doc():
     return {"unit": "MHz", "bands": [{"name": n, "lo": lo, "hi": hi} for n, lo, hi in BANDS]}
 
 
-def write_all(folder):
+def write_all(folder, with_unc=False):
     """Write the fixture to `folder`; -> {csv, parquet, bands, job} paths."""
     import pandas as pd
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    df = pd.DataFrame(make_rows())
+    df = pd.DataFrame(make_rows(with_unc))
     csv, pq_, bands = folder / "assess_fixture.csv", folder / "assess_fixture.parquet", folder / "bands.json"
     df.to_csv(csv, index=False)
     df.astype(str).to_parquet(pq_, index=False)          # same all-string layout padb-tools' own sidecar has
