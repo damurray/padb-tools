@@ -259,6 +259,18 @@ def main():
               fl_n == n_fail and all(l.endswith(" FAIL") for l in fl_units), fl_units)
         pg.select_option("#h_pf", "all")
         pg.wait_for_timeout(300)
+        # Clear auto-exclusion: restores the data AND refreshes the (otherwise stale) preview
+        pg.select_option("#h_auto_basis", "iqr")
+        pg.select_option("#h_auto_level", "moderate")
+        pg.evaluate("hAutoFilterPreview(); _hMergeAuto(['0','1','2']); window._histAutoResult='STALE';")
+        n_ex = pg.evaluate("document.getElementById('h_n').textContent")
+        check("header names the auto-excluded count (3)", "3 auto-excluded" in n_ex, n_ex)
+        pg.evaluate("[].slice.call(document.querySelectorAll('button')).filter(function(b){return /Clear auto-exclusion/.test(b.textContent);})[0].click()")
+        pg.wait_for_timeout(300)
+        st = pg.evaluate("({ex:_hAutoExcl.size, n:_hFilteredIdx().length, hn:document.getElementById('h_n').textContent, res:window._histAutoResult})")
+        check("Clear auto-exclusion empties the set and restores every measurement",
+              st["ex"] == 0 and st["n"] == total and "auto-excluded" not in st["hn"], st)
+        check("Clear auto-exclusion recomputes the preview (not left stale)", st["res"] != "STALE", st)
         check("no page errors (varied)", not errs, errs)
         pg.close()
 

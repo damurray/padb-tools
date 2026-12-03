@@ -23081,7 +23081,7 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
       legend:{orientation:'h',x:0.5,xanchor:'center',y:-0.22,yanchor:'top'},
       margin:{t:24,r:20,b:96},uirevision:'keep'},
       {responsive:true,displaylogo:false});
-  var nEl=document.getElementById('h_n'); if(nEl) nEl.textContent=vals.length.toLocaleString()+' measurements'+(multi?' in '+keys.length+' conditions':'');
+  var nEl=document.getElementById('h_n'); if(nEl) nEl.textContent=vals.length.toLocaleString()+' measurements'+(multi?' in '+keys.length+' conditions':'')+(_hAutoExcl.size?' — '+_hAutoExcl.size.toLocaleString()+' auto-excluded':'');
   buildStats(groups,keys,multi);
   _hFailPanel();
   updateSitePanel();   // no-op unless the Site Population Check panel is open (compare pages only)
@@ -23391,7 +23391,7 @@ function _histAutoBadPoints(basis){
   return out;
 }
 function _hMergeAuto(keys){ keys.forEach(function(k){var n=parseInt(k,10); if(!isNaN(n))_hAutoExcl.add(n);}); update(); }
-function clearHistAuto(){ _hAutoExcl.clear(); update(); }
+function clearHistAuto(){ _hAutoExcl.clear(); update(); hAutoFilterPreview(); }
 var HIST_AF={basisSel:'h_auto_basis',levelSel:'h_auto_level',panel:'h_auto_panel',siteSel:'h_auto_site',
   applyFn:'histAutoFilterApply',affirmFn:'histAutoFilterAffirm',margChkClass:'h_auto_marg_chk',
   resultVar:'_histAutoResult',badPoints:_histAutoBadPoints,merge:_hMergeAuto,
