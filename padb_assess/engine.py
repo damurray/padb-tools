@@ -47,7 +47,7 @@ class Frame:
     """The scored rows of one dataset plus what defines its slices."""
 
     def __init__(self, rows, slice_dims, dim_values, x_label, x_unit, bands, notes):
-        self.rows = rows                # DataFrame: serial, x, v, lim_hi, lim_lo, spec_hi, spec_lo, unc_hi, unc_lo, run, temp, band, d:<dim>
+        self.rows = rows                # DataFrame: src (source row), serial, x, v, lim_hi, lim_lo, spec_hi, spec_lo, unc_hi, unc_lo, run, temp, band, d:<dim>
         self.slice_dims = slice_dims    # ordered dimension names ("Band", "Temperature", or a Group key)
         self.dim_values = dim_values    # {dimension: [values in display order]}
         self.x_label, self.x_unit = x_label, x_unit
@@ -80,6 +80,7 @@ def frame_from_df(df, x_label, x_unit, bands=None, slice_by=None, notes=None):
     """Build a Frame from the loader's DataFrame (padb_plots._load_scatter_for_stats)."""
     notes = list(notes or [])
     n0 = len(df)
+    src_row = df.index.to_numpy()          # the SOURCE row each frame row came from (the loader keeps the file's row labels)
     df = df.reset_index(drop=True)
     groups = df["Group"].fillna("").astype(str)
     parsed = _split_groups(sorted(set(groups)))
@@ -99,6 +100,7 @@ def frame_from_df(df, x_label, x_unit, bands=None, slice_by=None, notes=None):
         "unc_hi": pd.to_numeric(df["Unc_Hi"], errors="coerce").astype(float),
         "unc_lo": pd.to_numeric(df["Unc_Lo"], errors="coerce").astype(float),
         "temp": df["Temperature"].fillna("Room").astype(str),
+        "src": src_row,
     })
     if not (rows["serial"] != "").any():
         # a native PADB extract may carry the serial only inside the Group text
