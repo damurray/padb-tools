@@ -76,8 +76,14 @@ def _is_cond_key(k, n_values, x_label):
     return True
 
 
-def frame_from_df(df, x_label, x_unit, bands=None, slice_by=None, notes=None):
-    """Build a Frame from the loader's DataFrame (padb_plots._load_scatter_for_stats)."""
+def frame_from_df(df, x_label, x_unit, bands=None, slice_by=None, notes=None, result=None):
+    """Build a Frame from the loader's DataFrame (padb_plots._load_scatter_for_stats).
+
+    A padbloader file can carry several RESULTS of one algorithm in different units (harmonics: the dBc level, the carrier power
+    in dBm, the impurity power in dBm), told apart by a `Result` condition. They must never be assessed together: a typed spec
+    would be applied to every one of them. So exactly ONE result is assessed: `result` (the job key), else the only result that
+    carries a limit; with several candidates and no choice this raises ValueError (load_frame turns it into an error). The other
+    results' rows are not in the frame, so `apply` keeps them untouched; the note names them."""
     notes = list(notes or [])
     n0 = len(df)
     src_row = df.index.to_numpy()          # the SOURCE row each frame row came from (the loader keeps the file's row labels)
@@ -120,6 +126,27 @@ def frame_from_df(df, x_label, x_unit, bands=None, slice_by=None, notes=None):
     cond_keys = [k for k in keys if _is_cond_key(k, nv[k], x_label)]
     for k in cond_keys:
         rows[_col(None, k)] = groups.map(lambda g, k=k: parsed[g].get(k, "")).astype(str)
+    if "Result" in cond_keys:
+        rc = _col(None, "Result")
+        have = sorted({v for v in rows[rc] if v != ""}, key=_natkey)
+        if result is not None and str(result) not in have:
+            raise ValueError("result %r is not in this data (results: %s)" % (result, "; ".join(have)))
+        if result is None:
+            lim = rows["lim_hi"].notna() | rows["lim_lo"].notna() | rows["spec_hi"].notna() | rows["spec_lo"].notna()
+            with_lim = sorted({v for v in rows.loc[lim, rc] if v != ""}, key=_natkey)
+            if len(with_lim) != 1:
+                raise ValueError("this data has several results (%s) and %s; set `result` in the assessment job to the one to assess"
+                                 % ("; ".join(have), "none of them has a limit" if not with_lim else "%d of them have limits" % len(with_lim)))
+            result = with_lim[0]
+            notes.append("result %r chosen because it is the only one with limits" % result)
+        keep = (rows[rc] == str(result)).to_numpy()
+        others = [v for v in have if v != str(result)]
+        rows = rows[keep].reset_index(drop=True)
+        n0 = len(rows)
+        # a dimension that varies only BETWEEN results (dBm streams have one port, say) is constant now: the same rule as
+        # everywhere else (a one-valued key is not a slice dimension), so a combined file slices like its split twin
+        cond_keys = [k for k in cond_keys if k != "Result" and rows[_col(None, k)].nunique() >= 2]
+        notes.append("assessed result: %s; not assessed (other results in this data): %s" % (result, "; ".join(others) or "none"))
     # ---- band
     bands = list(bands or [])
     if bands:
@@ -205,7 +232,10 @@ def load_frame(cfg):
         notes.append("bands from %s" % bpath if bands else "no band file found: slices are not split by band")
     except Exception as exc:                      # a band problem must never stop an assessment
         notes.append("bands unavailable (%s)" % exc)
-    frame = frame_from_df(df, x_label, x_unit, bands, cfg.get("slice_by"), notes)
+    try:
+        frame = frame_from_df(df, x_label, x_unit, bands, cfg.get("slice_by"), notes, result=cfg.get("result") or cfg.get("result_default"))
+    except ValueError as exc:
+        return None, ["error: %s" % exc]
     return frame, problems
 
 

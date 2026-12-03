@@ -37,6 +37,7 @@ An assessment **never modifies your data**. It reads the dataset, shows the numb
 | `scenarios_file`, `decisions_file` | default `scenarios.json`, `decisions.json` in the results folder |
 | `min_units_per_slice` | fewer units than this = *inconclusive*, never a recommendation (default 6) |
 | `confidence`, `reliability` | for yield intervals and sample-size claims (default 0.90 / 0.90) |
+| `result` | for a padbloader file with several results per algorithm (e.g. harmonics dBc + Carrier/Impurity Power dBm): the ONE result to assess (default: the plot job's `result_default`, else the only result with limits; otherwise an error lists them). The other results are never scored and `apply` leaves their rows untouched. Generator: `--result` |
 | `target_yield` | the unit yield the verdicts and sample-size questions aim for (default = `reliability`) |
 
 All are in the job schema (`padb_jobschema`), so the job editor's Review step and `padb_analyze` validate them.

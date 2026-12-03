@@ -21,7 +21,7 @@ from .formats import default_scenarios, load_json
 # what an assessment takes from its `from_job` when it does not set the key itself
 INHERITED = ("csv_path", "parquet_path", "compare_csv", "primary_site", "x_col", "x_label", "x_unit", "freq_scale",
              "y_label", "results_dir", "title_prefix", "description", "spec_direction", "limits_file", "limit_overrides",
-             "uncertainty_includes")
+             "uncertainty_includes", "result_default")
 PATH_KEYS = ("csv_path", "parquet_path", "results_dir", "scenarios_file", "decisions_file", "from_job", "limits_file")
 
 

@@ -33,7 +33,7 @@ def default_stem(plot_job: Path) -> str:
 
 
 def make_assess_job(plot_job, out_dir=None, name=None, slice_by=None, min_units=None, confidence=None, reliability=None,
-                    target_yield=None, description=None, force=False):
+                    target_yield=None, description=None, force=False, result=None):
     """-> {"path", "created", "problems"}. Never raises on bad input: problems are returned ("error: ..." = nothing written)."""
     plot_job = Path(plot_job)
     problems = []
@@ -66,6 +66,8 @@ def make_assess_job(plot_job, out_dir=None, name=None, slice_by=None, min_units=
         "description": description or ("Spec assessment: " + str(src.get("description") or src.get("title_prefix") or stem)),
         "results_dir": stem + "_assess_results",
     }
+    if result:
+        cfg["result"] = str(result)
     if slice_by:
         cfg["slice_by"] = list(slice_by)
     if min_units is not None:
@@ -96,10 +98,11 @@ def main(argv=None):
     ap.add_argument("--reliability", type=float)
     ap.add_argument("--target-yield", type=float)
     ap.add_argument("--description")
+    ap.add_argument("--result", help="the Result stream to assess when the data has several (default: the plot job's result_default)")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
     r = make_assess_job(a.plot_job, a.out, a.name, [s.strip() for s in a.slice_by.split(",") if s.strip()] if a.slice_by else None,
-                        a.min_units, a.confidence, a.reliability, a.target_yield, a.description, a.force)
+                        a.min_units, a.confidence, a.reliability, a.target_yield, a.description, a.force, a.result)
     for p in r["problems"]:
         print(p)
     if r["path"] is None:
