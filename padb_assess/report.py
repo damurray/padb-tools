@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import VERSION
+from .capability import DEFAULT_CPK_TARGET
 from .classify import classify
 from .engine import _slice_column, load_frame
 from .formats import load_json, slice_key, validate_decisions, validate_scenarios
@@ -110,7 +111,7 @@ def build_report(cfg, out_path=None, recommend=True, params=None):
     job_path = Path(cfg.get("_job_path") or "assess_job.json")
     meta = {"serials": serials, "slices": slices, "slice_dims": list(dims), "dim_values": frame.dim_values, "x_label": frame.x_label, "x_unit": frame.x_unit,
             "stations": stations, "dates": dates, "reliability": float(cfg.get("reliability", 0.90)), "z_rel": _z_rel(float(cfg.get("reliability", 0.90))), "ktab": _ktab(float(cfg.get("reliability", 0.90)), float(cfg.get("confidence", 0.90))), "target_pct": round(100.0 * float(cfg.get("target_yield", cfg.get("reliability", 0.90))), 6),
-            "min_units": min_units, "confidence": float(cfg.get("confidence", 0.90)), "removal_warn": REMOVAL_WARN,
+            "cpk_target": float(cfg.get("cpk_target", DEFAULT_CPK_TARGET)), "min_units": min_units, "confidence": float(cfg.get("confidence", 0.90)), "removal_warn": REMOVAL_WARN,
             "state_key": "%s|%s" % (job_path.stem, len(rows)), "job_name": job_path.name, "title": str(cfg.get("description") or job_path.stem),
             "notes": frame.notes}
     out = Path(out_path) if out_path else Path(cfg["results_dir"]) / (job_path.stem.replace("_assess_job", "").replace("_job", "") + "_assess.html")
@@ -181,6 +182,11 @@ Only approved <i>remove</i> decisions change the cleaned data, and only when you
 <div id="ss_head"></div>
 <table id="ss_tbl"><thead><tr><th class="n">priority</th><th>slice</th><th class="n">units</th><th class="n">failing</th><th class="n">unit yield [interval]</th><th class="n">zero-failure: more units</th><th class="n">with observed failures: more units</th><th>margin form: units needed</th><th>projection (5 / 50 / 95 %%)</th><th>what-if</th></tr></thead><tbody id="ss_tbody"></tbody></table>
 <div id="ss_notes"></div></section>
+<section><h2>Process capability</h2>
+<div class="mut">Cpk per slice on the cleaned units, with a bootstrap interval at <span id="cap_cr"></span>. Capable = the lower end of the interval is at or above the target Cpk.</div>
+<div class="row"><label>Target Cpk <input type="number" step="any" min="0" id="cap_target" title="A slice is capable when the lower end of its Cpk interval is at or above this (the job's cpk_target unless typed here)"></label></div>
+<table id="cap_tbl"><thead><tr><th>slice</th><th class="n">units</th><th class="n">mean margin</th><th class="n">spread (sd)</th><th class="n">Cpk</th><th class="n">interval</th><th>verdict</th></tr></thead><tbody id="cap_tbody"></tbody></table>
+<div id="cap_notes"></div></section>
 <section><h2>Export</h2>
 <div class="row"><button id="btn_dec" type="button" class="pri">decisions.json</button><button id="btn_scn" type="button">scenarios.json</button><button id="btn_csv" type="button">yield table (CSV)</button></div>
 <div class="mut">Save decisions.json over the file next to the job, then run (the cleaned parquet cannot be written from a page):</div><pre id="apply_cmd"></pre></section>

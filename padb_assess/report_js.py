@@ -20,7 +20,7 @@ label{margin-right:10px;white-space:nowrap}input[type=number],input[type=text],s
 input[type=number]{width:90px}button{background:var(--hd);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:4px 10px;cursor:pointer;font:inherit}
 button:hover{border-color:var(--acc)}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}button:disabled{opacity:.5;cursor:default}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:3px 7px;text-align:left;vertical-align:top}th{background:var(--hd);font-weight:600}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.inc td{color:var(--inc);background:var(--hd)}tr.sel td{outline:2px solid var(--acc);outline-offset:-2px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.inc td{color:var(--inc);background:var(--hd)}td.cap-capable{color:#157f3b;font-weight:600}td.cap-below{color:#b3261e;font-weight:600}td.cap-not_demonstrated{color:#9a6700;font-weight:600}tr.sel td{outline:2px solid var(--acc);outline-offset:-2px}
 tr.clk{cursor:pointer}.note{background:var(--warn);border:1px solid var(--warnb);border-radius:4px;padding:6px 9px;margin:8px 0}.err{color:var(--bad);font-weight:600}
 .mut{color:var(--mut)}.badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:12px;border:1px solid var(--line)}
 .b-remove{border-color:var(--bad);color:var(--bad)}.b-rerun{border-color:var(--warnb)}.b-keep{border-color:var(--ok);color:var(--ok)}
@@ -312,6 +312,45 @@ function planNow(){
   return {confidence:C,reliability:R,target_yield:target,zero_fail_n:nz,slices:rows,limiting:rows.length?rows[order[0]].key:null};
 }
 
+/* ---- process capability (padb_assess.capability) ---- */
+var capIn={t:''};
+function capTarget(){var v=parseFloat(capIn.t);return (isFinite(v)&&v>0)?v:META.cpk_target;}
+function cmpNum(a,b){return a<b?-1:(a>b?1:0);}
+function cpkValue(m,s){if(s>0) return m/(3*s);return m>0?Infinity:(m<0?-Infinity:0);}
+function capIdx(h,upper){return Math.ceil(BOOT_B*(upper?100+h:100-h)/200)-1;}
+function bootstrapCpk(margins,C){
+  var vals=margins.slice().sort(cmpNum),n=vals.length,rnd=mulberry32(BOOT_SEED),out=[];
+  for(var b=0;b<BOOT_B;b++){var sm=[];for(var j=0;j<n;j++) sm.push(vals[Math.floor(rnd()*n)]);var ms=meanSd(sm);out.push(cpkValue(ms[0],ms[1]));}
+  out.sort(cmpNum);
+  var h=Math.floor(100*C+0.5),il=Math.max(0,Math.min(BOOT_B-1,capIdx(h,false))),iu=Math.max(0,Math.min(BOOT_B-1,capIdx(h,true)));
+  return {lo:out[il],hi:out[iu]};
+}
+function capVerdict(cpk,lo,target,status){
+  if(status!=='ok') return status;
+  if(lo!==null&&lo>=target) return 'capable';
+  if(cpk>=target) return 'not_demonstrated';
+  return 'below';
+}
+function capNow(){
+  if(!lastEval) return null;
+  var C=META.confidence,target=capTarget(),rows=[];
+  lastEval.slices.forEach(function(s){
+    var cl=s.units.filter(function(x){return !x.rm;}),n=cl.length;
+    if(!n) return;
+    var ms=cl.map(function(x){return x.mg;}).filter(function(v){return isFinite(v);}).sort(cmpNum);
+    var row={key:s.key,slice:s.slice,n:n,n_collected:s.units.length,n_units:ms.length,mean:null,s:null,cpk:null,lo:null,hi:null,status:'ok',inconclusive:n<META.min_units};
+    if(ms.length<2) row.status='nodata';
+    else{
+      var m=meanSd(ms);row.mean=m[0];row.s=m[1];
+      if(m[1]===0) row.status='zero_spread';
+      else{row.cpk=cpkValue(m[0],m[1]);var b=bootstrapCpk(ms,C);row.lo=b.lo;row.hi=b.hi;}
+    }
+    row.verdict=capVerdict(row.cpk,row.lo,target,row.status);
+    rows.push(row);
+  });
+  return {confidence:C,target:target,slices:rows};
+}
+
 /* ---- helpers for the page ---- */
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function pct(v){return v===null||v===undefined?'n/a':(100*v).toFixed(1)+'%';}
@@ -321,15 +360,15 @@ function $(id){return document.getElementById(id);}
 
 /* ---- state persistence (cleared by Reset) ---- */
 function save(){
-  try{localStorage.setItem(STATE_KEY,JSON.stringify({scen:scen,cur:curName,decisions:decisions,by:byName,edited:edited,recsFor:recsFor,target:targetPct,ss:ssIn}));}catch(e){}
+  try{localStorage.setItem(STATE_KEY,JSON.stringify({scen:scen,cur:curName,decisions:decisions,by:byName,edited:edited,recsFor:recsFor,target:targetPct,ss:ssIn,cap:capIn}));}catch(e){}
 }
 function load(){
-  try{var o=JSON.parse(localStorage.getItem(STATE_KEY)||'null');if(o&&o.scen&&o.cur&&o.scen[o.cur]){scen=o.scen;curName=o.cur;decisions=o.decisions||[];byName=o.by||'';edited=o.edited||{};recsFor=o.recsFor||null;ssIn=(o.ss&&typeof o.ss==='object')?{nt:o.ss.nt||'',ap:o.ss.ap||'',af:o.ss.af||'',ls:o.ss.ls||'',lk:o.ss.lk||''}:{nt:'',ap:'',af:'',ls:'',lk:''};targetPct=(typeof o.target==='number'&&isFinite(o.target))?o.target:META.target_pct;return true;}}catch(e){}
+  try{var o=JSON.parse(localStorage.getItem(STATE_KEY)||'null');if(o&&o.scen&&o.cur&&o.scen[o.cur]){scen=o.scen;curName=o.cur;decisions=o.decisions||[];byName=o.by||'';edited=o.edited||{};recsFor=o.recsFor||null;ssIn=(o.ss&&typeof o.ss==='object')?{nt:o.ss.nt||'',ap:o.ss.ap||'',af:o.ss.af||'',ls:o.ss.ls||'',lk:o.ss.lk||''}:{nt:'',ap:'',af:'',ls:'',lk:''};targetPct=(typeof o.target==='number'&&isFinite(o.target))?o.target:META.target_pct;capIn=(o.cap&&typeof o.cap==='object'&&typeof o.cap.t==='string')?{t:o.cap.t}:{t:''};return true;}}catch(e){}
   return false;
 }
 function initFresh(){
   scen=JSON.parse(JSON.stringify(ASSESS_SCENARIOS));curName=ASSESS_DEFAULT;edited={};byName='';
-  decisions=JSON.parse(JSON.stringify(ASSESS_DECISIONS));recsFor=ASSESS_DEFAULT;targetPct=META.target_pct;ssIn={nt:'',ap:'',af:'',ls:'',lk:''};
+  decisions=JSON.parse(JSON.stringify(ASSESS_DECISIONS));recsFor=ASSESS_DEFAULT;targetPct=META.target_pct;ssIn={nt:'',ap:'',af:'',ls:'',lk:''};capIn={t:''};
 }
 
 /* ---- scenario bar ---- */
@@ -387,7 +426,7 @@ function render(){
   try{lastEval=evaluate(sc,removals());}catch(e){lastErr=String(e.message||e);}
   $('sc_err').textContent=lastErr;
   $('basis').textContent=lastEval?('Basis: '+lastEval.basis+'. Judged per point against the effective limit (spec - uncertainty); a unit fails a slice if any scored point fails.'):'';
-  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();
+  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();
   save();
 }
 function renderYield(){
@@ -475,6 +514,24 @@ function renderSample(){
   if(pl.slices.some(function(r){return r.inconclusive;})) n.push('Slices shown in grey have fewer than '+META.min_units+' units after removals: their numbers are shown but support no claim.');
   n.push('Assumptions: "with observed failures" assumes every added unit passes; the margin form treats the units\' worst margins as a normal sample (no normality test is made here); projections assume the units measured so far are representative of the units still to come. Removals shrink n, and the n shown is the cleaned n.');
   $('ss_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
+}
+function renderCap(){
+  var cp0=capNow(),tb=$('cap_tbody');tb.innerHTML='';$('cap_notes').innerHTML='';
+  $('cap_cr').textContent=Math.round(100*META.confidence)+'% confidence (set in the job: confidence)';
+  $('cap_target').value=capIn.t;$('cap_target').placeholder=String(META.cpk_target);
+  if(!cp0||!cp0.slices.length) return;
+  function f2(v,d){return (v===null||v===undefined)?'':Number(v).toFixed(d===undefined?2:d);}
+  function cv(v){return v===null||v===undefined?'':(v===Infinity?'&gt; 100':(v===-Infinity?'&lt; -100':f2(v,2)));}
+  var VT={capable:'capable (demonstrated)',not_demonstrated:'not demonstrated',below:'below target',nodata:'needs 2+ units',zero_spread:'no spread (Cpk undefined)'};
+  cp0.slices.forEach(function(r){
+    var tr=document.createElement('tr');tr.className=r.inconclusive?'inc':'';
+    tr.innerHTML='<td>'+esc(slLabel(r.slice))+'</td><td class="n">'+r.n+(r.n_collected!==r.n?' <span class="mut">(of '+r.n_collected+')</span>':'')+'</td><td class="n">'+f2(r.mean)+'</td><td class="n">'+f2(r.s)+'</td><td class="n">'+cv(r.cpk)+'</td><td class="n">'+(r.lo===null?'':cv(r.lo)+' &ndash; '+cv(r.hi))+'</td><td class="cap-'+r.verdict+'">'+VT[r.verdict]+'</td>';
+    tb.appendChild(tr);
+  });
+  var n=["Cpk here = mean worst margin / (3 x its standard deviation), over the cleaned units: each unit contributes the margin of its worst scored point to the nearest limit, so a one-sided spec is handled without a special case. Cp is not given (a margin carries no spec width). It is the capability of the unit's worst point, so it is lower than a Cpk over all points pooled.",
+    'The interval is a seeded bootstrap over units; it is a little narrow at small n. Capable means the LOWER end is at or above the target. Cpk assumes roughly normal margins and no normality test is made here.'];
+  if(cp0.slices.some(function(r){return r.inconclusive;})) n.unshift('Slices shown in grey have fewer than '+META.min_units+' units after removals: their numbers are shown but support no claim.');
+  $('cap_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
 }
 function renderSanity(){
   var sn=sanityNow();
@@ -569,6 +626,7 @@ function wire(){
     if(Object.keys(scen).length<2||!confirm('Delete scenario "'+curName+'" from this page?')) return;
     delete scen[curName];delete edited[curName];curName=Object.keys(scen)[0];fillScenarioSelect();writeScenarioFields();render();});
   [['ss_ntarget','nt'],['ss_add_pass','ap'],['ss_add_fail','af'],['ss_like_ser','ls'],['ss_like_k','lk']].forEach(function(p){$(p[0]).addEventListener('input',function(){ssIn[p[1]]=$(p[0]).value;renderSample();save();});});
+  $('cap_target').addEventListener('input',function(){capIn.t=$('cap_target').value;renderCap();save();});
   $('san_target').addEventListener('input',function(){var v=Number($('san_target').value);if(isFinite(v)&&v>0&&v<=100){targetPct=v;renderSanity();save();}});
   $('san_dist_all').addEventListener('click',function(){selKey=null;renderYield();renderUnits();renderSanity();});
   $('by_name').addEventListener('input',function(){byName=$('by_name').value.trim();renderNotes();save();});
@@ -588,7 +646,7 @@ function wire(){
   $('btn_reset').addEventListener('click',function(){
     if(!confirm('Reset this page to the files it was built from? Scenario edits and approvals made here are discarded.')) return;
     try{localStorage.removeItem(STATE_KEY);}catch(e){}
-    initFresh();selKey=null;$('by_name').value='';$('ss_ntarget').value='';$('ss_add_pass').value='';$('ss_add_fail').value='';$('ss_like_ser').value='';$('ss_like_k').value='';fillScenarioSelect();writeScenarioFields();render();});
+    initFresh();selKey=null;$('by_name').value='';$('ss_ntarget').value='';$('ss_add_pass').value='';$('ss_add_fail').value='';$('ss_like_ser').value='';$('ss_like_k').value='';$('cap_target').value='';fillScenarioSelect();writeScenarioFields();render();});
   $('btn_help').addEventListener('click',function(){var h=$('help');h.style.display=(h.style.display==='block')?'none':'block';});
 }
 function init(){
@@ -599,7 +657,7 @@ function init(){
 }
 window.PADB_ASSESS={evaluate:function(sc,rm){return evaluate(sc,rm||[]);},effLimits:effLimits,cp:cp,mergeDecisions:mergeDecisions,
   state:function(){return {scen:scen,cur:curName,decisions:decisions,by:byName,lastErr:lastErr};},decisionsDoc:decisionsDoc,scenariosDoc:scenariosDoc,yieldCsv:yieldCsv,
-  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
+  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
 document.addEventListener('DOMContentLoaded',init);
 })();
 """

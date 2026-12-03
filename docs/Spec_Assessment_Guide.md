@@ -63,6 +63,10 @@ Per slice, on the **cleaned** units (a removal shrinks n and the page shows the 
 - **What-if** -- "+a passing, +b failing units" or "+k units like serial X".
 - **Priority** -- the slice that needs the most units is the limiting one; add units there first.
 
+## Process capability (Cpk)
+
+Per slice, on the cleaned units: **Cpk = mean worst margin / (3 x its standard deviation)**. Each unit contributes the margin of its worst scored point to the nearest limit, so a one-sided spec is handled without a special case. Read it as the capability of the unit's **worst point**: it is lower than a Cpk pooled over all points, and it does not mix the spread between frequencies into sigma. **Cp is not given** (a margin carries no spec width). The interval is a seeded bootstrap over units at the job's confidence; it is a little narrow at small n, and Cpk assumes roughly normal margins (no normality test is made). A slice is **capable** when the *lower* end of its interval is at or above the target (job key `cpk_target`, default 1.33; type another in the box; blank = the job's). *Not demonstrated* means the estimate reaches the target but the lower end does not: more units, not a different spec.
+
 ## Known differences and limits
 
 - **stat_summary parity.** The assessment starts from the stored *spec*. `stat_summary` in its default mode reads the data's *limit* as the spec, so its TLL is lower by the stored uncertainty. With `uncertainty_includes: "unknown"` (what the padbloader adapter writes) the two agree.

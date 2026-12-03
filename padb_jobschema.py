@@ -165,6 +165,8 @@ SCHEMA = {
                     lo=0, hi=1, exclusive=True),
     "target_yield": F(NUM, "assess", "assess", "Unit yield the spec suggestion and sample-size questions aim for.",
                       lo=0, hi=1, exclusive_lo=True),
+    "cpk_target": F(NUM, "assess", "assess", "Cpk a slice is judged against (default 1.33): capable = the lower end of its interval is at or above it.",
+                    lo=0, exclusive_lo=True),
 }
 
 SECONDARY = {

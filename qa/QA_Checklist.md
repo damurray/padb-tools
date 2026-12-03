@@ -412,6 +412,7 @@ Automated: `qa_assess_stage0`-`6` (engine, report, sanity, sample size, web app)
 - [ ] Approve a removal: the cleaned yield updates and the sanity panel shows where it lands (station / date / band) and any slice whose verdict flips.
 - [ ] **Download decisions.json** into the results folder, `py padb_assess_apply.py <job> --dry-run` names the same units, then the real run writes `*_cleaned.parquet`; `--verify` says OK. The plot job's own results are unchanged.
 - [ ] Sample-size panel: zero-failure n is 22 at 0.90 / 0.90; the limiting slice is the one with the most units still needed.
+- [ ] Process capability: spot-check one slice by hand (mean and standard deviation of the units' worst margins, Cpk = mean / (3 sd)); a slice where all units have the same worst margin says "no spread", not a number; typing a larger target turns "capable" into "not demonstrated" / "below target"; the target survives a reload and Reset clears it.
 
 ---
 
