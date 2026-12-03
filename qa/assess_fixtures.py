@@ -9,12 +9,16 @@ per-band upper limit (a step mask). Normal units sit 5..6 dB inside the limit. T
 
     US001  fails EVERY point (all runs, bands, modes)             -> re-run (a test / fixture problem)
     US002  fails every point of run 1 only; run 2 is clean        -> re-run (fails in some runs only)
-    US003  repeatable high outlier in EVERY slice                 -> remove (all slices)
-    US004  repeatable high outlier in the High band only          -> remove in High only
-    US005  repeatable high outlier in Mode 2 only                 -> remove in Mode 2 only
+    US003  repeatable high outlier in EVERY slice (+5.5 dB: fails some points of both runs)   -> remove (all slices)
+    US004  the same, in the High band only                        -> remove in High only
+    US005  the same, in Mode 2 only                               -> remove in Mode 2 only
     US006  PASSES everywhere but sits ~9 dB below its peers       -> statistical outlier, NOT a failure (keep, flagged)
     US007-US010  all fail at ONE frequency (480 MHz, Mid band)    -> common cause: never an auto-removal
     US011, US012 clean
+
+(Stage 2 note: the outliers originally sat +12 dB and so failed EVERY point like US001, which left nothing to tell a
+fixture problem from a defective unit; at +5.5 they fail some points in every run, which is what a repeatable unit
+defect looks like. The unit-level yields in `make_truth` are unchanged by this.)
 
 The Top band is measured on US001..US003 only: with fewer than min_units_per_slice units it is INCONCLUSIVE.
 """
@@ -45,6 +49,7 @@ HI_COL = "Upper Limit (<=)"
 SPEC_COL, UNC_COL = "Upper Spec (<=)", "Upper Uncertainty (dB)"
 UNC = {"Low": 1.0, "Mid": 2.3, "High": 1.0, "Top": 1.5}      # stored uncertainty per band (with_unc=True): spec = limit + uncertainty
 MIN_UNITS = 6
+OUTLIER_SHIFT = 5.5      # dB above the normal level for the repeatable-outlier units (US003-US005): marginal, fails some points in every run
 
 
 def band_of(x):
@@ -69,11 +74,11 @@ def value_for(serial, band, f, f_i, mode, run):
     elif serial == "US002" and run == 0:
         v = lim + 3.0
     elif serial == "US003":
-        v = v + 12.0                      # normal+12 = limit+6.1 .. limit+7.0
+        v = v + OUTLIER_SHIFT             # normal+5.5 = limit-0.4 .. limit+0.5: fails SOME points, in every run
     elif serial == "US004" and band == "High":
-        v = v + 12.0
+        v = v + OUTLIER_SHIFT
     elif serial == "US005" and mode == "2":
-        v = v + 12.0
+        v = v + OUTLIER_SHIFT
     elif serial == "US006":
         v = v - 9.0
     elif serial in SYSTEMIC_SERIALS and f == SYSTEMIC_FREQ:
