@@ -168,6 +168,8 @@ SCHEMA = {
     "result": F("str", "assess", "assess", "Which Result stream of a multi-result padbloader file to assess (e.g. \"Harmonics (dBc)\"); default: the plot job's result_default, else the only result that has limits. Results are never assessed together."),
     "suggest_guard": F(NUM, "assess", "assess", "Extra margin added outward to the suggested spec (in the data's units; default 0).", lo=0),
     "suggest_step": F(NUM, "assess", "assess", "Round the suggested spec outward to a multiple of this (default none).", lo=0, exclusive_lo=True),
+    "gondor_evidence": F("str", "assess", "assess", "A gondor_evidence.json (relative to the job file) with facts about units (station, test code, firmware, rerun reason): shown next to the flagged units, never used in a verdict. Default: gondor_evidence.json in the results folder when it exists."),
+    "gondor_model": F("str", "assess", "assess", "Model name put on the Gondor search commands the report lists (default: the Gondor tool's own default)."),
     "cpk_target": F(NUM, "assess", "assess", "Cpk a slice is judged against (default 1.33): capable = the lower end of its interval is at or above it.",
                     lo=0, exclusive_lo=True),
 }

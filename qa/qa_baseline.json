@@ -152,6 +152,14 @@
       "passed": 17,
       "failed": 0
     },
+    "qa_gondor_convert": {
+      "passed": 46,
+      "failed": 0
+    },
+    "qa_assess_stage7d": {
+      "passed": 41,
+      "failed": 0
+    },
     "qa_assess_stage7c": {
       "passed": 40,
       "failed": 0

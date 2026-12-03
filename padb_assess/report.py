@@ -20,6 +20,7 @@ from . import VERSION
 from .capability import DEFAULT_CPK_TARGET
 from .classify import classify
 from .engine import _slice_column, load_frame
+from .evidence import load_evidence
 from .formats import load_json, slice_key, validate_decisions, validate_scenarios
 from .job import ensure_scenarios
 from .recommend import merge_decisions, pick_scenario
@@ -109,14 +110,17 @@ def build_report(cfg, out_path=None, recommend=True, params=None):
             "uh": _col(rows["unc_hi"]), "ul": _col(rows["unc_lo"]),
             "st": [stix[v] for v in rows["station"].astype(str)], "dt": [dtix[v] for v in rows["date"].astype(str)]}
     job_path = Path(cfg.get("_job_path") or "assess_job.json")
+    ev_path = cfg.get("gondor_evidence") or str(Path(cfg["results_dir"]) / "gondor_evidence.json")
+    evidence, ev_problems = load_evidence(ev_path if (cfg.get("gondor_evidence") or Path(ev_path).exists()) else None)
+    res["problems"] += ev_problems
     meta = {"serials": serials, "slices": slices, "slice_dims": list(dims), "dim_values": frame.dim_values, "x_label": frame.x_label, "x_unit": frame.x_unit,
             "stations": stations, "dates": dates, "reliability": float(cfg.get("reliability", 0.90)), "z_rel": _z_rel(float(cfg.get("reliability", 0.90))), "ktab": _ktab(float(cfg.get("reliability", 0.90)), float(cfg.get("confidence", 0.90))), "target_pct": round(100.0 * float(cfg.get("target_yield", cfg.get("reliability", 0.90))), 6),
             "cpk_target": float(cfg.get("cpk_target", DEFAULT_CPK_TARGET)), "suggest_guard": float(cfg.get("suggest_guard") or 0.0), "suggest_step": float(cfg.get("suggest_step") or 0.0), "min_units": min_units, "confidence": float(cfg.get("confidence", 0.90)), "removal_warn": REMOVAL_WARN,
             "state_key": "%s|%s" % (job_path.stem, len(rows)), "job_name": job_path.name, "title": str(cfg.get("description") or job_path.stem),
-            "notes": frame.notes}
+            "notes": frame.notes, "gondor_model": cfg.get("gondor_model") or None}
     out = Path(out_path) if out_path else Path(cfg["results_dir"]) / (job_path.stem.replace("_assess_job", "").replace("_job", "") + "_assess.html")
     out.parent.mkdir(parents=True, exist_ok=True)
-    page = _page(meta, data, scenarios, default, recs, merged["decisions"], dims, frame)
+    page = _page(meta, data, scenarios, default, recs, merged["decisions"], dims, frame, evidence)
     out.write_text(page, encoding="utf-8")
     try:
         import padb_compress
@@ -127,7 +131,7 @@ def build_report(cfg, out_path=None, recommend=True, params=None):
     return res
 
 
-def _page(meta, data, scenarios, default, recs, decisions, dims, frame):
+def _page(meta, data, scenarios, default, recs, decisions, dims, frame, evidence=None):
     e = html.escape
     man_dims = "".join('<label>%s <select id="man_dim_%d"><option value="">(any)</option>%s</select></label>'
                        % (e(d), i, "".join('<option>%s</option>' % e(v) for v in frame.dim_values.get(d, []))) for i, d in enumerate(dims))
@@ -199,6 +203,11 @@ Only approved <i>remove</i> decisions change the cleaned data, and only when you
 <div id="dr_head"></div>
 <table id="dr_tbl"><thead><tr><th>slice</th><th class="n">units</th><th class="n">failing</th><th>trend of margin over date</th><th>failing units by station</th><th>failing units by date</th><th>pattern</th></tr></thead><tbody id="dr_tbody"></tbody></table>
 <div id="dr_notes"></div></section>
+<section><h2>Gondor evidence</h2>
+<div class="mut">Facts about the units flagged above (failing at least one slice), from a gondor_evidence.json. They are shown for your judgement only: they never change a verdict, a recommendation or an approval. Units with no facts yet are listed below with the Gondor search that would find them (nothing is searched from this page).</div>
+<div id="ev_head"></div>
+<table id="ev_tbl"><thead><tr><th>unit</th><th>fails slices</th><th class="n">worst margin</th><th>facts</th></tr></thead><tbody id="ev_tbody"></tbody></table>
+<div id="ev_req"></div></section>
 <section><h2>Export</h2>
 <div class="row"><button id="btn_dec" type="button" class="pri">decisions.json</button><button id="btn_scn" type="button">scenarios.json</button><button id="btn_csv" type="button">yield table (CSV)</button></div>
 <div class="mut">Save decisions.json over the file next to the job, then run (the cleaned parquet cannot be written from a page):</div><pre id="apply_cmd"></pre></section>
@@ -209,8 +218,9 @@ var ASSESS_SCENARIOS=%(scen)s;
 var ASSESS_DEFAULT=%(default)s;
 var ASSESS_RECS=%(recs)s;
 var ASSESS_DECISIONS=%(decs)s;
+var ASSESS_EVIDENCE=%(evid)s;
 </script>
 <script>%(js)s</script>
 </body></html>
 """ % {"css": CSS, "title": e(meta["title"]), "rows": data["n"], "units": len(meta["serials"]), "nsl": len(meta["slices"]), "notes": notes, "man_dims": man_dims,
-       "meta": _json(meta), "rows_json": _json(data), "scen": _json(scenarios), "default": _json(default), "recs": _json(recs), "decs": _json(decisions), "js": JS}
+       "meta": _json(meta), "rows_json": _json(data), "scen": _json(scenarios), "default": _json(default), "recs": _json(recs), "decs": _json(decisions), "evid": _json(evidence or {}), "js": JS}

@@ -509,6 +509,56 @@ function driftNow(){
   return driftCore(lastEval.slices.map(function(s){return {key:s.key,slice:s.slice,units:s.units.map(function(x){return {serial:META.serials[x.u],passed:x.fails===0,margin:x.mg,station:x.st,date:x.dt};})};}));
 }
 
+/* ---- gondor evidence (padb_assess.evidence): annotate only ---- */
+function evNorm(s){return String(s).trim().toUpperCase();}
+function evFlagged(slices){
+  var by={},order=[];
+  slices.forEach(function(s){
+    var lab=slLabel(s.slice);
+    s.units.forEach(function(x){
+      if(x.passed) return;
+      var d=by[x.serial];
+      if(!d){d=by[x.serial]={serial:x.serial,slices:[],worst_margin:null};order.push(x.serial);}
+      if(d.slices.indexOf(lab)<0) d.slices.push(lab);
+      if(x.margin!==null&&x.margin!==undefined&&(d.worst_margin===null||x.margin<d.worst_margin)) d.worst_margin=x.margin;
+    });
+  });
+  order.sort(function(a,b){return a<b?-1:(a>b?1:0);});
+  return order.map(function(k){return by[k];});
+}
+function evalCore(slices,ev,model){
+  var fl=evFlagged(slices),rows=[],reqs=[];
+  fl.forEach(function(f){
+    var facts=ev[evNorm(f.serial)]||[];
+    rows.push({serial:f.serial,slices:f.slices,worst_margin:f.worst_margin,facts:facts});
+    if(!facts.length){
+      var safe=/^[A-Za-z0-9_.\-]+$/;
+      var cmd=(safe.test(String(f.serial))&&(!model||safe.test(String(model))))?('python -I gondor_named.py '+f.serial+' --list --refresh'+(model?(' --model '+model):'')):null;
+      reqs.push({serial:f.serial,why:'fails '+f.slices.length+' slice(s)',slices:f.slices,command:cmd});
+    }
+  });
+  return {rows:rows,requests:reqs};
+}
+function evidenceNow(){
+  if(!lastEval) return null;
+  return evalCore(lastEval.slices.map(function(s){return {key:s.key,slice:s.slice,units:s.units.map(function(x){return {serial:META.serials[x.u],passed:x.fails===0,margin:x.mg};})};}),ASSESS_EVIDENCE||{},META.gondor_model);
+}
+function renderEvidence(){
+  var tb=$('ev_tbody');tb.innerHTML='';$('ev_head').innerHTML='';$('ev_req').innerHTML='';
+  var ev=evidenceNow();
+  if(!ev) return;
+  var withf=ev.rows.filter(function(r){return r.facts.length;}).length;
+  $('ev_head').innerHTML='<div><b>'+ev.rows.length+' flagged unit'+(ev.rows.length===1?'':'s')+'</b>, '+withf+' with Gondor facts, '+ev.requests.length+' still to look up.</div>';
+  ev.rows.forEach(function(r){
+    var tr=document.createElement('tr');
+    var facts=r.facts.length?r.facts.map(function(f){return '<b>'+esc(f.kind)+'</b>: '+esc(f.text)+(f.date?' <span class="mut">('+esc(f.date)+')</span>':'')+(f.source?' <span class="mut">['+esc(f.source)+']</span>':'');}).join('<br>'):'<span class="mut">none yet</span>';
+    tr.innerHTML='<td>'+esc(r.serial)+'</td><td>'+r.slices.map(esc).join('<br>')+'</td><td class="n">'+(r.worst_margin===null?'':Number(r.worst_margin).toFixed(3))+'</td><td>'+facts+'</td>';
+    tb.appendChild(tr);
+  });
+  if(ev.requests.length){
+    $('ev_req').innerHTML='<h3>Searches to run in Gondor (not run from this page)</h3><div class="mut">Run a command yourself with the Gondor Results Tool, then put the facts in gondor_evidence.json next to the job and rebuild the report.</div><pre>'+ev.requests.map(function(q){return esc(q.serial)+'  ('+esc(q.why)+')  '+(q.command?esc(q.command):'(no command: serial has unusual characters)');}).join('\n')+'</pre>';
+  }
+}
 /* ---- helpers for the page ---- */
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function pct(v){return v===null||v===undefined?'n/a':(100*v).toFixed(1)+'%';}
@@ -584,7 +634,7 @@ function render(){
   try{lastEval=evaluate(sc,removals());}catch(e){lastErr=String(e.message||e);}
   $('sc_err').textContent=lastErr;
   $('basis').textContent=lastEval?('Basis: '+lastEval.basis+'. Judged per point against the effective limit (spec - uncertainty); a unit fails a slice if any scored point fails.'):'';
-  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();renderSug();renderDrift();
+  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();renderSug();renderDrift();renderEvidence();
   save();
 }
 function renderYield(){
@@ -870,7 +920,7 @@ function init(){
 }
 window.PADB_ASSESS={evaluate:function(sc,rm){return evaluate(sc,rm||[]);},effLimits:effLimits,cp:cp,mergeDecisions:mergeDecisions,
   state:function(){return {scen:scen,cur:curName,decisions:decisions,by:byName,lastErr:lastErr};},decisionsDoc:decisionsDoc,scenariosDoc:scenariosDoc,yieldCsv:yieldCsv,
-  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},suggest:function(){return suggestNow();},drift:function(){return driftNow();},driftCore:function(s,mu,al){return driftCore(s,mu,al);},erfc:function(x){return erfc(x);},kendall:function(a,b){return kendallTau(a,b);},kRequired:function(n,C,t){return kRequired(n,C,t);},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
+  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},suggest:function(){return suggestNow();},drift:function(){return driftNow();},evidence:function(){return evidenceNow();},evCore:function(s,e,m){return evalCore(s,e,m);},driftCore:function(s,mu,al){return driftCore(s,mu,al);},erfc:function(x){return erfc(x);},kendall:function(a,b){return kendallTau(a,b);},kRequired:function(n,C,t){return kRequired(n,C,t);},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
 document.addEventListener('DOMContentLoaded',init);
 })();
 """
