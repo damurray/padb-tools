@@ -107,3 +107,7 @@ After you have approved removals and run `padb_assess_apply.py`, `py padb_assess
 
 Start the watcher with `--assess` (optionally `--assess-purpose NPI`), or set `"assess": true` (and `"assess_purpose"`) for a stream in the streams file. After each successful analysis it writes an assessment job under `<result folder>ssess\`, runs `padb_assess.py`, and records the outcome in the watcher ledger. The recommendations are all UNAPPROVED: a person opens the report, decides, approves, and runs apply. A failed assessment never marks the analysis failed.
 
+
+## Comparing sites
+
+For data merged from several sites (a compare file, or a `Site: <name>` key in the Group text) run `py padb_assess_sites.py <assess_job.json>`. It writes `<stem>_sites.csv` and `.html` beside the report: for every slice (band, temperature, condition) each site's units, unit yield and interval after your approved removals, and for each other site the difference to the primary site in percentage points. The primary is `--primary SITE`, else `primary_site` in the job, else the first site. Verdicts: **similar** (the intervals overlap), **different** (they do not; a pointer, since many slices are compared), **inconclusive** (a site has fewer units than `min_units_per_slice`; no verdict is given) and **missing** (a site has no units there). It describes only and changes no decision. The sign-off bundle includes the same table when the data has a Site dimension.

@@ -12,6 +12,7 @@ The folder (`<results>/<stem>_signoff_<stamp>` unless `out_dir`) holds, each has
     yield_tables.csv     every scenario x slice: units, unit yield with its interval as collected and after the approved removals, and
                          the change against the FIRST scenario
     the job, scenarios.json, decisions.json, the interactive report, and (when present) the cleaned parquet with its record and report.
+    site_comparison.csv / .html   only when the data has a Site dimension: each site's yield side by side (padb_assess.sites)
 
 Rules (pinned by qa/qa_assess_stage7e.py): it only READS the source, the job and the results (they are copied, never moved); an existing
 bundle folder is never overwritten without `force`; the folder is written under a temporary name and renamed; unapproved removals /
@@ -206,6 +207,19 @@ def _copy(src, dst, files, role):
     files.append({"name": Path(dst).name, "role": role, "size": Path(dst).stat().st_size, "sha256": sha256_file(dst)})
 
 
+def _site_files(frame, sdoc, removals, min_units, conf, cfg, tmp, files):
+    """When the data has a Site dimension, add the cross-site yield comparison (site_comparison.csv / .html). Nothing otherwise."""
+    from .sites import compare_frame, rows_csv, site_dim, site_html
+    if site_dim(frame.slice_dims) is None:
+        return
+    res, _errs = compare_frame(frame, sdoc, removals, min_units, conf, None, cfg.get("primary_site"))
+    if res is None or res["site_dim"] is None:
+        return
+    for name, text in (("site_comparison.csv", rows_csv(res)), ("site_comparison.html", site_html(res, "Cross-site unit yield"))):
+        (tmp / name).write_text(text, encoding="utf-8", newline="")
+        files.append({"name": name, "role": "cross-site yield", "size": (tmp / name).stat().st_size, "sha256": sha256_file(tmp / name)})
+
+
 def build_bundle(cfg, out_dir=None, force=False, pdf=False, strict=False):
     res = {"problems": [], "warnings": [], "dir": None, "manifest": None, "ready": False}
     frame, pr = load_frame(cfg)
@@ -276,6 +290,7 @@ def build_bundle(cfg, out_dir=None, force=False, pdf=False, strict=False):
         rows = yield_rows(frame, sdoc, removals, min_units, conf)
         (tmp / "yield_tables.csv").write_text(table_csv(rows), encoding="utf-8", newline="")
         files.append({"name": "yield_tables.csv", "role": "yield tables", "size": (tmp / "yield_tables.csv").stat().st_size, "sha256": sha256_file(tmp / "yield_tables.csv")})
+        _site_files(frame, sdoc, removals, min_units, conf, cfg, tmp, files)
         _copy(job_path, tmp / job_path.name, files, "job")
         _copy(cfg["scenarios_file"], tmp / "scenarios.json", files, "scenarios")
         if Path(cfg["decisions_file"]).exists():
@@ -356,4 +371,9 @@ def verify_bundle(bundle_dir, cfg=None):
             if frame is not None and sdoc and ddoc:
                 rows = yield_rows(frame, sdoc, approved_removals(ddoc), int(cfg.get("min_units_per_slice", 6)), float(cfg.get("confidence", 0.90)))
                 chk("yield_tables.csv equals a fresh computation from the bundle's scenarios + decisions", table_csv(rows) == (d / "yield_tables.csv").read_text(encoding="utf-8"))
+                if (d / "site_comparison.csv").exists():
+                    from .sites import compare_frame, rows_csv
+                    sres, _e = compare_frame(frame, sdoc, approved_removals(ddoc), int(cfg.get("min_units_per_slice", 6)), float(cfg.get("confidence", 0.90)), None,
+                                             cfg.get("primary_site"))
+                    chk("site_comparison.csv equals a fresh computation", sres is not None and rows_csv(sres) == (d / "site_comparison.csv").read_text(encoding="utf-8"))
     return {"ok": all(c[1] for c in checks), "checks": checks}

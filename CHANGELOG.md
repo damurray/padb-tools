@@ -1,12 +1,18 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-04 (v4.0, stage 7f part 3) - cross-site unit yield side by side
+
+- **New** `padb_assess/sites.py` + `padb_assess_sites.py <assess_job> [--scenario] [--primary] [--out] [--force]`: for data with a `Site` slice dimension (a merged compare file / `Site: <name>` Group key) one row per slice with each site's units, unit yield and Clopper-Pearson interval after the approved removals, and for every other site the difference to the primary in percentage points with a verdict (similar = intervals overlap, different = disjoint, inconclusive = either side under `min_units`, missing). Primary = `--primary`, else job `primary_site`, else the first site in natural order (an unknown one falls back with a note). Writes `<stem>_sites.csv` / `.html`; refuses to overwrite without `--force`; no Site dimension = exit 2 with a note. Describes only; no engine change (Site was already a slice dimension), nothing imports it but the bundle.
+- **Sign-off bundle** adds `site_comparison.csv` / `.html` when a Site dimension exists (none otherwise, so existing bundles are unchanged); `--verify` recomputes it.
+- **QA** `qa/qa_assess_stage7f3.py` (57): two-site fixture vs by-construction truth and scipy intervals, verdict boundaries, primary rules, removals scoped to one site, bundle + verify (hash-repaired tampering caught), escaping, imports; 55 mutations, 2 equivalent survivors. The interactive report page does not show it (not built).
+
 ## 2026-12-04 (v4.0, stage 7f parts 1-2) - test-point reduction on cleaned data; watcher `assess` tag
 
 - **`padb_assess_reduce.py <assess_job.json> [--out DIR] [--allow-stale] [-- <reducer options>]`** (`padb_assess/reduce_link.py`): runs the existing `padb_testpoint_reduce.py` on the cleaned parquet, so the test plan is trimmed on clean data. Zero new maths (its report is byte-identical to a direct run on that file). Refused when there is no cleaned parquet / record, the file differs from its record's sha256, or decisions.json now approves a different set than the file was made from (`--allow-stale` downgrades only that to a warning). Output in `<results>/testpoint_reduce/` plus a `.source.json` (cleaned + source sha256, rows removed, the command).
 - **Watcher: `assess` / `assess_purpose`** (`padb_assess/watch_hook.py`; `padb_watch.py --assess [--assess-purpose NPI]`, or per stream in the streams file): after a successful analysis the stream's plot job gets an assessment job in `<result folder>/assess/`, `padb_assess.py` runs in its own process (recommendations merged into decisions.json, report built). EVERY decision stays unapproved with nobody named; nothing is applied, bundled or reduced. A failing / crashing assessment is recorded in the ledger entry (`assess`) and never changes the analysis' status; `giant` analyses and ones with no plot job are skipped with the reason. Without the tag nothing changes (`qa_watch` 89/89 untouched).
 - **QA** `qa/qa_assess_stage7f.py` (46): link vs a direct reducer run, hashes, every refusal from both sides, passthrough args, CLI; the watcher with a fake analysis that writes a real plot job (hook, ledger, per-stream settings, failure isolation, giant / no-job skips, a second pass does nothing, CLI wiring, AST scan that the hook cannot approve); 37 mutations, 9 survivors closed with direct tests.
 - **7e fix found by the gate:** writing a sign-off bundle sometimes failed on Windows (`Access is denied` renaming the freshly written folder while a scanner held its files). The rename is now retried briefly; `qa_assess_stage7e` 66 (two checks added, 3 mutations caught).
-- **Not done in 7f:** the cross-site comparison inside the report (assessments still reject `compare_csv`; a design choice is needed first).
+- **Cross-site comparison:** see part 3 above (side by side, outside the report page).
 
 ## 2026-12-04 (v4.0, stage 7e) - spec assessment: sign-off bundle
 
