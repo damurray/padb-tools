@@ -94,3 +94,7 @@ In the web app, open **3b. Spec assessment** and expand **Purpose / workflow (op
 - The page re-does the scenario arithmetic in JavaScript; the Python engine is held equal to it by `qa_assess_stage4*`.
 - A page cannot write `decisions.json`: download it from the page into the results folder, then run apply.
 - Plots and assessments are separate: re-running the plot job does not touch the assessment, and vice versa.
+
+## Sign-off bundle
+
+When the decisions are approved and `padb_assess_apply.py` has written the cleaned parquet, `py padb_assess_bundle.py <assess_job.json>` gathers everything into one folder `<results>\<stem>_signoff_<stamp>`: the job, scenarios, decisions, the interactive report, the cleaned parquet with its record, `yield_tables.csv` (unit yield per scenario and slice, as collected and after the approved removals, and the change against the first scenario), `SIGNOFF.txt` and `summary.html` (`--pdf` adds `summary.pdf`), and `manifest.json` with the source file's sha256, every file's hash, the differences between scenarios, and who approved what and when. The status line says READY only when every removal and rerun is approved, the report is built, and the cleaned parquet matches the approvals and verifies; otherwise it lists why (`--strict` refuses to write instead). Months later, `py padb_assess_bundle.py --verify <folder> --job <assess_job.json>` re-checks every hash and recomputes the yield table from the bundle's own scenarios and decisions. The bundle only reads and copies; an existing folder is never replaced without `--force`.
