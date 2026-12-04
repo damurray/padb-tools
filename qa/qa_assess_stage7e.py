@@ -165,33 +165,33 @@ def main():
         r = B.build_bundle(c)
         return r, c
     r, _ = warns([dec("US004", {"Band": "High"}, approved=False)], apply=False)
-    check("W1 an unapproved removal: warning with the count, NOT ready, the bundle is still written", r["problems"] == [] and r["dir"] and not r["ready"] and any("1 removal(s) and 0 rerun(s) are not approved" in w for w in r["warnings"]), r["warnings"])
+    check("W1 an unapproved removal: warning with the count, NOT ready, the bundle is still written", r["problems"] == [] and r["dir"] and not r["ready"] and any("1 removal(s) and 0 rerun(s) are not approved" in w for w in r["warnings"]), (r["warnings"], r["problems"]))
     r, _ = warns([dec("US003", {}, action="rerun", approved=False)], apply=False)
-    check("W1b an unapproved RERUN is counted too", any("0 removal(s) and 1 rerun(s)" in w for w in r["warnings"]), r["warnings"])
+    check("W1b an unapproved RERUN is counted too", any("0 removal(s) and 1 rerun(s)" in w for w in r["warnings"]), (r["warnings"], r["problems"]))
     r, _ = warns([dec("US003", {}, action="rerun", approved=True), dec("US001", {}, action="rerun", approved=False)], apply=False)
-    check("W1d an APPROVED rerun is not counted as unapproved (1 of 2 reruns pending)", any("0 removal(s) and 1 rerun(s) are not approved" in w for w in r["warnings"]), r["warnings"])
+    check("W1d an APPROVED rerun is not counted as unapproved (1 of 2 reruns pending)", any("0 removal(s) and 1 rerun(s) are not approved" in w for w in r["warnings"]), (r["warnings"], r["problems"]))
     r, _ = warns([dec("US003", {}, action="keep", approved=False)], apply=False)
-    check("W1c an unapproved KEEP is not a warning (nothing to act on); with no removals no cleaned parquet is needed: ready", r["warnings"] == [] and r["ready"], r["warnings"])
+    check("W1c an unapproved KEEP is not a warning (nothing to act on); with no removals no cleaned parquet is needed: ready", r["warnings"] == [] and r["ready"], (r["warnings"], r["problems"]))
     r, _ = warns([dec("US004", {"Band": "High"})], report=False)
-    check("W2 no interactive report built: warning naming it, not ready", any("interactive report" in w and "has not been built" in w for w in r["warnings"]) and not r["ready"], r["warnings"])
+    check("W2 no interactive report built: warning naming it, not ready", any("interactive report" in w and "has not been built" in w for w in r["warnings"]) and not r["ready"], (r["warnings"], r["problems"]))
     r, _ = warns([dec("US004", {"Band": "High"})], apply=False)
-    check("W3 approved removal but no cleaned parquet: warning, not ready", any("1 approved removal(s) but no cleaned parquet" in w for w in r["warnings"]), r["warnings"])
+    check("W3 approved removal but no cleaned parquet: warning, not ready", any("1 approved removal(s) but no cleaned parquet" in w for w in r["warnings"]), (r["warnings"], r["problems"]))
     c4, _ = fresh([dec("US004", {"Band": "High"})])
     Path(c4["decisions_file"]).write_text(json.dumps({"decisions": [dec("US004", {"Band": "High"}), dec("US005", {"Mode": "2"})]}, indent=2), encoding="utf-8")
     r = B.build_bundle(c4)
-    check("W4 decisions.json approved MORE removals after apply ran: the cleaned parquet is stale -> warning 'different approvals', not ready", any("different approvals" in w for w in r["warnings"]) and not r["ready"], r["warnings"])
+    check("W4 decisions.json approved MORE removals after apply ran: the cleaned parquet is stale -> warning 'different approvals', not ready", any("different approvals" in w for w in r["warnings"]) and not r["ready"], (r["warnings"], r["problems"]))
     c5, _ = fresh([dec("US004", {"Band": "High"})])
     cp = Path(c5["results_dir"]) / "assess_fixture_cleaned.parquet"
     cp.write_bytes(cp.read_bytes()[:-9] + b"tampered!!")
     r = B.build_bundle(c5)
-    check("W5 a cleaned parquet that was changed after apply: warning 'fails its verification', not ready", any("fails its verification" in w for w in r["warnings"]) and not r["ready"] and r["manifest"]["cleaned"]["verified"] is False, r["warnings"])
+    check("W5 a cleaned parquet that was changed after apply: warning 'fails its verification', not ready", any("fails its verification" in w for w in r["warnings"]) and not r["ready"] and r["manifest"]["cleaned"]["verified"] is False, (r["warnings"], r["problems"]))
     c5b, _ = fresh([dec("US004", {"Band": "High"})])
     import pyarrow.parquet as pq0
     cpb = Path(c5b["results_dir"]) / "assess_fixture_cleaned.parquet"
     pq0.write_table(pq0.read_table(str(cpb)).slice(1), str(cpb))      # a VALID parquet with one row fewer
     r = B.build_bundle(c5b)
-    check("W5b a cleaned parquet replaced by a different but readable one: caught by the fingerprint, not ready", any("fails its verification" in w for w in r["warnings"]) and not r["ready"], r["warnings"])
-    check("W5c an unreadable (corrupt) cleaned parquet is a warning too, never an exception (see W5)", any("cleaned parquet and source can be read" in w or "fails its verification" in w for w in B.build_bundle(c5, out_dir=str(root / "w5c"))["warnings"]))
+    check("W5b a cleaned parquet replaced by a different but readable one: caught by the fingerprint, not ready", any("fails its verification" in w for w in r["warnings"]) and not r["ready"], (r["warnings"], r["problems"]))
+    check("W5c an unreadable (corrupt) cleaned parquet is a warning too, never an exception (see W5)", any("cleaned parquet and source can be read" in w or "fails its verification" in w for w in B.build_bundle(c5, out_dir=str(root / "w5c"))["warnings"]), B.build_bundle(c5, out_dir=str(root / "w5d")))
     c6, p6 = fresh([dec("US004", {"Band": "High"})])
     Path(p6["parquet"]).write_bytes(Path(p6["parquet"]).read_bytes()[::1] + b"")
     import pyarrow.parquet as pq
@@ -199,7 +199,7 @@ def main():
     import pyarrow as pa
     pq.write_table(t.slice(1), str(p6["parquet"]))                 # source changed after apply
     r = B.build_bundle(c6)
-    check("W6 the SOURCE changed after apply (one row fewer): the cleaned data no longer verifies -> warning, not ready", any("fails its verification" in w or "different approvals" in w for w in r["warnings"]) and not r["ready"], r["warnings"])
+    check("W6 the SOURCE changed after apply (one row fewer): the cleaned data no longer verifies -> warning, not ready", any("fails its verification" in w or "different approvals" in w for w in r["warnings"]) and not r["ready"], (r["warnings"], r["problems"]))
     c7, _ = fresh([dec("US004", {"Band": "High"}, approved=False)], apply=False)
     before7 = tree(Path(c7["results_dir"]).parent)
     r = B.build_bundle(c7, strict=True)
@@ -254,6 +254,32 @@ def main():
     finally:
         B._html_to_pdf = orig_pdf
     check("X9 a failing PDF step is a warning in the result, the bundle is still complete and no pdf is listed", rn["dir"] and "summary pdf" not in [f["role"] for f in rn["manifest"]["files"]] and "summary.pdf not written: simulated" in rn["warnings"], rn["warnings"])
+
+    import time as _time
+    real_rename, calls = Path.rename, [0]
+
+    def flaky(self, target):
+        calls[0] += 1
+        if calls[0] <= 2:
+            raise PermissionError(5, "Access is denied")
+        return real_rename(self, target)
+    real_sleep = _time.sleep
+    _time.sleep = lambda s_: None
+    Path.rename = flaky
+    try:
+        rr = B.build_bundle(cf, out_dir=str(root / "renamed"))
+    finally:
+        Path.rename = real_rename
+        _time.sleep = real_sleep
+    check("X10 a rename refused twice (Windows holding the new files) is retried and the bundle is written", rr["dir"] == str(root / "renamed") and (root / "renamed" / "manifest.json").exists() and calls[0] == 3, (rr["problems"], calls))
+    Path.rename = lambda self, target: (_ for _ in ()).throw(PermissionError(5, "Access is denied"))
+    _time.sleep = lambda s_: None
+    try:
+        rr2 = B.build_bundle(cf, out_dir=str(root / "renamed2"))
+    finally:
+        Path.rename = real_rename
+        _time.sleep = real_sleep
+    check("X11 a rename that is ALWAYS refused ends as an error with no folder and no .part left", rr2["dir"] is None and any("could not write the bundle" in p for p in rr2["problems"]) and not (root / "renamed2").exists() and not (root / "renamed2.part").exists(), rr2["problems"])
 
     # ------------------------------------------------------------------ verify_bundle
     good = B.verify_bundle(d, cfg)

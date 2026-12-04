@@ -375,7 +375,7 @@ def snapshot_input(src, dest_dir):
 # " - <owner>"; its keys override "default", which overrides the command line. `{stream}` in publish_to is replaced by a
 # folder-safe form of the stream name. Relative file names are relative to the settings file.
 STREAM_KEYS = {"views": "list", "limits_file": "path", "filters_file": "path", "publish_to": "text", "pdf_report": "bool",
-               "bands": "text", "stream": "text", "algorithms": "list"}
+               "bands": "text", "stream": "text", "algorithms": "list", "assess": "bool", "assess_purpose": "text"}
 
 
 def _check_stream_opts(where: str, o, base_dir: Path, problems: list) -> dict:
@@ -506,7 +506,7 @@ def run_analysis(snapshot, out_dir, opts, timeout_s, argv_prefix=None):
         return {"ok": False, "error": "padb_analyze produced no result (exit %s): %s" % (proc.returncode, tail[:200]), "analyses": []}
     analyses = [{"name": a.get("name"), "status": a.get("status"), "views": a.get("views", []), "index": a.get("index"),
                  "tier": (a.get("tier") or {}).get("tier"), "error": a.get("error"),
-                 "viewer": (a.get("giant") or {}).get("viewer"),
+                 "viewer": (a.get("giant") or {}).get("viewer"), "job": a.get("job"),
                  "issues": len([i for i in (a.get("job_issues") or []) if i.get("level") == "error"])}
                 for a in res.get("analyses", [])]
     # 'giant' = converted but too big to build into HTML pages here: a finished outcome (open it in the viewer), not a failure
@@ -666,6 +666,12 @@ class Watcher:
             entry["result_dir"] = str(res_dir)
             entry["analyses"] = res.get("analyses", [])
             ok, err = bool(res.get("ok")), res.get("error")
+            if ok and eff.get("assess"):                   # stream tagged `assess`: recommendations + report, decisions left for a person
+                try:
+                    from padb_assess.watch_hook import assess_analyses
+                    entry["assess"] = assess_analyses(res.get("analyses", []), res_dir, eff.get("assess_purpose"), runner=getattr(self, "assess_runner", None))
+                except Exception as exc:  # noqa: BLE001 -- never changes the analysis' own outcome
+                    entry["assess"] = [{"status": "failed", "problems": ["%s: %s" % (type(exc).__name__, _ascii(exc)[:200])]}]
         except Exception as exc:  # noqa: BLE001 -- one file failing must not stop the watcher
             ok, err = False, "%s: %s" % (type(exc).__name__, _ascii(exc)[:200])
         entry["seconds"] = round(time.time() - t0, 1)
@@ -763,6 +769,8 @@ def main(argv=None) -> int:
     ap.add_argument("--list", action="store_true", help="print the ledger and exit")
     ap.add_argument("--views"), ap.add_argument("--limits-file"), ap.add_argument("--filters-file"), ap.add_argument("--publish-to")
     ap.add_argument("--pdf-report", action="store_true")
+    ap.add_argument("--assess", action="store_true", help="after each analysis build the spec-assessment report (recommendations stay UNAPPROVED for a person)")
+    ap.add_argument("--assess-purpose", metavar="NAME", help="with --assess: the purpose profile for the report (NPI, Production, Case study, Onboarding)")
     ap.add_argument("--streams-file", metavar="FILE", help="per-stream analysis settings (JSON): each PadbLoader schedule can have its "
                     "own views / limits / publish folder / bands -- see load_stream_settings")
     a = ap.parse_args(argv)
@@ -800,7 +808,7 @@ def main(argv=None) -> int:
         print(msg, file=sys.stderr)
         return 2
     opts = {"views": a.views, "limits_file": a.limits_file, "filters_file": a.filters_file,
-            "publish_to": a.publish_to, "pdf_report": a.pdf_report}
+            "publish_to": a.publish_to, "pdf_report": a.pdf_report, "assess": a.assess, "assess_purpose": a.assess_purpose}
     stream_settings = None
     if a.streams_file:
         try:

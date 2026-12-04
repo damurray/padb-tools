@@ -171,6 +171,7 @@ removing common-cause (multi-unit) outliers automatically; a server component.
 | 5 (DONE 2026-12-03) | sample-size panel (+ engine) | closed-form oracle (binomial / k-factor / NP TI), bootstrap CI coverage check on simulated data |
 | 6 (DONE 2026-12-03: `padb_make_assess_job.py`, web app Kind = Assessments + panel 3b, `docs/Spec_Assessment_Guide.md`, `qa_assess_stage6`) | `qa_webapp`, `qa_jobs_table`, doc checks; gate GREEN |
 | 7e (DONE 2026-12-04) | sign-off bundle (`padb_assess/bundle.py`, `padb_assess_bundle.py`) | `qa_assess_stage7e` |
+| 7f parts 1-2 (DONE 2026-12-04) | test-point reduction link; watcher `assess` tag (cross-site comparison pending) | `qa_assess_stage7f` |
 | 7+ | section 7 extras, in the order the user picks | per extra |
 
 ## 9. Risks and open questions

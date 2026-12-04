@@ -98,3 +98,12 @@ In the web app, open **3b. Spec assessment** and expand **Purpose / workflow (op
 ## Sign-off bundle
 
 When the decisions are approved and `padb_assess_apply.py` has written the cleaned parquet, `py padb_assess_bundle.py <assess_job.json>` gathers everything into one folder `<results>\<stem>_signoff_<stamp>`: the job, scenarios, decisions, the interactive report, the cleaned parquet with its record, `yield_tables.csv` (unit yield per scenario and slice, as collected and after the approved removals, and the change against the first scenario), `SIGNOFF.txt` and `summary.html` (`--pdf` adds `summary.pdf`), and `manifest.json` with the source file's sha256, every file's hash, the differences between scenarios, and who approved what and when. The status line says READY only when every removal and rerun is approved, the report is built, and the cleaned parquet matches the approvals and verifies; otherwise it lists why (`--strict` refuses to write instead). Months later, `py padb_assess_bundle.py --verify <folder> --job <assess_job.json>` re-checks every hash and recomputes the yield table from the bundle's own scenarios and decisions. The bundle only reads and copies; an existing folder is never replaced without `--force`.
+
+## Trimming the test plan on cleaned data
+
+After you have approved removals and run `padb_assess_apply.py`, `py padb_assess_reduce.py <assess_job.json>` runs the test-point reducer (`padb_testpoint_reduce.py`, report only) on the CLEANED parquet instead of the contaminated source. It refuses if the cleaned file was changed after it was written or no longer matches the approvals in decisions.json (`--allow-stale` lets a stale one through with a warning). Options after `--` go to the reducer (`-- --mode target --target-pct 30`). The report lands in `<results>	estpoint_reduce` with a `.source.json` naming the hashes of the cleaned file and the source.
+
+## Assessments from the watcher
+
+Start the watcher with `--assess` (optionally `--assess-purpose NPI`), or set `"assess": true` (and `"assess_purpose"`) for a stream in the streams file. After each successful analysis it writes an assessment job under `<result folder>ssess\`, runs `padb_assess.py`, and records the outcome in the watcher ledger. The recommendations are all UNAPPROVED: a person opens the report, decides, approves, and runs apply. A failed assessment never marks the analysis failed.
+

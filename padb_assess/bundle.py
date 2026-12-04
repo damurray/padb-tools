@@ -177,6 +177,19 @@ def _html_to_pdf(src_html, out_pdf):
         return "summary.pdf not written: %s" % str(exc).splitlines()[0][:200]
 
 
+def _rename_dir(src, dst, tries=10, wait=0.3):
+    """Rename a folder just written. Windows can refuse for a moment (a scanner / indexer still holds a file), so retry briefly."""
+    import time
+    for i in range(tries):
+        try:
+            Path(src).rename(dst)
+            return
+        except OSError:
+            if i == tries - 1:
+                raise
+            time.sleep(wait)
+
+
 def _parquet_rows(path):
     """Row count from a parquet footer (cheap); None for any other source (a CSV's rows are not counted here)."""
     if str(path).lower().endswith(".parquet"):
@@ -295,7 +308,7 @@ def build_bundle(cfg, out_dir=None, force=False, pdf=False, strict=False):
         (tmp / "manifest.json").write_text(json.dumps(man, indent=2) + "\n", encoding="utf-8", newline="")
         if dest.exists():
             shutil.rmtree(dest)
-        tmp.rename(dest)
+        _rename_dir(tmp, dest)
     except Exception as exc:
         shutil.rmtree(tmp, ignore_errors=True)
         res["problems"].append("error: could not write the bundle: %s" % exc)
