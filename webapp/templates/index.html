@@ -38,6 +38,8 @@
         <label title="Optional per-schedule settings (JSON): views, limits file, publish folder, bands for each PadbLoader schedule. See the guide, 'Watching PadbLoader'.">Streams file
           <input type="text" id="watcherStreams" size="40" placeholder="(optional) streams.json"></label>
         <label title="Also look at manual exports in PadbLoader's data folder, not only scheduled runs."><input type="checkbox" id="watcherManual"> include manual exports</label>
+        <label title="After each analysis also build the spec-assessment report. Every recommendation stays UNAPPROVED for a person."><input type="checkbox" id="watcherAssess"> also build a spec-assessment report</label>
+        <label title="Optional purpose profile for that report (NPI, Production, Case study, Onboarding).">Purpose <input type="text" id="watcherPurpose" size="12" placeholder="(optional)"></label>
       </div>
       <div class="toolbar">
         <button type="button" id="watcherRefresh" title="Reload the status from the output folder.">Refresh</button>
@@ -175,6 +177,44 @@
           <span id="assessHint" class="hint"></span>
         </div>
       </form>
+    </details>
+    <details id="assessToolsDetails" title="Tools that work on an assessment you have already run: sign-off bundle, verify a bundle, test-point reduction on the cleaned data, cross-site yield, normality of margins. Each runs in the Running Jobs queue.">
+      <summary><h2>3c. Assessment tools</h2></summary>
+      <p class="hint">Pick an existing assessment job (Kind = Assessments), then run a tool. They only <b>read</b> the assessment and its results and write new files beside them; none changes a decision or approves anything. Refused while that assessment is queued or running.</p>
+      <div class="toolbar">
+        <label title="The assessment job the tools below work on.">Assessment <select id="toolJob"></select></label>
+        <label title="Optional: a scenario name from the job's scenarios file (default: datasheet, else the first). Used by cross-site yield and normality.">Scenario <input type="text" id="toolScenario" placeholder="default" style="width:140px"></label>
+      </div>
+      <div class="toolbar">
+        <strong>Sign-off bundle</strong>
+        <label title="Also write summary.pdf (needs Playwright + Chromium; if missing the bundle says so and carries on)."><input type="checkbox" id="toolPdf"> PDF</label>
+        <label title="Refuse to write the bundle when any warning exists (unapproved removals, no report, stale cleaned data)."><input type="checkbox" id="toolStrict"> strict</label>
+        <label title="Replace a bundle folder of the same name."><input type="checkbox" id="toolBundleForce"> overwrite</label>
+        <button type="button" id="toolBundleBtn" title="One hashed folder (job, scenarios, decisions, report, yield tables, cleaned data, manifest) that makes the decision reviewable later.">Build sign-off bundle</button>
+      </div>
+      <div class="toolbar">
+        <strong>Verify</strong>
+        <label title="A sign-off bundle folder in this assessment's results folder.">Bundle <select id="toolBundleSel"></select></label>
+        <button type="button" id="toolVerifyBtn" title="Re-checks every file hash and recomputes the yield tables from the bundle's own scenarios and decisions.">Verify bundle</button>
+      </div>
+      <div class="toolbar">
+        <strong>Test points</strong>
+        <label title="Accept cleaned data made from older approvals (a warning instead of a refusal)."><input type="checkbox" id="toolStale"> allow stale</label>
+        <button type="button" id="toolReduceBtn" title="Runs the test-point reducer on the CLEANED parquet (refused unless it is unmodified and made from the current approvals). Report only.">Reduce test points on cleaned data</button>
+      </div>
+      <div class="toolbar">
+        <strong>Sites</strong>
+        <label title="Reference site for the comparison (default: the job's primary_site, else the first site). Data must have a Site dimension.">Primary site <input type="text" id="toolPrimary" placeholder="default" style="width:120px"></label>
+        <label title="Replace an existing _sites.csv / .html."><input type="checkbox" id="toolSitesForce"> overwrite</label>
+        <button type="button" id="toolSitesBtn" title="Unit yield of each site side by side, per slice, with the difference to the primary and a verdict (similar / different / inconclusive / missing).">Cross-site yield</button>
+      </div>
+      <div class="toolbar">
+        <strong>Normality</strong>
+        <label title="Significance level of the Shapiro-Wilk test (0-1).">Alpha <input type="number" id="toolAlpha" min="0.001" max="0.999" step="0.01" placeholder="0.05" style="width:70px"></label>
+        <label title="Replace an existing _normality.csv / .html."><input type="checkbox" id="toolNormForce"> overwrite</label>
+        <button type="button" id="toolNormBtn" title="Tests whether each slice's unit worst margins look normal (kept units and all units); Cpk and the margin sample size assume they do.">Normality check</button>
+      </div>
+      <span id="toolHint" class="hint"></span>
     </details>
   </section>
 

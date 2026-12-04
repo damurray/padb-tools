@@ -808,6 +808,20 @@ def _worker() -> None:
                 _worker_current_id = None
                 _job_queue.task_done()
                 continue
+            # v4.0 assessment tools (sign-off bundle, verify, reduce on cleaned data, cross-site
+            # yield, normality): one validated command built by /api/assess-tool, run here so the
+            # single worker keeps everything serialised and the log shows live. Never publishes.
+            if job.get("action") == "assess_tool":
+                rc = _stream(job["cmd"], job_id)
+                ok = rc == 0
+                ri = job.get("result_html")
+                with _jobs_lock:
+                    job["status"] = "cancelled" if job.get("cancel_requested") else ("done" if ok else "failed")
+                    job["elapsed_s"] = round(time.monotonic() - job["started"], 1)
+                    job["result_index"] = ri if (ok and ri and Path(ri).is_file()) else None
+                _worker_current_id = None
+                _job_queue.task_done()
+                continue
             # Test-point reduce (PROTOTYPE) -- advisory report on an already-
             # extracted CSV; no PADB-R.exe, no plot rebuild, nothing modified.
             if job.get("action") == "reduce":
@@ -1058,6 +1072,15 @@ def _watcher_lock_holder(out: Path):
     return None
 
 
+def _assess_summary(a):
+    """The watcher ledger's `assess` record for one analysis, cut down to what the page shows (status, report link, problems)."""
+    if not isinstance(a, dict):
+        return None
+    rep = a.get("report")
+    return {"status": a.get("status"), "url": _result_url(rep) if (rep and Path(rep).is_file()) else None,
+            "problems": [str(x)[:200] for x in (a.get("problems") or [])][:3]}
+
+
 @app.route("/api/watcher")
 def api_watcher():
     """Status of a PadbLoader watcher (padb_watch) from its output folder: is one running, what has it analysed, and a
@@ -1087,14 +1110,18 @@ def api_watcher():
         if not isinstance(e, dict):
             continue
         results = []
+        assess_list = [x for x in (e.get("assess") or []) if isinstance(x, dict)]
+        assess_by_name = {x.get("name"): x for x in assess_list if x.get("name")}
         for a in e.get("analyses") or []:
             idx = a.get("index")
             results.append({"name": a.get("name"), "status": a.get("status"),
                             "url": _result_url(idx) if (idx and Path(idx).is_file() and not e.get("results_pruned")) else None,
-                            "viewer": a.get("viewer"), "error": a.get("error")})
+                            "viewer": a.get("viewer"), "error": a.get("error"),
+                            "assess": _assess_summary(assess_by_name.get(a.get("name")))})
         runs.append({"stream": e.get("stream"), "stem": e.get("stem"), "status": e.get("status"), "attempts": e.get("attempts"),
                      "finished": e.get("finished"), "seconds": e.get("seconds"), "error": e.get("error"),
-                     "pruned": bool(e.get("results_pruned")), "opts": e.get("opts") or {}, "results": results})
+                     "pruned": bool(e.get("results_pruned")), "opts": e.get("opts") or {}, "results": results,
+                     "assess_problems": [str(pr)[:200] for x in assess_list if not x.get("name") for pr in (x.get("problems") or [])][:3]})
     runs.sort(key=lambda r: r["finished"] or "", reverse=True)
     for r in runs:
         res["counts"][r["status"]] = res["counts"].get(r["status"], 0) + 1
@@ -1123,6 +1150,13 @@ def api_watcher_run_once():
         if not Path(sf).is_file():
             return jsonify(error="streams file not found: %s" % sf), 400
         cmd += ["--streams-file", sf]
+    if body.get("assess"):
+        cmd.append("--assess")
+        ap_, e_ = _plain_arg(body.get("assess_purpose"), "purpose")
+        if e_:
+            return jsonify(error=e_), 400
+        if ap_:
+            cmd += ["--assess-purpose", ap_]
     _launch_detached(cmd, str(TOOLS_DIR))
     return jsonify(ok=True, msg="Checking PadbLoader's output once -- new finished files are analysed into %s. Refresh in a minute." % out)
 
@@ -2425,6 +2459,121 @@ def execute_job():
         _job_queue.put(job_id)
         job_ids.append(job_id)
     return jsonify(job_ids=job_ids)
+
+
+ASSESS_TOOLS = {
+    "bundle": ("Sign-off bundle", "padb_assess_bundle.py"),
+    "verify": ("Verify bundle", "padb_assess_bundle.py"),
+    "reduce": ("Reduce test points on cleaned data", "padb_assess_reduce.py"),
+    "sites": ("Cross-site yield", "padb_assess_sites.py"),
+    "normality": ("Normality check", "padb_assess_normality.py"),
+}
+
+
+def _plain_arg(v, what):
+    """-> (text or None, error). A free-text option goes to the command line as ONE argument, so it must not look like a flag."""
+    s = str(v if v is not None else "").strip()
+    if not s:
+        return None, None
+    if s.startswith("-") or "\n" in s or "\r" in s or len(s) > 200:
+        return None, "%s must be plain text (no leading '-', one line)" % what
+    return s, None
+
+
+def _assess_ctx(raw):
+    """-> (job path, assessment config, error) for a *_assess_job.json in the Data folder."""
+    p = _editable_job_path(raw)
+    if p is None:
+        return None, None, "not an assessment job file in the Data folder"
+    from padb_assess.job import is_error, load_assess_job
+    cfg, problems = load_assess_job(p)
+    if cfg is None or is_error(problems) or cfg.get("analysis") != "spec_assessment":
+        return None, None, "not a valid assessment job: " + "; ".join(problems)[:300]
+    return p, cfg, None
+
+
+def _assess_tool_plan(job_path, cfg, tool, o):
+    """-> (command, result html path or None, error) for one tool and its options. Pure: builds, never runs."""
+    if tool not in ASSESS_TOOLS:
+        return None, None, "unknown tool %r" % tool
+    py = [sys.executable, str(TOOLS_DIR / ASSESS_TOOLS[tool][1])]
+    results = Path(cfg["results_dir"])
+    src = cfg.get("parquet_path") or cfg.get("csv_path")
+    stem = Path(src).stem if src else job_path.stem
+
+    def flag(k):
+        return bool(o.get(k))
+    if tool == "bundle":
+        cmd = py + [str(job_path)] + [f for k, f in (("pdf", "--pdf"), ("strict", "--strict"), ("force", "--force")) if flag(k)]
+        return cmd, None, None
+    if tool == "verify":
+        name = str(o.get("bundle") or "").strip()
+        if not name or Path(name).name != name or "_signoff_" not in name or name.endswith(".part"):
+            return None, None, "choose one of the sign-off bundle folders"
+        d = results / name
+        if not d.is_dir():
+            return None, None, "bundle folder not found: %s" % name
+        return py + ["--verify", str(d), "--job", str(job_path)], None, None
+    if tool == "reduce":
+        return py + [str(job_path)] + (["--allow-stale"] if flag("allow_stale") else []), None, None
+    scen, e1 = _plain_arg(o.get("scenario"), "scenario")
+    if e1:
+        return None, None, e1
+    cmd = py + [str(job_path)] + (["--scenario", scen] if scen else []) + (["--force"] if flag("force") else [])
+    if tool == "sites":
+        prim, e2 = _plain_arg(o.get("primary"), "primary site")
+        if e2:
+            return None, None, e2
+        return cmd + (["--primary", prim] if prim else []), str(results / (stem + "_sites.html")), None
+    raw = o.get("alpha")
+    try:
+        alpha = 0.05 if raw in (None, "") else float(raw)
+    except (TypeError, ValueError):
+        return None, None, "alpha must be a number"
+    if not 0.0 < alpha < 1.0:
+        return None, None, "alpha must be between 0 and 1"
+    return cmd + ["--alpha", repr(alpha)], str(results / (stem + "_normality.html")), None
+
+
+@app.route("/api/assess-bundles")
+def assess_bundles():
+    """The sign-off bundle folders (`*_signoff_*`) in an assessment job's results folder, newest first -- the Verify list."""
+    p, cfg, err = _assess_ctx(request.args.get("path", ""))
+    if err:
+        return jsonify(error=err), 400
+    d = Path(cfg["results_dir"])
+    names = sorted((x.name for x in d.iterdir() if x.is_dir() and "_signoff_" in x.name and not x.name.endswith(".part")), reverse=True) if d.is_dir() else []
+    return jsonify(bundles=names)
+
+
+@app.route("/api/assess-tool", methods=["POST"])
+def assess_tool():
+    """Queue one assessment tool (sign-off bundle / verify / reduce on cleaned data / cross-site yield / normality) for an
+    assessment job. Runs on the single worker like every other job; refused while that job is queued or running (a tool reads
+    the files the assessment writes). A tool with the same command already queued is re-attached to, not doubled."""
+    body = request.get_json(force=True) or {}
+    p, cfg, err = _assess_ctx(body.get("path", ""))
+    if err:
+        return jsonify(error=err), 400
+    tool = str(body.get("tool") or "")
+    opts = body.get("options") if isinstance(body.get("options"), dict) else {}
+    cmd, result_html, err = _assess_tool_plan(p, cfg, tool, opts)
+    if err:
+        return jsonify(error=err), 400
+    with _jobs_lock:
+        for jid, j in _jobs.items():
+            if j["path"] == str(p) and j["status"] in ("queued", "running"):
+                if j.get("action") == "assess_tool" and j.get("cmd") == cmd:
+                    return jsonify(job_ids=[jid])
+                return jsonify(error="this assessment job is queued or running (%s) -- wait for it to finish" % j["name"]), 409
+        job_id = _new_job_id()
+        _jobs[job_id] = {
+            "status": "queued", "path": str(p), "name": "%s -- %s" % (p.name, ASSESS_TOOLS[tool][0]),
+            "action": "assess_tool", "tool": tool, "cmd": cmd, "result_html": result_html,
+            "log": [], "started": None, "elapsed_s": 0, "result_index": None, "proc": None, "cancel_requested": False,
+        }
+    _job_queue.put(job_id)
+    return jsonify(job_ids=[job_id])
 
 
 @app.route("/api/generate-pdf", methods=["POST"])

@@ -403,7 +403,7 @@ Automated: `qa_jobs_table` (JT-DROP, JT-BANNER) and `qa_webapp`. After a code up
 
 ## Spec assessment (added 2026-12-03)
 
-Automated: `qa_assess_stage0`-`6` (engine, report, sanity, sample size, web app). Eyeball on a real padbloader dataset; restart `Start_web.bat` first after a code update.
+Automated: `qa_assess_stage0`-`6`, `7a`-`7g`, `qa_assess_stage7f3`, `qa_assess_normality`, `qa_gondor_convert`, `qa_gondor_record`, `qa_webapp_assess_tools` (engine, report, sanity, sample size, capability, suggester, drift, evidence, bundle, reduction link, watcher tag, cross-site, normality, web app). Eyeball on a real padbloader dataset; restart `Start_web.bat` first after a code update.
 
 - [ ] Web app **3b. Spec assessment** lists your plot jobs (not run jobs). **Create assessment job** writes `<stem>_assess_job.json` in the Data folder and says so; creating it again says it kept the existing one; **Overwrite** rewrites it.
 - [ ] **Kind = Assessments** shows it; **Run Selected** builds `<stem>_assess_results\<stem>_assess.html`; the Results link opens that page. No PADB-R window appears.
@@ -417,6 +417,46 @@ Automated: `qa_assess_stage0`-`6` (engine, report, sanity, sample size, web app)
 - [ ] Gondor evidence: with no evidence file the section lists every flagged unit as "still to look up" with a `gondor_named.py` command; with a file the facts appear on the right rows (case of the serial does not matter); editing the upper spec far out empties the list; a fact containing `<b>` shows as text; the recommendations and decisions are the same with and without the file.
 - [ ] Spec suggestion: pick one slice and check by hand (sort the units' worst margins, take the k-th largest for the k the table states; the tightest shift is minus that margin); a guard of 0.3 moves the suggested spec outward by 0.3 before rounding; a step of 0.5 gives an outer multiple of 0.5; a slice with too few units says "more units, not a different spec"; the typed guard and step survive a reload and Reset clears them.
 - [ ] Process capability: spot-check one slice by hand (mean and standard deviation of the units' worst margins, Cpk = mean / (3 sd)); a slice where all units have the same worst margin says "no spread", not a number; typing a larger target turns "capable" into "not demonstrated" / "below target"; the target survives a reload and Reset clears it.
+
+### Gondor record files (added 2026-12-04)
+
+- [ ] `py padb_gondor_evidence.py <run-history csv> --out ev.json`: a `--record` CSV with a `<stem>_failures.csv` beside it is picked up without being named (the output says which files it read); `--no-failures` ignores the failures file.
+- [ ] Open the failing-sub-test line for one unit in `ev.json` and check it against the failures CSV by hand: sub-test name, "failed in X of N data sets", worst margin and its date, and whether it is still failing in the latest run.
+- [ ] A unit with aborted runs, a datapoint-count change, or failures only in one temperature band shows exactly those facts and no others; re-running with `--merge` replaces only the facts whose source starts `gondor-history:` or `gondor-record:` and leaves any hand-added fact.
+
+### Sign-off bundle and reduction link (added 2026-12-04)
+
+- [ ] `py padb_assess_bundle.py <job>` writes `<results>\<stem>_signoff_<stamp>` holding the job, scenarios, decisions, report, `yield_tables.csv`, SIGNOFF.txt, summary.html and `manifest.json`; with the cleaned parquet applied it also holds the cleaned file and its record. READY is printed only with no warnings.
+- [ ] Leave one removal unapproved (or do not build the report): the bundle prints the warning and says NOT READY; `--strict` refuses and writes nothing. Run it again without `--force`: it refuses to overwrite.
+- [ ] `yield_tables.csv`: spot-check one slice's units and yield against the report's table for the same scenario; the "change vs first scenario" column is blank for the first scenario.
+- [ ] `py padb_assess_bundle.py --verify <bundle> --job <job>` says "verified". Edit one byte of any file in the bundle: it fails and names the file. Edit `yield_tables.csv` AND fix its hash in `manifest.json` by hand: `--verify --job` still fails (the yields are recomputed).
+- [ ] `--pdf` writes `summary.pdf` (or says plainly it could not and carries on).
+- [ ] `py padb_assess_reduce.py <job>` refuses until `*_cleaned.parquet` exists, is unmodified and was made from the current approvals; with `--allow-stale` it warns and runs. The reducer's own report appears in `<results>\testpoint_reduce` with a `.source.json` naming the hashes.
+
+### Watcher assessment tag (added 2026-12-04)
+
+- [ ] `py padb_watch.py --padbloader --once --out <dir> --assess --assess-purpose NPI` (or the same in the web app's watcher panel): after each analysed file `<result folder>\assess\` holds an assessment job and its report; every decision in `decisions.json` is still `approved: false`; a file whose assessment fails is still marked done, with the problem in the ledger (watcher panel: "assessment: failed" with the reason on hover).
+
+### Cross-site yield (added 2026-12-04)
+
+- [ ] On merged two-site data (a `compare_csv` result, or a `Site:` Group key) `py padb_assess_sites.py <job>` writes `<stem>_sites.csv` / `.html`: one row per band x mode x temperature, each site's units / yield / interval, then "B vs A (pp)" and a verdict. Spot-check one slice: units are distinct serials that stayed, yield = passing / units, difference = B - A in percentage points.
+- [ ] A slice with fewer than the minimum units at either site says "inconclusive" (no number judged); a band one site never measured says "missing"; two sites with overlapping intervals say "similar" even when the point yields differ.
+- [ ] `--primary <other site>` flips the sign and the column labels; an unknown name prints a note and falls back to the first site. Without a Site dimension it says so and writes nothing. Approve a removal for one site only: only that site's units change.
+- [ ] The sign-off bundle of the same job includes `site_comparison.csv` and `.html`; a single-site bundle does not.
+
+### Normality of margins (added 2026-12-04)
+
+- [ ] `py padb_assess_normality.py <job>` writes `<stem>_normality.csv` / `.html`: per slice W, p, skewness, kurtosis and a Q-Q plot for the kept units and for all units. Spot-check one slice: sort the units' worst margins; the Q-Q dots rise roughly along the red line when the verdict is "no_evidence_against" and bend away when it is "not_normal".
+- [ ] Every slice under 20 units carries the low-power note. Approve the removal of the worst unit in a slice whose verdict is "not_normal": if the kept-unit verdict changes to "no_evidence_against" the row says "flips = yes".
+- [ ] `--alpha 0.2` makes borderline slices "not_normal"; `--alpha 2` is refused; a second run without `--force` refuses to overwrite.
+
+### Assessment tools in the web app (added 2026-12-04)
+
+- [ ] Panel **3c. Assessment tools** lists your assessment jobs (Kind = Assessments) and nothing else; with none, every tool button is greyed.
+- [ ] **Build sign-off bundle** (tick PDF, strict, overwrite one at a time), **Reduce test points on cleaned data**, **Cross-site yield** (with and without a Primary site) and **Normality check** (with an Alpha) each appear under Running Jobs with a live log and finish; sites / normality show a Results link that opens the page; a failing run shows "failed" and no link.
+- [ ] **Verify bundle** lists the job's `*_signoff_*` folders newest first (no `.part`); choosing one and verifying prints "verified"; picking a different assessment job reloads the list.
+- [ ] While that assessment is running or queued, any tool button answers that it is busy; clicking the same tool twice quickly gives one job, not two. Nothing here publishes anything and `webapp_console.log` of the assessment run is not overwritten.
+- [ ] **PadbLoader watcher** panel: tick "also build a spec-assessment report" (optionally a purpose) and **Check PadbLoader now**; a later Refresh shows an "assessment" link on each analysis row; a purpose such as `--x` is refused.
 
 ---
 

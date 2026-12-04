@@ -185,9 +185,12 @@ async function watcherRefresh() {
     r.runs.forEach(x => {
       const links = (x.results || []).map(a => a.url ? '<a href="' + _esc(a.url) + '" target="_blank">' + _esc(a.name || "open") + "</a>"
         : (a.viewer ? '<span title="' + _esc(a.viewer) + '">too big for pages -- use the viewer</span>' : "")).filter(Boolean).slice(0, 6).join(", ");
+      const asm = (x.results || []).map(a => a.assess ? (a.assess.url ? '<a href="' + _esc(a.assess.url) + '" target="_blank" title="Spec-assessment report (nothing is approved)">assessment</a>'
+        : '<span title="' + _esc((a.assess.problems || []).join("; ")) + '">assessment: ' + _esc(a.assess.status || "") + "</span>") : "").filter(Boolean).slice(0, 3);
+      if (x.assess_problems && x.assess_problems.length) asm.push('<span title="' + _esc(x.assess_problems.join("; ")) + '">assessment failed</span>');
       const used = Object.keys(x.opts || {}).map(k => k + "=" + (Array.isArray(x.opts[k]) ? x.opts[k].join("+") : x.opts[k])).join(" ");
       h += "<tr><td>" + _esc(x.stream || "") + "</td><td>" + _esc(x.stem || "") + "</td><td title=\"" + _esc(x.error || "") + "\">" + _esc(x.status || "")
-        + (x.attempts > 1 ? " (" + x.attempts + " tries)" : "") + "</td><td>" + _esc(x.finished || "") + "</td><td>" + (x.pruned ? "(results pruned)" : links)
+        + (x.attempts > 1 ? " (" + x.attempts + " tries)" : "") + "</td><td>" + _esc(x.finished || "") + "</td><td>" + (x.pruned ? "(results pruned)" : links + (asm.length ? (links ? "; " : "") + asm.join(", ") : ""))
         + "</td><td>" + _esc(used) + "</td></tr>";
     });
     h += "</table>";
@@ -202,7 +205,8 @@ document.getElementById("watcherRunOnce").addEventListener("click", async () => 
   const msg = document.getElementById("watcherMsg");
   msg.textContent = "Starting...";
   const r = await fetch("/api/watcher/run-once", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ out, streams_file: sf, include_manual: document.getElementById("watcherManual").checked }) });
+    body: JSON.stringify({ out, streams_file: sf, include_manual: document.getElementById("watcherManual").checked,
+                          assess: document.getElementById("watcherAssess").checked, assess_purpose: document.getElementById("watcherPurpose").value.trim() }) });
   const j = await r.json().catch(() => ({}));
   msg.textContent = j.msg || j.error || ("failed (" + r.status + ")");
 });
@@ -920,8 +924,64 @@ async function loadJobs() {
   allJobs = data.jobs;
   await loadJobLists();
   renderJobsTable();
-  refreshAssessSources(); fillPurposeJobs();
+  refreshAssessSources(); fillPurposeJobs(); fillToolJobs();
 }
+
+
+// Assessment tools (3c): sign-off bundle, verify, reduce on cleaned data, cross-site yield, normality -- each queued as a job.
+function fillToolJobs() {
+  const sel = document.getElementById("toolJob");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = "";
+  for (const j of allJobs.filter(j => j.kind === "assess")) {
+    const o = document.createElement("option");
+    o.value = j.path;
+    o.textContent = j.name;
+    sel.appendChild(o);
+  }
+  if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  const none = !sel.options.length;
+  for (const id of ["toolBundleBtn", "toolVerifyBtn", "toolReduceBtn", "toolSitesBtn", "toolNormBtn"]) document.getElementById(id).disabled = none;
+  loadToolBundles();
+}
+async function loadToolBundles() {
+  const sel = document.getElementById("toolBundleSel");
+  const job = document.getElementById("toolJob").value;
+  sel.innerHTML = "";
+  if (!job) return;
+  try {
+    const r = await (await fetch("/api/assess-bundles?path=" + encodeURIComponent(job))).json();
+    for (const n of (r.bundles || [])) {
+      const o = document.createElement("option");
+      o.value = o.textContent = n;
+      sel.appendChild(o);
+    }
+  } catch (e) { /* the list is a convenience */ }
+  document.getElementById("toolVerifyBtn").disabled = !sel.options.length;
+}
+async function runAssessTool(tool, options) {
+  const hint = document.getElementById("toolHint");
+  const path = document.getElementById("toolJob").value;
+  hint.textContent = "Queuing...";
+  let data, res;
+  try {
+    res = await fetch("/api/assess-tool", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, tool, options }) });
+    data = await res.json();
+  } catch (e) { hint.textContent = "Could not reach the server: " + e + " (restart Start_web.bat if the app was updated)"; return; }
+  if (!res.ok) { hint.textContent = data.error || ("failed (" + res.status + ")"); return; }
+  hint.textContent = "Queued -- see Running Jobs below.";
+  for (const id of data.job_ids) startPolling(id);
+  if (data.job_ids.length) scrollJobStatusIntoView(data.job_ids[0]);
+}
+const _tv = id => document.getElementById(id).value.trim();
+const _tc = id => document.getElementById(id).checked;
+document.getElementById("toolJob").addEventListener("change", loadToolBundles);
+document.getElementById("toolBundleBtn").addEventListener("click", () => runAssessTool("bundle", { pdf: _tc("toolPdf"), strict: _tc("toolStrict"), force: _tc("toolBundleForce") }));
+document.getElementById("toolVerifyBtn").addEventListener("click", () => runAssessTool("verify", { bundle: _tv("toolBundleSel") }));
+document.getElementById("toolReduceBtn").addEventListener("click", () => runAssessTool("reduce", { allow_stale: _tc("toolStale") }));
+document.getElementById("toolSitesBtn").addEventListener("click", () => runAssessTool("sites", { scenario: _tv("toolScenario"), primary: _tv("toolPrimary"), force: _tc("toolSitesForce") }));
+document.getElementById("toolNormBtn").addEventListener("click", () => runAssessTool("normality", { scenario: _tv("toolScenario"), alpha: _tv("toolAlpha"), force: _tc("toolNormForce") }));
 
 // ---- jobs table: find / chips / grouping (display only; never touches job files) ----
 const JOB_CHIPS = {

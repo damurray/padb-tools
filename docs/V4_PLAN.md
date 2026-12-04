@@ -172,6 +172,7 @@ removing common-cause (multi-unit) outliers automatically; a server component.
 | 6 (DONE 2026-12-03: `padb_make_assess_job.py`, web app Kind = Assessments + panel 3b, `docs/Spec_Assessment_Guide.md`, `qa_assess_stage6`) | `qa_webapp`, `qa_jobs_table`, doc checks; gate GREEN |
 | 7e (DONE 2026-12-04) | sign-off bundle (`padb_assess/bundle.py`, `padb_assess_bundle.py`) | `qa_assess_stage7e` |
 | 7f parts 1-2 (DONE 2026-12-04) | test-point reduction link; watcher `assess` tag | `qa_assess_stage7f` |
+| Worklist 1 (DONE 2026-12-04) | per-slice normality check of unit worst margins (`padb_assess_normality.py`) | `qa_assess_normality` |
 | 7f part 3 (DONE 2026-12-04) | cross-site unit yield side by side (`padb_assess_sites.py`, bundle) | `qa_assess_stage7f3` |
 | 7+ | section 7 extras, in the order the user picks | per extra |
 
