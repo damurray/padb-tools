@@ -112,7 +112,7 @@ def run():
 
     # ------------------------------------------------------------------ annotate only, offline (source scans)
     pa = HERE / "padb_assess"
-    hits = [f.name for f in pa.glob("*.py") if f.name not in ("evidence.py", "gondor_convert.py", "report.py", "report_js.py", "job.py", "purpose.py") and re.search(r"gondor|from \.evidence|import evidence|padb_assess\.evidence", f.read_text(encoding="utf-8"), re.I)]
+    hits = [f.name for f in pa.glob("*.py") if f.name not in ("evidence.py", "gondor_convert.py", "report.py", "report_js.py", "job.py", "purpose.py", "gondor_record.py") and re.search(r"gondor|from \.evidence|import evidence|padb_assess\.evidence", f.read_text(encoding="utf-8"), re.I)]
     check("N1 no decision / verdict / statistics module mentions gondor or imports the evidence module (engine, classify, recommend, apply, sanity, samplesize, capability, suggest, drift, stats, formats)", hits == [], hits)
     src = (pa / "evidence.py").read_text(encoding="utf-8")
     imports = set(re.findall(r"^(?:from|import)\s+([A-Za-z_][\w.]*)", src, re.M))

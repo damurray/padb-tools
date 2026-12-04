@@ -16,6 +16,7 @@ import os
 from datetime import datetime
 
 from .evidence import MAX_FACTS, MAX_TEXT, VERSION, norm_serial
+from .gondor_record import SRC as REC_SRC, record_facts
 
 REQUIRED = ("serial", "test", "time", "kind", "data_set", "pc")
 SRC = "gondor-history:"
@@ -118,7 +119,7 @@ def family_facts(test, port, runs):
     return out
 
 
-def build_evidence(rows, serials=None, tests=None):
+def build_evidence(rows, serials=None, tests=None, failures=None):
     """-> an evidence document (version 1). `serials` restricts to those units (case-insensitive); `tests` to the tests whose name contains any
     of those words (case-insensitive); None = no restriction. A unit has one fact list: when it would exceed MAX_FACTS the most useful facts are
     kept (a failure confined to one PC, then a code / firmware change with a result flip, then a low-parity note, then the other changes, then the
@@ -133,6 +134,8 @@ def build_evidence(rows, serials=None, tests=None):
             continue
         for f in family_facts(test, port, runs):
             units.setdefault(ser, {"facts": []})["facts"].append(f)
+    for ser, fl in record_facts(rows, failures, want, words).items():     # record-mode columns / failures CSV (nothing for a history CSV with no failures)
+        units.setdefault(ser, {"facts": []})["facts"].extend(fl)
     for ser, u in units.items():
         fl = sorted(u["facts"], key=lambda f: f["_r"])        # stable: test order within a rank
         if len(fl) > MAX_FACTS:
@@ -145,7 +148,7 @@ def build_evidence(rows, serials=None, tests=None):
 
 
 def merge(existing, new):
-    """New evidence over an existing document: every fact whose source starts with `gondor-history:` is replaced (for the units in `new`
+    """New evidence over an existing document: every fact whose source starts with `gondor-history:` or `gondor-record:` is replaced (for the units in `new`
     and for units no longer present); every other fact (hand-entered, another tool) is kept. -> a document."""
     out = {"version": VERSION, "source": new.get("source"), "generated": new.get("generated"), "units": {}}
     if new.get("truncated"):
@@ -153,7 +156,7 @@ def merge(existing, new):
     old = existing.get("units", {}) if isinstance(existing, dict) and isinstance(existing.get("units"), dict) else {}
     for ser, ent in old.items():
         keep = [f for f in (ent.get("facts") if isinstance(ent, dict) and isinstance(ent.get("facts"), list) else [])
-                if isinstance(f, dict) and not str(f.get("source", "")).startswith(SRC)]
+                if isinstance(f, dict) and not str(f.get("source", "")).startswith((SRC, REC_SRC))]
         if keep:
             out["units"][ser] = {"facts": keep}
     for ser, ent in new["units"].items():
