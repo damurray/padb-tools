@@ -577,6 +577,7 @@ document.getElementById("assessForm").addEventListener("submit", async (ev) => {
     from_job: v("assessFrom"), name: v("assessName"), slice_by: v("assessSliceBy"), min_units: v("assessMinUnits"),
     confidence: v("assessConf"), reliability: v("assessRel"), target_yield: v("assessTarget"),
     force: document.getElementById("assessForce").checked,
+    purpose: v("assessPurpose"), purpose_file: v("assessPurposeFile"),
   };
   hint.textContent = "Creating...";
   try {
@@ -590,6 +591,76 @@ document.getElementById("assessForm").addEventListener("submit", async (ev) => {
   } catch (e) {
     hint.textContent = "Not created: " + e;
   }
+});
+
+// Purpose / workflow (collapsed, optional): which guidance checklist an assessment report opens with
+let purposeProfiles = {};
+
+function fillPurposeJobs() {
+  const sel = document.getElementById("assessPurposeJob");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = "";
+  for (const j of allJobs.filter(j => j.kind === "assess")) {
+    const o = document.createElement("option");
+    o.value = j.path;
+    o.textContent = j.name;
+    sel.appendChild(o);
+  }
+  if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  document.getElementById("assessPurposeApply").disabled = !sel.options.length;
+}
+
+function showPurposePreview() {
+  const box = document.getElementById("assessPurposePreview");
+  const p = purposeProfiles[document.getElementById("assessPurpose").value];
+  box.textContent = "";
+  if (!p) return;
+  const t = document.createElement("div");
+  t.textContent = p.title + " -- " + p.goal;
+  box.appendChild(t);
+  const ol = document.createElement("ol");
+  for (const s of p.steps) { const li = document.createElement("li"); li.textContent = s.section + ": " + s.look; ol.appendChild(li); }
+  box.appendChild(ol);
+  for (const c of p.cautions) { const d = document.createElement("div"); d.textContent = "Caution: " + c; box.appendChild(d); }
+}
+
+async function loadPurposes() {
+  const sel = document.getElementById("assessPurpose");
+  if (!sel) return;
+  const hint = document.getElementById("assessPurposeHint");
+  const f = document.getElementById("assessPurposeFile").value.trim();
+  try {
+    const res = await fetch("/api/purposes?file=" + encodeURIComponent(f));
+    const data = await res.json();
+    if (!res.ok) { hint.textContent = data.error || res.status; return; }
+    purposeProfiles = data.profiles;
+    const prev = sel.value;
+    sel.innerHTML = "";
+    const none = document.createElement("option");
+    none.value = ""; none.textContent = "None";
+    sel.appendChild(none);
+    for (const k of Object.keys(purposeProfiles)) { const o = document.createElement("option"); o.value = k; o.textContent = k; sel.appendChild(o); }
+    if (prev && purposeProfiles[prev]) sel.value = prev;
+    hint.textContent = (data.problems || []).join("; ");
+    showPurposePreview();
+  } catch (e) { hint.textContent = "Could not load the profiles: " + e; }
+}
+
+document.getElementById("purposeDetails").addEventListener("toggle", ev => { if (ev.target.open) loadPurposes(); });
+document.getElementById("assessPurpose").addEventListener("change", showPurposePreview);
+document.getElementById("assessPurposeReload").addEventListener("click", loadPurposes);
+document.getElementById("assessPurposeApply").addEventListener("click", async () => {
+  const hint = document.getElementById("assessPurposeHint");
+  const body = { path: document.getElementById("assessPurposeJob").value, purpose: document.getElementById("assessPurpose").value,
+                 purpose_file: document.getElementById("assessPurposeFile").value.trim() };
+  hint.textContent = "Saving...";
+  try {
+    const res = await fetch("/api/assess-purpose", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) { hint.textContent = "Not saved: " + (data.error || res.status); return; }
+    hint.textContent = data.changed ? "Saved (backup kept). Re-run the assessment to rebuild its report." : "Already set -- nothing changed.";
+  } catch (e) { hint.textContent = "Not saved: " + e; }
 });
 
 let comparePreviewOk = false; // true once a preview call has run against the current selection
@@ -849,7 +920,7 @@ async function loadJobs() {
   allJobs = data.jobs;
   await loadJobLists();
   renderJobsTable();
-  refreshAssessSources();
+  refreshAssessSources(); fillPurposeJobs();
 }
 
 // ---- jobs table: find / chips / grouping (display only; never touches job files) ----

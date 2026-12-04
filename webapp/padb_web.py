@@ -1720,6 +1720,9 @@ def assess_create():
     def num(k):
         v = body.get(k)
         return None if v in (None, "") else float(v)
+    pu, pf, perr = _purpose_args(body)
+    if perr:
+        return jsonify(error=perr), 400
     try:
         mu = body.get("min_units")
         r = mk.make_assess_job(
@@ -1727,12 +1730,78 @@ def assess_create():
             slice_by=[s.strip() for s in str(body.get("slice_by") or "").split(",") if s.strip()] or None,
             min_units=None if mu in (None, "") else int(mu), confidence=num("confidence"), reliability=num("reliability"),
             target_yield=num("target_yield"), description=(body.get("description") or "").strip() or None,
-            force=bool(body.get("force")))
+            force=bool(body.get("force")), purpose=pu, purpose_file=pf)
     except (TypeError, ValueError) as exc:
         return jsonify(error="bad number: %s" % exc), 400
     if r["path"] is None:
         return jsonify(error="; ".join(r["problems"])), 400
     return jsonify(path=r["path"], created=r["created"], problems=r["problems"])
+
+
+def _purpose_args(body):
+    """(purpose, purpose_file, error) from a request body. purpose_file must be a plain file name in the Data folder."""
+    pu = str(body.get("purpose") or "").strip() or None
+    pf = str(body.get("purpose_file") or "").strip() or None
+    if pf and (Path(pf).name != pf or not pf.lower().endswith(".json")):
+        return None, None, "purpose_file must be a .json file name in the Data folder"
+    return pu, pf, None
+
+
+@app.route("/api/purposes")
+def purposes():
+    """The purpose profiles a report can show (built-in ones, plus the valid ones of `file` in the Data folder)."""
+    from padb_assess import purpose as P
+    pf = (request.args.get("file") or "").strip()
+    _pu, pf, err = _purpose_args({"purpose_file": pf})
+    if err:
+        return jsonify(error=err), 400
+    profiles, problems = P.load_profiles(str(DATA_DIR / pf) if pf else None)
+    return jsonify(profiles=profiles, problems=problems)
+
+
+@app.route("/api/assess-purpose", methods=["POST"])
+def assess_purpose():
+    """Set (or, with an empty purpose, remove) `purpose` / `purpose_file` on an existing *_assess_job.json in the Data
+    folder. Same safeguards as the job editor: refused while the job is queued/running, a timestamped .bak first, an
+    atomic write, the file's own line endings. Only those two keys change."""
+    body = request.get_json(force=True) or {}
+    p = _editable_job_path(body.get("path", ""))
+    if p is None:
+        return jsonify(error="not an editable job file"), 400
+    pu, pf, err = _purpose_args(body)
+    if err:
+        return jsonify(error=err), 400
+    with open(p, encoding="utf-8-sig", newline="") as f:
+        old_raw = f.read()
+    try:
+        cfg = json.loads(old_raw)
+    except json.JSONDecodeError as e:
+        return jsonify(error=f"Invalid JSON in the job file: {e.msg}"), 400
+    if not isinstance(cfg, dict) or cfg.get("analysis") != "spec_assessment":
+        return jsonify(error="not an assessment job"), 400
+    if _job_is_active(p):
+        return jsonify(error="This job is queued or running -- wait for it to finish before saving."), 409
+    for k, v in (("purpose", pu), ("purpose_file", pf)):
+        if v:
+            cfg[k] = v
+        else:
+            cfg.pop(k, None)
+    eol = chr(13) + chr(10) if chr(13) + chr(10) in old_raw else chr(10)
+    text = json.dumps(cfg, indent=2).replace(chr(10), eol) + eol
+    if text == old_raw:
+        return jsonify(ok=True, changed=False, backup=None)
+    stamp_dt = datetime.now()
+    backup = p.with_name(p.name + ".bak_" + stamp_dt.strftime("%Y%m%d_%H%M%S"))
+    while backup.exists():
+        stamp_dt = stamp_dt + timedelta(seconds=1)
+        backup = p.with_name(p.name + ".bak_" + stamp_dt.strftime("%Y%m%d_%H%M%S"))
+    shutil.copy2(p, backup)
+    _prune_job_backups(p)
+    tmp = p.with_name(p.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    os.replace(tmp, p)
+    return jsonify(ok=True, changed=True, backup=str(backup))
 
 
 def _editable_plot_source(raw: str) -> Path | None:

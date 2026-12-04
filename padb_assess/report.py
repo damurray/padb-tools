@@ -23,6 +23,7 @@ from .engine import _slice_column, load_frame
 from .evidence import load_evidence
 from .formats import load_json, slice_key, validate_decisions, validate_scenarios
 from .job import ensure_scenarios
+from .purpose import build_workflow
 from .recommend import merge_decisions, pick_scenario
 from .report_js import CSS, JS
 
@@ -113,6 +114,8 @@ def build_report(cfg, out_path=None, recommend=True, params=None):
     ev_path = cfg.get("gondor_evidence") or str(Path(cfg["results_dir"]) / "gondor_evidence.json")
     evidence, ev_problems = load_evidence(ev_path if (cfg.get("gondor_evidence") or Path(ev_path).exists()) else None)
     res["problems"] += ev_problems
+    wf_section, wf_script, wf_problems = build_workflow(cfg)
+    res["problems"] += wf_problems
     meta = {"serials": serials, "slices": slices, "slice_dims": list(dims), "dim_values": frame.dim_values, "x_label": frame.x_label, "x_unit": frame.x_unit,
             "stations": stations, "dates": dates, "reliability": float(cfg.get("reliability", 0.90)), "z_rel": _z_rel(float(cfg.get("reliability", 0.90))), "ktab": _ktab(float(cfg.get("reliability", 0.90)), float(cfg.get("confidence", 0.90))), "target_pct": round(100.0 * float(cfg.get("target_yield", cfg.get("reliability", 0.90))), 6),
             "cpk_target": float(cfg.get("cpk_target", DEFAULT_CPK_TARGET)), "suggest_guard": float(cfg.get("suggest_guard") or 0.0), "suggest_step": float(cfg.get("suggest_step") or 0.0), "min_units": min_units, "confidence": float(cfg.get("confidence", 0.90)), "removal_warn": REMOVAL_WARN,
@@ -120,7 +123,7 @@ def build_report(cfg, out_path=None, recommend=True, params=None):
             "notes": frame.notes, "gondor_model": cfg.get("gondor_model") or None}
     out = Path(out_path) if out_path else Path(cfg["results_dir"]) / (job_path.stem.replace("_assess_job", "").replace("_job", "") + "_assess.html")
     out.parent.mkdir(parents=True, exist_ok=True)
-    page = _page(meta, data, scenarios, default, recs, merged["decisions"], dims, frame, evidence)
+    page = _page(meta, data, scenarios, default, recs, merged["decisions"], dims, frame, evidence, (wf_section, wf_script))
     out.write_text(page, encoding="utf-8")
     try:
         import padb_compress
@@ -131,7 +134,7 @@ def build_report(cfg, out_path=None, recommend=True, params=None):
     return res
 
 
-def _page(meta, data, scenarios, default, recs, decisions, dims, frame, evidence=None):
+def _page(meta, data, scenarios, default, recs, decisions, dims, frame, evidence=None, workflow=("", "")):
     e = html.escape
     man_dims = "".join('<label>%s <select id="man_dim_%d"><option value="">(any)</option>%s</select></label>'
                        % (e(d), i, "".join('<option>%s</option>' % e(v) for v in frame.dim_values.get(d, []))) for i, d in enumerate(dims))
@@ -148,7 +151,7 @@ and how the uncertainty is treated); it never changes the data. The <b>yield tab
 The independent sample is the unit, so the interval is Clopper-Pearson on units. <b>Recommendations</b> come from the engine for the scenario as saved in the file; ticking one approves it.
 Only approved <i>remove</i> decisions change the cleaned data, and only when you run the command at the bottom. Re-run and keep decisions never touch the data.
 <ul>%(notes)s</ul></div>
-<section><h2>Scenario</h2>
+%(wf_section)s<section><h2>Scenario</h2>
 <div class="row"><label>Scenario <select id="sc_sel"></select></label><button id="sc_clone" type="button" title="Copy the selected scenario under a new name">New from this</button><button id="sc_del" type="button" title="Remove the selected scenario from this page">Delete</button>
 <span class="mut">An empty spec keeps the data's own limit.</span></div>
 <div class="row"><label>Upper spec <input type="number" step="any" id="sc_hi" title="Replaces the datasheet upper spec everywhere (before the uncertainty is taken off)"></label>
@@ -220,7 +223,7 @@ var ASSESS_RECS=%(recs)s;
 var ASSESS_DECISIONS=%(decs)s;
 var ASSESS_EVIDENCE=%(evid)s;
 </script>
-<script>%(js)s</script>
+<script>%(js)s</script>%(wf_script)s
 </body></html>
 """ % {"css": CSS, "title": e(meta["title"]), "rows": data["n"], "units": len(meta["serials"]), "nsl": len(meta["slices"]), "notes": notes, "man_dims": man_dims,
-       "meta": _json(meta), "rows_json": _json(data), "scen": _json(scenarios), "default": _json(default), "recs": _json(recs), "decs": _json(decisions), "evid": _json(evidence or {}), "js": JS}
+       "meta": _json(meta), "rows_json": _json(data), "scen": _json(scenarios), "default": _json(default), "recs": _json(recs), "decs": _json(decisions), "evid": _json(evidence or {}), "js": JS, "wf_section": workflow[0], "wf_script": workflow[1]}

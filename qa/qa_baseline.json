@@ -156,6 +156,14 @@
       "passed": 46,
       "failed": 0
     },
+    "qa_assess_stage7g": {
+      "passed": 58,
+      "failed": 0
+    },
+    "qa_assess_stage7g_web": {
+      "passed": 49,
+      "failed": 0
+    },
     "qa_assess_stage7d": {
       "passed": 41,
       "failed": 0

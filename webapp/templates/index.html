@@ -156,6 +156,20 @@
           <label title="Unit yield the sample-size and verdict questions aim for (0-1).">Target yield <input type="number" id="assessTarget" min="0.01" max="1" step="0.01" placeholder="= reliability" style="width:70px"></label>
           <label title="Rewrite an existing assessment job of this name (a hand-edited one is otherwise kept)."><input type="checkbox" id="assessForce"> Overwrite</label>
         </div>
+        <details id="purposeDetails" title="Optional: add a guidance checklist to the assessment report (which sections to read, in what order, what to look for). Never changes a number or a decision.">
+          <summary><b>Purpose / workflow (optional)</b></summary>
+          <div class="toolbar">
+            <label title="What the assessment is for. The report then opens with a checklist for that purpose. None = no checklist.">Purpose <select id="assessPurpose"><option value="">None</option></select></label>
+            <label title="Optional: a .json file in the Data folder with extra or replacement profiles ({&quot;profiles&quot;: {name: {title, goal, steps, cautions}}}).">Profiles file <input type="text" id="assessPurposeFile" placeholder="optional, in the Data folder" style="width:220px"></label>
+            <button type="button" id="assessPurposeReload" title="Re-read the profile list (after editing the profiles file)">Reload</button>
+          </div>
+          <div id="assessPurposePreview" class="hint"></div>
+          <div class="toolbar">
+            <label title="An assessment job that already exists.">Existing assessment <select id="assessPurposeJob"></select></label>
+            <button type="button" id="assessPurposeApply" title="Writes the Purpose and Profiles file above onto that job (None removes them). A backup is kept; refused while the job is queued or running.">Apply to this job</button>
+            <span id="assessPurposeHint" class="hint"></span>
+          </div>
+        </details>
         <div class="toolbar">
           <button type="submit" id="assessCreateBtn" title="Writes the assessment job file only; it does not run it.">Create assessment job</button>
           <span id="assessHint" class="hint"></span>

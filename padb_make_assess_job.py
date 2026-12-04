@@ -33,7 +33,7 @@ def default_stem(plot_job: Path) -> str:
 
 
 def make_assess_job(plot_job, out_dir=None, name=None, slice_by=None, min_units=None, confidence=None, reliability=None,
-                    target_yield=None, description=None, force=False, result=None):
+                    target_yield=None, description=None, force=False, result=None, purpose=None, purpose_file=None):
     """-> {"path", "created", "problems"}. Never raises on bad input: problems are returned ("error: ..." = nothing written)."""
     plot_job = Path(plot_job)
     problems = []
@@ -68,6 +68,10 @@ def make_assess_job(plot_job, out_dir=None, name=None, slice_by=None, min_units=
     }
     if result:
         cfg["result"] = str(result)
+    if purpose:
+        cfg["purpose"] = str(purpose)
+    if purpose_file:
+        cfg["purpose_file"] = str(purpose_file)
     if slice_by:
         cfg["slice_by"] = list(slice_by)
     if min_units is not None:
@@ -99,10 +103,12 @@ def main(argv=None):
     ap.add_argument("--target-yield", type=float)
     ap.add_argument("--description")
     ap.add_argument("--result", help="the Result stream to assess when the data has several (default: the plot job's result_default)")
+    ap.add_argument("--purpose", help="what the assessment is for (NPI, Production, Case study, Onboarding, or a name in --purpose-file): adds a guidance checklist to the report")
+    ap.add_argument("--purpose-file", help="JSON file of extra / replacement purpose profiles (relative to the job file)")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
     r = make_assess_job(a.plot_job, a.out, a.name, [s.strip() for s in a.slice_by.split(",") if s.strip()] if a.slice_by else None,
-                        a.min_units, a.confidence, a.reliability, a.target_yield, a.description, a.force, a.result)
+                        a.min_units, a.confidence, a.reliability, a.target_yield, a.description, a.force, a.result, a.purpose, a.purpose_file)
     for p in r["problems"]:
         print(p)
     if r["path"] is None:

@@ -143,6 +143,8 @@ def run_suites() -> list[dict]:
         _suite("qa_assess_stage7b", ["qa_assess_stage7b.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=1200),
         _suite("qa_assess_stage7c", ["qa_assess_stage7c.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=1200),
         _suite("qa_assess_stage7d", ["qa_assess_stage7d.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=1200),
+        _suite("qa_assess_stage7g", ["qa_assess_stage7g.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=1200),
+        _suite("qa_assess_stage7g_web", ["qa_assess_stage7g_web.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=1200),
         _suite("qa_gondor_convert", ["qa_gondor_convert.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=600),
         _suite("qa_assess_multiresult", ["qa_assess_multiresult.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=900),
         _suite("qa_jobs_table", ["qa_jobs_table.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=600),
