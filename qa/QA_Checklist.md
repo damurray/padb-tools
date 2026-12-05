@@ -476,6 +476,12 @@ Automated: `qa_assess_stage0`-`6`, `7a`-`7g`, `qa_assess_stage7f3`, `qa_assess_n
 - [ ] Spot-check one slice by hand: n units, k passing; removing one failing unit gives k of n-1, restoring a removed failing unit gives k of n+1. The page highlights rows that flip a verdict.
 - [ ] Approve a removal, rerun: restore rows appear for it. `--target-yield 0.7` changes removals-to-target; a value of 0 or 1 is refused.
 
+### Early-warning margin (added 2026-12-05)
+
+- [ ] `py padb_assess_earlywarn.py <job>` writes `<stem>_earlywarn.csv`, `_earlywarn_units.csv` and `.html` and prints how many slices have a warning threshold and the leave-one-unit-out catch. The page opens with the "leads, not estimates" warning.
+- [ ] Spot-check one unit by hand: its worst margin over all points is the final margin, its worst margin over the screening points is the screening margin (never smaller). Flagged = screening margin at or below the threshold.
+- [ ] `--points` with the pre-test set's points, `--every 2`, `--min-fail 8` change the screening point counts and which slices have a threshold; `--every 0` and `--points a,b` are refused.
+
 ---
 
 ## Known limitations (not regressions)
