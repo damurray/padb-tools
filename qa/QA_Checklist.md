@@ -470,6 +470,12 @@ Automated: `qa_assess_stage0`-`6`, `7a`-`7g`, `qa_assess_stage7f3`, `qa_assess_n
 - [ ] Spot-check by hand: count the units that fail any slice in the per-slice yield tables; roll-up passes = units minus that count (when every unit is in every slice).
 - [ ] Two jobs on one set of serials: the roll-up is never above the lowest per-test yield and is at or above the naive product when failures coincide. `--mode any` and `--collected` change the unit count as the page says.
 
+### Yield sensitivity per removal (added 2026-12-05)
+
+- [ ] `py padb_assess_sensitivity.py <job>` writes `<stem>_sensitivity.csv`, `_sensitivity_slices.csv` and `.html` and prints the what-if count and how many single changes flip a verdict.
+- [ ] Spot-check one slice by hand: n units, k passing; removing one failing unit gives k of n-1, restoring a removed failing unit gives k of n+1. The page highlights rows that flip a verdict.
+- [ ] Approve a removal, rerun: restore rows appear for it. `--target-yield 0.7` changes removals-to-target; a value of 0 or 1 is refused.
+
 ---
 
 ## Known limitations (not regressions)

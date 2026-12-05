@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-05 (v4.0, worklist item 4a) - yield sensitivity per removal
+
+- **`padb_assess/sensitivity.py`, `padb_assess_sensitivity.py <job> [--scenario] [--target-yield T] [--out] [--force]`**: per slice, what ONE removal does to the unit yield: for each failing unit still kept, the yield with it removed too; for each approved-removed unit, the yield with that removal reversed; point yield and one-sided exact lower bound before and after, the verdict before and after (meets / below / inconclusive, the `sanity.flips` rule) and whether that single change flips it; per slice, the fewest failing units that would have to go for the point yield / the lower bound to reach the target, with the units left. Writes `<stem>_sensitivity.csv`, `_sensitivity_slices.csv`, `_sensitivity.html`. Describes only; nothing imports it.
+- **QA** `qa/qa_assess_sensitivity.py` (48): hand-computed slices, 150 random slices against an independent brute-force re-tally with scipy bounds, generator-derived fixture oracles with and without removals, the command line; mutations all caught except equivalents (k=0 demonstrate, the CLI target guard the library repeats, job errors not fatal).
+
 ## 2026-12-05 (v4.0, worklist item 5) - rolled-up yield
 
 - **`padb_assess/rollup.py`, `padb_assess_rollup.py <job> [<job2> ...] [--by slice|job] [--mode all|any] [--collected] [--confidence 0.90] [--scenario] [--name] [--out] [--force]`**: the share of units that pass EVERY test they were measured in. A test is a slice of a job (or a whole job with `--by job`); units join on the exact serial string; `all` (default) = units measured in every test, `any` = measured in at least one (a missing test is skipped, not failed); approved removals mean "not measured there" unless `--collected`. Shows the Clopper-Pearson interval, the naive product of per-test yields (own units and same units; assumes independence, usually pessimistic), each test's only-failure units (what fixing it alone would gain) and the limiting test. Writes `<stem>_rollup.csv`, `_rollup_units.csv`, `_rollup.html`. Describes only; nothing imports it.
