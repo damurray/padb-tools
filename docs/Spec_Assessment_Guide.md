@@ -119,3 +119,7 @@ Cpk and the margin form of the sample-size rule assume the unit worst margins ar
 ## Assessment tools in the web app
 
 Panel **3c. Assessment tools** runs the command-line tools from the page: choose an existing assessment job, then build the sign-off bundle, verify a bundle, reduce test points on the cleaned data, compare sites, or check normality. Each appears under Running Jobs with its live log; the cross-site and normality runs link their page when they finish. They only read the assessment and write new files beside it, and they are refused while that assessment is queued or running. In the **PadbLoader watcher** panel, ticking "also build a spec-assessment report" makes each analysed file also get an assessment report (every recommendation unapproved); the status table links it.
+
+## Pre-test point set
+
+`py padb_assess_pretest.py <job>` answers: if the full sweep is too slow to run on every unit first, which few points would have flagged the units that failed? Per slice it takes the units that stay and picks the fewest points that catch every failing one. Trust the **leave-one-unit-out** rate (would a set built without this unit still have caught it?), not the in-sample 100%. A slice with fewer than three failing units keeps its whole sweep. `--seconds-per-point` shows the time saved per unit. It only knows the failure modes seen in this sample and overfits small samples: use it as a screen to run first, never as the release test.

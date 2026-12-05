@@ -458,6 +458,12 @@ Automated: `qa_assess_stage0`-`6`, `7a`-`7g`, `qa_assess_stage7f3`, `qa_assess_n
 - [ ] While that assessment is running or queued, any tool button answers that it is busy; clicking the same tool twice quickly gives one job, not two. Nothing here publishes anything and `webapp_console.log` of the assessment run is not overwritten.
 - [ ] **PadbLoader watcher** panel: tick "also build a spec-assessment report" (optionally a purpose) and **Check PadbLoader now**; a later Refresh shows an "assessment" link on each analysis row; a purpose such as `--x` is refused.
 
+### Pre-test point set (added 2026-12-05)
+
+- [ ] `py padb_assess_pretest.py <job>` writes `<stem>_pretest.csv`, `_pretest_points.csv` and `.html` and prints points kept, % saved and the leave-one-unit-out catch. The page opens with the "screen, not a release test" warning.
+- [ ] Spot-check one slice by hand: list each failing unit's failing x values; every one must share at least one x with the slice's chosen points. A slice with under three failing units says "whole sweep stays in the set".
+- [ ] Approve the removal of a failing unit: that unit's points stop influencing the set. `--min-fail 1` reduces every slice; `--seconds-per-point 5` prints full and set time per unit; a second run without `--force` refuses.
+
 ---
 
 ## Known limitations (not regressions)

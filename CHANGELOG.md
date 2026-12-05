@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-05 (v4.0, worklist item 2) - pre-test point set
+
+- **`padb_assess/pretest.py`, `padb_assess_pretest.py <job> [--scenario] [--min-fail 3] [--seconds-per-point S] [--out] [--force]`**: per slice, over the units that stay, a greedy set cover of the failing units' failing points (ties: smallest x) with a leave-one-unit-out catch rate (the honest estimate for a new failing unit; the in-sample catch is 100% by construction). Slices with fewer than `--min-fail` failing units keep their whole sweep. Writes `<stem>_pretest.csv`, `_pretest_points.csv`, `_pretest.html` (caveats on the page: only the failure modes in this sample, overfits ~15 units, a screen to run first, not a release test). Describes only; nothing imports it.
+- **QA** `qa/qa_assess_pretest.py` (54): oracles re-derived from the fixture generator, an independent greedy / leave-one-out / brute-force minimum cover, a hand-made frame (unscored rows, a point catching two units, miss note, x precision), the command line; 50 mutations, one equivalent survivor (job errors not fatal: the loader already returns no job).
+
 ## 2026-12-04 (v4.0) - web app controls for the assessment tools
 
 - **Panel 3c "Assessment tools"** (webapp): pick an existing assessment job, then **Build sign-off bundle** (PDF / strict / overwrite), **Verify bundle** (list of the job's `*_signoff_*` folders), **Reduce test points on cleaned data** (allow stale), **Cross-site yield** (scenario, primary site, overwrite), **Normality check** (scenario, alpha, overwrite). Each is queued on the single worker (`action: assess_tool`, Running Jobs, live log); sites / normality link their page when the run succeeds. Routes `POST /api/assess-tool`, `GET /api/assess-bundles`: only a valid `*_assess_job.json` directly in the Data folder, free text never starts with `-` (one argv item, no shell), bundle names must be a `_signoff_` folder of that job's results, alpha in (0, 1), refused (409) while that assessment is queued/running, an identical queued command is re-attached to. Tools never publish and never write the run's `webapp_console.log`.
