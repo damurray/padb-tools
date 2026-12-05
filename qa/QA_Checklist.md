@@ -464,6 +464,12 @@ Automated: `qa_assess_stage0`-`6`, `7a`-`7g`, `qa_assess_stage7f3`, `qa_assess_n
 - [ ] Spot-check one slice by hand: list each failing unit's failing x values; every one must share at least one x with the slice's chosen points. A slice with under three failing units says "whole sweep stays in the set".
 - [ ] Approve the removal of a failing unit: that unit's points stop influencing the set. `--min-fail 1` reduces every slice; `--seconds-per-point 5` prints full and set time per unit; a second run without `--force` refuses.
 
+### Rolled-up yield (added 2026-12-05)
+
+- [ ] `py padb_assess_rollup.py <job> --by job` writes `<stem>_rollup.csv`, `_rollup_units.csv` and `.html` and prints the headline (roll-up yield, interval, naive products, limiting test).
+- [ ] Spot-check by hand: count the units that fail any slice in the per-slice yield tables; roll-up passes = units minus that count (when every unit is in every slice).
+- [ ] Two jobs on one set of serials: the roll-up is never above the lowest per-test yield and is at or above the naive product when failures coincide. `--mode any` and `--collected` change the unit count as the page says.
+
 ---
 
 ## Known limitations (not regressions)

@@ -184,6 +184,10 @@
       "passed": 54,
       "failed": 0
     },
+    "qa_assess_rollup": {
+      "passed": 59,
+      "failed": 0
+    },
     "qa_assess_stage7g": {
       "passed": 58,
       "failed": 0

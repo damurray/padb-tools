@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-05 (v4.0, worklist item 5) - rolled-up yield
+
+- **`padb_assess/rollup.py`, `padb_assess_rollup.py <job> [<job2> ...] [--by slice|job] [--mode all|any] [--collected] [--confidence 0.90] [--scenario] [--name] [--out] [--force]`**: the share of units that pass EVERY test they were measured in. A test is a slice of a job (or a whole job with `--by job`); units join on the exact serial string; `all` (default) = units measured in every test, `any` = measured in at least one (a missing test is skipped, not failed); approved removals mean "not measured there" unless `--collected`. Shows the Clopper-Pearson interval, the naive product of per-test yields (own units and same units; assumes independence, usually pessimistic), each test's only-failure units (what fixing it alone would gain) and the limiting test. Writes `<stem>_rollup.csv`, `_rollup_units.csv`, `_rollup.html`. Describes only; nothing imports it.
+- **QA** `qa/qa_assess_rollup.py` (59): hand-computed constructed tests, scipy interval, fixture oracles re-derived from the generator, two-job, removals vs collected, CSV/HTML, command line; mutations all caught except three equivalent (a no-op, an identical rewrite, job errors not fatal).
+
 ## 2026-12-05 (v4.0, worklist item 2) - pre-test point set
 
 - **`padb_assess/pretest.py`, `padb_assess_pretest.py <job> [--scenario] [--min-fail 3] [--seconds-per-point S] [--out] [--force]`**: per slice, over the units that stay, a greedy set cover of the failing units' failing points (ties: smallest x) with a leave-one-unit-out catch rate (the honest estimate for a new failing unit; the in-sample catch is 100% by construction). Slices with fewer than `--min-fail` failing units keep their whole sweep. Writes `<stem>_pretest.csv`, `_pretest_points.csv`, `_pretest.html` (caveats on the page: only the failure modes in this sample, overfits ~15 units, a screen to run first, not a release test). Describes only; nothing imports it.
