@@ -155,6 +155,10 @@ Ranked by value / cost. Each is optional; the core (3-6) stands without them.
 7. **Watcher integration.** `padb_watch` already produces analyses from padbloader files; an `assess` tag would produce the
    report automatically for tagged streams and leave the decisions file for a human. Only after the manual flow is trusted.
 8. (Global Filter export moved to core -- see section 9 (d).)
+9. **Rolled-up yield across tests** (worklist 5, DONE 2026-12-05, `padb_assess/rollup.py`, `padb_assess_rollup.py`). Joins per-(serial, slice)
+   pass/fail of one or more assessment jobs on the serial string: a unit passes only if it passes every test it was measured in
+   (`--mode all` = units in every test, `any`; `--by slice|job`; removals count as not measured unless `--collected`). Shows the naive
+   product of per-test yields beside it (independence assumed), only-failure counts and the limiting test. Describes only.
 
 Deliberately NOT included: automatic removal without approval; any change to how existing views classify pass/fail;
 removing common-cause (multi-unit) outliers automatically; a server component.
@@ -174,6 +178,7 @@ removing common-cause (multi-unit) outliers automatically; a server component.
 | 7f parts 1-2 (DONE 2026-12-04) | test-point reduction link; watcher `assess` tag | `qa_assess_stage7f` |
 | Worklist 1 (DONE 2026-12-04) | per-slice normality check of unit worst margins (`padb_assess_normality.py`) | `qa_assess_normality` |
 | 7f part 3 (DONE 2026-12-04) | cross-site unit yield side by side (`padb_assess_sites.py`, bundle) | `qa_assess_stage7f3` |
+| Worklist 2, 4a, 4b, 5 (DONE 2026-12-05) | pre-test point set (e1036e8); rolled-up yield (4cd8d18); yield sensitivity (6584556); early-warning margin (e393697) | `qa_assess_pretest`, `qa_assess_rollup`, `qa_assess_sensitivity`, `qa_assess_earlywarn` |
 | 7+ | section 7 extras, in the order the user picks | per extra |
 
 ## 9. Risks and open questions
