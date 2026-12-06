@@ -458,6 +458,12 @@ Automated: `qa_assess_stage0`-`6`, `7a`-`7g`, `qa_assess_stage7f3`, `qa_assess_n
 - [ ] While that assessment is running or queued, any tool button answers that it is busy; clicking the same tool twice quickly gives one job, not two. Nothing here publishes anything and `webapp_console.log` of the assessment run is not overwritten.
 - [ ] **PadbLoader watcher** panel: tick "also build a spec-assessment report" (optionally a purpose) and **Check PadbLoader now**; a later Refresh shows an "assessment" link on each analysis row; a purpose such as `--x` is refused.
 
+### Pre-test / rolled-up yield / sensitivity / early warning in panel 3c (added 2026-12-06)
+
+- [ ] Panel 3c has four more rows: **Pre-test points**, **Sensitivity**, **Early warning**, **Rolled-up yield**. Each button queues a job named "<job> -- <tool>" in Running Jobs, and when it finishes the job links its page (the same page the command line writes).
+- [ ] Bad values are refused with a message in the panel and nothing is queued: Min failing units 0, Target yield 1, Every 0, Points "a,b", Confidence 1.
+- [ ] **Rolled-up yield**: "Also include" lists the OTHER assessment jobs (not the one chosen at the top); with two ticked the job's log shows three jobs joined. While one of the joined jobs is running the button answers that it is busy.
+
 ### Pre-test point set (added 2026-12-05)
 
 - [ ] `py padb_assess_pretest.py <job>` writes `<stem>_pretest.csv`, `_pretest_points.csv` and `.html` and prints points kept, % saved and the leave-one-unit-out catch. The page opens with the "screen, not a release test" warning.

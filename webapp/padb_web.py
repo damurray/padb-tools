@@ -29,6 +29,7 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import os
 import queue
 import re
@@ -2467,6 +2468,10 @@ ASSESS_TOOLS = {
     "reduce": ("Reduce test points on cleaned data", "padb_assess_reduce.py"),
     "sites": ("Cross-site yield", "padb_assess_sites.py"),
     "normality": ("Normality check", "padb_assess_normality.py"),
+    "pretest": ("Pre-test point set", "padb_assess_pretest.py"),
+    "rollup": ("Rolled-up yield", "padb_assess_rollup.py"),
+    "sensitivity": ("Yield sensitivity", "padb_assess_sensitivity.py"),
+    "earlywarn": ("Early-warning margin", "padb_assess_earlywarn.py"),
 }
 
 
@@ -2478,6 +2483,19 @@ def _plain_arg(v, what):
     if s.startswith("-") or "\n" in s or "\r" in s or len(s) > 200:
         return None, "%s must be plain text (no leading '-', one line)" % what
     return s, None
+
+
+def _num_arg(v, what, lo, hi, integer=False, open_lo=False, open_hi=False):
+    """-> (value or None when blank, error). A numeric option, range-checked here so a bad value is refused before queuing."""
+    if v is None or (isinstance(v, str) and not v.strip()) or isinstance(v, bool):
+        return None, ("%s must be a number" % what) if isinstance(v, bool) else None
+    try:
+        x = int(str(v).strip()) if integer else float(v)
+    except (TypeError, ValueError):
+        return None, "%s must be %s" % (what, "a whole number" if integer else "a number")
+    if not math.isfinite(x) or (x < lo or (open_lo and x == lo)) or (x > hi or (open_hi and x == hi)):
+        return None, "%s must be %s%s and %s%s" % (what, "above " if open_lo else "at least ", lo, "below " if open_hi else "at most ", hi)
+    return x, None
 
 
 def _assess_ctx(raw):
@@ -2525,6 +2543,60 @@ def _assess_tool_plan(job_path, cfg, tool, o):
         if e2:
             return None, None, e2
         return cmd + (["--primary", prim] if prim else []), str(results / (stem + "_sites.html")), None
+    if tool == "pretest":
+        mf, e2 = _num_arg(o.get("min_fail"), "min fail", 1, 1000000, integer=True)
+        sp, e3 = _num_arg(o.get("seconds_per_point"), "seconds per point", 0, 1e9, open_lo=True)
+        if e2 or e3:
+            return None, None, e2 or e3
+        return (cmd + (["--min-fail", str(mf)] if mf is not None else []) + (["--seconds-per-point", repr(sp)] if sp is not None else []),
+                str(results / (stem + "_pretest.html")), None)
+    if tool == "sensitivity":
+        ty, e2 = _num_arg(o.get("target_yield"), "target yield", 0, 1, open_lo=True, open_hi=True)
+        if e2:
+            return None, None, e2
+        return cmd + (["--target-yield", repr(ty)] if ty is not None else []), str(results / (stem + "_sensitivity.html")), None
+    if tool == "earlywarn":
+        ev, e2 = _num_arg(o.get("every"), "every", 1, 1000000, integer=True)
+        mf, e3 = _num_arg(o.get("min_fail"), "min fail", 1, 1000000, integer=True)
+        if e2 or e3:
+            return None, None, e2 or e3
+        pts = str(o.get("points") or "").strip()
+        pargs = []
+        if pts:
+            try:
+                vals = [float(x) for x in pts.split(",") if x.strip() != ""]
+            except ValueError:
+                return None, None, "points must be a comma-separated list of numbers"
+            if not vals or not all(math.isfinite(x) for x in vals):
+                return None, None, "points must be a comma-separated list of numbers"
+            pargs = ["--points=" + ",".join(repr(x) for x in vals)]
+        return (cmd + pargs + (["--every", str(ev)] if ev is not None else []) + (["--min-fail", str(mf)] if mf is not None else []),
+                str(results / (stem + "_earlywarn.html")), None)
+    if tool == "rollup":
+        by = str(o.get("by") or "slice")
+        mode = str(o.get("mode") or "all")
+        if by not in ("slice", "job") or mode not in ("all", "any"):
+            return None, None, "by must be slice or job; mode must be all or any"
+        cf, e2 = _num_arg(o.get("confidence"), "confidence", 0.5, 1.0, open_hi=True)
+        if e2:
+            return None, None, e2
+        extras = o.get("jobs") or []
+        if not isinstance(extras, list):
+            return None, None, "jobs must be a list of assessment jobs"
+        seen = {str(job_path)}
+        more = []
+        for raw_j in extras:
+            ep, _cfg, e4 = _assess_ctx(raw_j)
+            if e4:
+                return None, None, "%s: %s" % (raw_j, e4)
+            if str(ep) in seen:
+                return None, None, "assessment job listed twice: %s" % ep.name
+            seen.add(str(ep))
+            more.append(str(ep))
+        cmd = (py + [str(job_path)] + more + (["--scenario", scen] if scen else []) + ["--by", by, "--mode", mode]
+               + (["--collected"] if flag("collected") else []) + (["--confidence", repr(cf)] if cf is not None else [])
+               + (["--force"] if flag("force") else []))
+        return cmd, str(results / (stem + "_rollup.html")), None
     raw = o.get("alpha")
     try:
         alpha = 0.05 if raw in (None, "") else float(raw)
@@ -2548,7 +2620,8 @@ def assess_bundles():
 
 @app.route("/api/assess-tool", methods=["POST"])
 def assess_tool():
-    """Queue one assessment tool (sign-off bundle / verify / reduce on cleaned data / cross-site yield / normality) for an
+    """Queue one assessment tool (sign-off bundle / verify / reduce on cleaned data / cross-site yield / normality / pre-test point set / rolled-up yield /
+    yield sensitivity / early-warning margin) for an
     assessment job. Runs on the single worker like every other job; refused while that job is queued or running (a tool reads
     the files the assessment writes). A tool with the same command already queued is re-attached to, not doubled."""
     body = request.get_json(force=True) or {}
@@ -2560,9 +2633,10 @@ def assess_tool():
     cmd, result_html, err = _assess_tool_plan(p, cfg, tool, opts)
     if err:
         return jsonify(error=err), 400
+    busy_paths = {str(p)} | ({str(Path(x)) for x in cmd[2:] if x.endswith("_job.json")} if tool == "rollup" else set())
     with _jobs_lock:
         for jid, j in _jobs.items():
-            if j["path"] == str(p) and j["status"] in ("queued", "running"):
+            if j["path"] in busy_paths and j["status"] in ("queued", "running"):
                 if j.get("action") == "assess_tool" and j.get("cmd") == cmd:
                     return jsonify(job_ids=[jid])
                 return jsonify(error="this assessment job is queued or running (%s) -- wait for it to finish" % j["name"]), 409

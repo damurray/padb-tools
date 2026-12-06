@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-06 (v4.0) - panel 3c: pre-test points, rolled-up yield, sensitivity, early warning
+
+- **Web app panel 3c** now also runs `padb_assess_pretest.py`, `padb_assess_rollup.py`, `padb_assess_sensitivity.py` and `padb_assess_earlywarn.py` as queued jobs (`ASSESS_TOOLS`, `_assess_tool_plan`, `_num_arg` in `padb_web.py`; one row per tool in `index.html`, handlers in `app.js`). Numeric options are range-checked server-side (400, nothing queued); `--points=` is one argument so a negative value is not a flag; rolled-up yield takes extra assessment jobs (each a real assessment job in the Data folder, no duplicates) and is refused while ANY joined job is queued or running.
+- **QA** `qa_webapp_assess_tools` 82 -> 157 (exact command lines, boundaries, refusals, joined-job busy rule, result links, page wiring); 39 mutations, 3 survivors strengthened (empty points list, non-list jobs, jobs sent by the button), none left. P3e now pins the new change handler.
+
 ## 2026-12-05 (v4.0, worklist item 4b) - early-warning margin
 
 - **`padb_assess/earlywarn.py`, `padb_assess_earlywarn.py <job> [--scenario] [--points x1,x2,...] [--every 4] [--min-fail 3] [--out] [--force]`**: per slice, over the units that stay, how well a unit's worst margin at a few screening points (S) predicts its worst margin over the whole sweep (W): Pearson, Spearman (average ranks), the least-squares line with its leave-one-unit-out RMS error, the mean and largest gap S - W (S is never worse than W), and a warning rule "flag when S <= T" with T the largest S among failing units: units flagged, false alarms, leave-one-unit-out catch (T rebuilt without the unit). Screening points are `--points` (data x units, matched to 10 significant digits) or every N-th point of each slice's sweep. Units with no scored screening point are counted apart. Writes `<stem>_earlywarn.csv`, `_earlywarn_units.csv`, `_earlywarn.html`. Describes only; nothing imports it.

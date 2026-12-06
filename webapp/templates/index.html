@@ -178,12 +178,12 @@
         </div>
       </form>
     </details>
-    <details id="assessToolsDetails" title="Tools that work on an assessment you have already run: sign-off bundle, verify a bundle, test-point reduction on the cleaned data, cross-site yield, normality of margins. Each runs in the Running Jobs queue.">
+    <details id="assessToolsDetails" title="Tools that work on an assessment you have already run: sign-off bundle, verify a bundle, test-point reduction on the cleaned data, cross-site yield, normality of margins, pre-test point set, rolled-up yield, yield sensitivity, early-warning margin. Each runs in the Running Jobs queue.">
       <summary><h2>3c. Assessment tools</h2></summary>
       <p class="hint">Pick an existing assessment job (Kind = Assessments), then run a tool. They only <b>read</b> the assessment and its results and write new files beside them; none changes a decision or approves anything. Refused while that assessment is queued or running.</p>
       <div class="toolbar">
         <label title="The assessment job the tools below work on.">Assessment <select id="toolJob"></select></label>
-        <label title="Optional: a scenario name from the job's scenarios file (default: datasheet, else the first). Used by cross-site yield and normality.">Scenario <input type="text" id="toolScenario" placeholder="default" style="width:140px"></label>
+        <label title="Optional: a scenario name from the job's scenarios file (default: datasheet, else the first). Used by every tool below except the bundle, verify and reduce.">Scenario <input type="text" id="toolScenario" placeholder="default" style="width:140px"></label>
       </div>
       <div class="toolbar">
         <strong>Sign-off bundle</strong>
@@ -213,6 +213,37 @@
         <label title="Significance level of the Shapiro-Wilk test (0-1).">Alpha <input type="number" id="toolAlpha" min="0.001" max="0.999" step="0.01" placeholder="0.05" style="width:70px"></label>
         <label title="Replace an existing _normality.csv / .html."><input type="checkbox" id="toolNormForce"> overwrite</label>
         <button type="button" id="toolNormBtn" title="Tests whether each slice's unit worst margins look normal (kept units and all units); Cpk and the margin sample size assume they do.">Normality check</button>
+      </div>
+      <div class="toolbar">
+        <strong>Pre-test points</strong>
+        <label title="Fewest failing units a slice needs before a point set is proposed (default 3).">Min failing units <input type="number" id="toolPtMinFail" min="1" step="1" placeholder="3" style="width:70px"></label>
+        <label title="Optional: test time per point, to turn the saving into seconds.">Seconds per point <input type="number" id="toolPtSec" min="0" step="any" placeholder="none" style="width:80px"></label>
+        <label title="Replace an existing _pretest.csv / _pretest_points.csv / .html."><input type="checkbox" id="toolPtForce"> overwrite</label>
+        <button type="button" id="toolPtBtn" title="Per slice, the few points that would have caught the failing units (greedy cover) with a leave-one-unit-out catch rate. A screen, not a release test.">Pre-test point set</button>
+      </div>
+      <div class="toolbar">
+        <strong>Sensitivity</strong>
+        <label title="Yield to reach or demonstrate, strictly between 0 and 1 (default: the job's target yield).">Target yield <input type="number" id="toolSensTarget" min="0.001" max="0.999" step="0.001" placeholder="job's" style="width:80px"></label>
+        <label title="Replace an existing _sensitivity.csv / _sensitivity_slices.csv / .html."><input type="checkbox" id="toolSensForce"> overwrite</label>
+        <button type="button" id="toolSensBtn" title="Per slice, the yield if each failing kept unit were also removed and if each approved removal were reversed, and the removals needed to reach the target.">Yield sensitivity</button>
+      </div>
+      <div class="toolbar">
+        <strong>Early warning</strong>
+        <label title="Optional: screening points as x values (data units), comma separated. Blank = every N-th point of each slice.">Points <input type="text" id="toolEwPoints" placeholder="every N-th" style="width:140px"></label>
+        <label title="Use every N-th point of each slice's sweep as the screen (default 4). Ignored when Points is filled.">Every <input type="number" id="toolEwEvery" min="1" step="1" placeholder="4" style="width:60px"></label>
+        <label title="Fewest failing units needed for a warning threshold (default 3).">Min failing units <input type="number" id="toolEwMinFail" min="1" step="1" placeholder="3" style="width:70px"></label>
+        <label title="Replace an existing _earlywarn.csv / _earlywarn_units.csv / .html."><input type="checkbox" id="toolEwForce"> overwrite</label>
+        <button type="button" id="toolEwBtn" title="How well the worst margin at a few screening points predicts the unit's final worst margin, with a warning threshold, false alarms and a leave-one-unit-out catch.">Early-warning margin</button>
+      </div>
+      <div class="toolbar">
+        <strong>Rolled-up yield</strong>
+        <label title="Other assessment jobs to roll up WITH the one chosen above (hold Ctrl to pick several); units are joined on the serial number string.">Also include <select id="toolRollJobs" multiple size="3" style="min-width:200px"></select></label>
+        <label title="Count each slice as a test (slice) or each whole job as one test (job).">By <select id="toolRollBy"><option value="slice">slice</option><option value="job">job</option></select></label>
+        <label title="all = only units measured in every test; any = every unit that was measured in at least one."> Units <select id="toolRollMode"><option value="all">in every test</option><option value="any">in any test</option></select></label>
+        <label title="Count units removed by approved decisions as measured (default: removed units are treated as not measured)."><input type="checkbox" id="toolRollCollected"> collected</label>
+        <label title="Interval confidence, from 0.5 up to (not including) 1 (default 0.90).">Confidence <input type="number" id="toolRollConf" min="0.5" max="0.999" step="0.01" placeholder="0.90" style="width:70px"></label>
+        <label title="Replace an existing _rollup.csv / _rollup_units.csv / .html."><input type="checkbox" id="toolRollForce"> overwrite</label>
+        <button type="button" id="toolRollBtn" title="A unit passes only if it passes every test it was measured in; shows the naive product of per-test yields beside it, the only-failure counts and the limiting test.">Rolled-up yield</button>
       </div>
       <span id="toolHint" class="hint"></span>
     </details>

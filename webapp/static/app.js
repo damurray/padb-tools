@@ -928,7 +928,8 @@ async function loadJobs() {
 }
 
 
-// Assessment tools (3c): sign-off bundle, verify, reduce on cleaned data, cross-site yield, normality -- each queued as a job.
+// Assessment tools (3c): sign-off bundle, verify, reduce on cleaned data, cross-site yield, normality, pre-test points, rolled-up yield,
+// yield sensitivity, early-warning margin -- each queued as a job.
 function fillToolJobs() {
   const sel = document.getElementById("toolJob");
   if (!sel) return;
@@ -941,9 +942,24 @@ function fillToolJobs() {
     sel.appendChild(o);
   }
   if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  fillRollJobs();
   const none = !sel.options.length;
-  for (const id of ["toolBundleBtn", "toolVerifyBtn", "toolReduceBtn", "toolSitesBtn", "toolNormBtn"]) document.getElementById(id).disabled = none;
+  for (const id of ["toolBundleBtn", "toolVerifyBtn", "toolReduceBtn", "toolSitesBtn", "toolNormBtn", "toolPtBtn", "toolSensBtn", "toolEwBtn", "toolRollBtn"]) document.getElementById(id).disabled = none;
   loadToolBundles();
+}
+function fillRollJobs() {
+  const sel = document.getElementById("toolRollJobs");
+  if (!sel) return;
+  const keep = new Set([...sel.selectedOptions].map(o => o.value));
+  const main = document.getElementById("toolJob").value;
+  sel.innerHTML = "";
+  for (const j of allJobs.filter(j => j.kind === "assess" && j.path !== main)) {
+    const o = document.createElement("option");
+    o.value = j.path;
+    o.textContent = j.name;
+    o.selected = keep.has(j.path);
+    sel.appendChild(o);
+  }
 }
 async function loadToolBundles() {
   const sel = document.getElementById("toolBundleSel");
@@ -976,12 +992,16 @@ async function runAssessTool(tool, options) {
 }
 const _tv = id => document.getElementById(id).value.trim();
 const _tc = id => document.getElementById(id).checked;
-document.getElementById("toolJob").addEventListener("change", loadToolBundles);
+document.getElementById("toolJob").addEventListener("change", () => { fillRollJobs(); loadToolBundles(); });
 document.getElementById("toolBundleBtn").addEventListener("click", () => runAssessTool("bundle", { pdf: _tc("toolPdf"), strict: _tc("toolStrict"), force: _tc("toolBundleForce") }));
 document.getElementById("toolVerifyBtn").addEventListener("click", () => runAssessTool("verify", { bundle: _tv("toolBundleSel") }));
 document.getElementById("toolReduceBtn").addEventListener("click", () => runAssessTool("reduce", { allow_stale: _tc("toolStale") }));
 document.getElementById("toolSitesBtn").addEventListener("click", () => runAssessTool("sites", { scenario: _tv("toolScenario"), primary: _tv("toolPrimary"), force: _tc("toolSitesForce") }));
 document.getElementById("toolNormBtn").addEventListener("click", () => runAssessTool("normality", { scenario: _tv("toolScenario"), alpha: _tv("toolAlpha"), force: _tc("toolNormForce") }));
+document.getElementById("toolPtBtn").addEventListener("click", () => runAssessTool("pretest", { scenario: _tv("toolScenario"), min_fail: _tv("toolPtMinFail"), seconds_per_point: _tv("toolPtSec"), force: _tc("toolPtForce") }));
+document.getElementById("toolSensBtn").addEventListener("click", () => runAssessTool("sensitivity", { scenario: _tv("toolScenario"), target_yield: _tv("toolSensTarget"), force: _tc("toolSensForce") }));
+document.getElementById("toolEwBtn").addEventListener("click", () => runAssessTool("earlywarn", { scenario: _tv("toolScenario"), points: _tv("toolEwPoints"), every: _tv("toolEwEvery"), min_fail: _tv("toolEwMinFail"), force: _tc("toolEwForce") }));
+document.getElementById("toolRollBtn").addEventListener("click", () => runAssessTool("rollup", { scenario: _tv("toolScenario"), jobs: [...document.getElementById("toolRollJobs").selectedOptions].map(o => o.value), by: _tv("toolRollBy"), mode: _tv("toolRollMode"), collected: _tc("toolRollCollected"), confidence: _tv("toolRollConf"), force: _tc("toolRollForce") }));
 
 // ---- jobs table: find / chips / grouping (display only; never touches job files) ----
 const JOB_CHIPS = {

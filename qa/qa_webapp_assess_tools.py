@@ -196,6 +196,90 @@ def main():
           client.post("/api/assess-tool", json={"path": str(job), "tool": "reduce", "options": "x"}).status_code == 200)
     wait(list(padb_web._jobs)[-1])
 
+    # ------------------------------------------------------------------ pre-test / sensitivity / early warning / rolled-up yield
+    for k, f in (("pretest", "padb_assess_pretest.py"), ("sensitivity", "padb_assess_sensitivity.py"),
+                 ("earlywarn", "padb_assess_earlywarn.py"), ("rollup", "padb_assess_rollup.py")):
+        tools[k] = str(HERE / f)
+    second = _TMP / "second_assess_job.json"
+    second.write_text(job.read_text(encoding="utf-8"), encoding="utf-8")
+    third = _TMP / "third_assess_job.json"
+    third.write_text(job.read_text(encoding="utf-8"), encoding="utf-8")
+    code, j, st, calls = run_ok("pretest")
+    check("N1 pretest with no options: just the job", code == 200 and calls == [[py, tools["pretest"], str(job)]], (code, calls))
+    code, j, st, calls = run_ok("pretest", scenario="s one", min_fail="5", seconds_per_point="2.5", force=True)
+    check("N2 pretest with every option: --scenario, --force, --min-fail, --seconds-per-point; scenario is ONE argument",
+          calls == [[py, tools["pretest"], str(job), "--scenario", "s one", "--force", "--min-fail", "5", "--seconds-per-point", "2.5"]], calls)
+    code, j, st, calls = run_ok("sensitivity")
+    check("N3 sensitivity with no options: just the job", calls == [[py, tools["sensitivity"], str(job)]], calls)
+    code, j, st, calls = run_ok("sensitivity", scenario="datasheet", target_yield="0.95", force=True)
+    check("N4 sensitivity with every option", calls == [[py, tools["sensitivity"], str(job), "--scenario", "datasheet", "--force", "--target-yield", "0.95"]], calls)
+    code, j, st, calls = run_ok("earlywarn")
+    check("N5 earlywarn with no options: just the job", calls == [[py, tools["earlywarn"], str(job)]], calls)
+    code, j, st, calls = run_ok("earlywarn", scenario="datasheet", points="100, 480.5", every="2", min_fail="4", force=True)
+    check("N6 earlywarn with every option: points joined as ONE --points= argument, then --every, --min-fail",
+          calls == [[py, tools["earlywarn"], str(job), "--scenario", "datasheet", "--force", "--points=100.0,480.5", "--every", "2", "--min-fail", "4"]], calls)
+    code, j, st, calls = run_ok("earlywarn", points="-5,3")
+    check("N7 a negative first point cannot be read as a flag (--points=-5.0,3.0)", calls == [[py, tools["earlywarn"], str(job), "--points=-5.0,3.0"]], calls)
+    code, j, st, calls = run_ok("rollup")
+    check("N8 rollup with no options: job, --by slice, --mode all", calls == [[py, tools["rollup"], str(job), "--by", "slice", "--mode", "all"]], calls)
+    code, j, st, calls = run_ok("rollup", scenario="datasheet", jobs=[str(second), str(third)], by="job", mode="any", collected=True, confidence="0.95", force=True)
+    check("N9 rollup with every option: the extra jobs follow the job in the order given, then the options",
+          calls == [[py, tools["rollup"], str(job), str(second), str(third), "--scenario", "datasheet", "--by", "job", "--mode", "any", "--collected", "--confidence", "0.95", "--force"]], calls)
+    for tool_, opt_, vals in (("pretest", "min_fail", ("0", "x", "2.5", "-1")), ("pretest", "seconds_per_point", ("0", "-1", "abc", "nan", "inf")),
+                              ("sensitivity", "target_yield", ("0", "1", "1.5", "abc", "nan", "-0.2")),
+                              ("earlywarn", "every", ("0", "x", "1.5")), ("earlywarn", "min_fail", ("0", "y")),
+                              ("earlywarn", "points", ("a,b", "nan", "inf", "1,,x")),
+                              ("rollup", "confidence", ("0.4", "1", "1.5", "abc", "nan")), ("rollup", "by", ("x", "slices")), ("rollup", "mode", ("x", "both"))):
+        for v in vals:
+            r = post(job, tool_, **{opt_: v})
+            check("N10 %s refuses %s=%r (400, nothing queued)" % (tool_, opt_, v), r.status_code == 400 and "error" in r.get_json(), (r.status_code, r.get_json()))
+    for tool_ in ("pretest", "sensitivity", "earlywarn", "rollup"):
+        for f_, v in (("scenario", "--force"), ("scenario", "a\nb")):
+            r = post(job, tool_, **{f_: v})
+            check("N11 %s refuses a flag-looking / multi-line scenario" % tool_, r.status_code == 400, (r.status_code, r.get_json()))
+    check("N11b rollup boundary: confidence 0.5 is accepted, 0.999 is accepted",
+          all(post(job, "rollup", confidence=c).status_code == 200 for c in ("0.5", "0.999")))
+    wait(list(padb_web._jobs)[-1])
+    check("N11c pretest min_fail 1 and sensitivity target 0.001 / 0.999 are accepted (the open ends are exclusive, not tighter)",
+          post(job, "pretest", min_fail="1").status_code == 200 and post(job, "sensitivity", target_yield="0.001").status_code == 200 and post(job, "sensitivity", target_yield="0.999").status_code == 200)
+    wait(list(padb_web._jobs)[-1])
+    for bad_jobs, why in (("x", "not a list"), ([str(job)], "the chosen job listed again"), ([str(second), str(second)], "a job twice"),
+                          ([str(plot)], "a plot job"), ([str(_TMP / "missing_assess_job.json")], "a missing file"), ([str(HERE / "qa" / "assess_fixtures.py")], "a file outside the job set")):
+        r = post(job, "rollup", jobs=bad_jobs)
+        check("N12 rollup refuses extra jobs: %s" % why, r.status_code == 400 and "error" in r.get_json(), (r.status_code, r.get_json()))
+    html_ = (WEBAPP / "templates" / "index.html").read_text(encoding="utf-8")
+    js_ = (WEBAPP / "static" / "app.js").read_text(encoding="utf-8")
+    for pv in (",", " , ,"):
+        r = post(job, "earlywarn", points=pv)
+        check("N12b earlywarn refuses a points list with no numbers in it (%r)" % pv, r.status_code == 400 and "error" in r.get_json(), (r.status_code, r.get_json()))
+    for jv in (5, True, {"a": 1}):
+        r = post(job, "rollup", jobs=jv)
+        check("N12c rollup refuses jobs=%r (not a list) with a 400, not a server error" % (jv,), r.status_code == 400 and "error" in r.get_json(), (r.status_code, r.get_data()[:200]))
+    rl = [ln for ln in js_.splitlines() if 'runAssessTool("rollup"' in ln]
+    check("N12d the rolled-up-yield button sends the ticked jobs from the list and every one of its options",
+          len(rl) == 1 and all(x in rl[0] for x in ('jobs: [...document.getElementById("toolRollJobs").selectedOptions].map(o => o.value)', "toolRollBy", "toolRollMode", "toolRollCollected", "toolRollConf", "toolRollForce", "toolScenario")), rl)
+    padb_web._jobs["__busy2"] = {"status": "running", "path": str(second), "name": "other assessment run", "log": []}
+    r = post(job, "rollup", jobs=[str(second)])
+    check("N13 rollup is refused (409) while one of the JOINED assessments is running", r.status_code == 409 and "queued or running" in r.get_json()["error"], (r.status_code, r.get_json()))
+    r = post(job, "pretest")
+    check("N14 ...but a single-job tool on the chosen job is not blocked by the other job's run", r.status_code == 200, (r.status_code, r.get_json()))
+    wait(r.get_json()["job_ids"][0])
+    del padb_web._jobs["__busy2"]
+    for k_, label in (("pretest", "pretest"), ("sensitivity", "sensitivity"), ("earlywarn", "earlywarn"), ("rollup", "rollup")):
+        (results / ("assess_fixture_%s.html" % label)).write_text("<html>%s-PAGE</html>" % label.upper(), encoding="utf-8")
+        code, j, st, calls = run_ok(k_, force=True)
+        page = client.get(st["result_index_url"]) if st.get("result_index_url") else None
+        check("N15 %s: the finished job links its own page, served by the app" % k_, page is not None and page.status_code == 200 and (label.upper() + "-PAGE").encode() in page.data, st)
+    code, j, st, calls = run_ok("rollup", jobs=[str(second)])
+    check("N16 the job entry for a rollup is named '<job> -- Rolled-up yield'", padb_web._jobs[j["job_ids"][0]]["name"] == "%s -- Rolled-up yield" % job.name)
+    # the page: every control exists and is wired
+    ids_ = ("toolPtBtn", "toolPtMinFail", "toolPtSec", "toolPtForce", "toolSensBtn", "toolSensTarget", "toolSensForce", "toolEwBtn", "toolEwPoints",
+            "toolEwEvery", "toolEwMinFail", "toolEwForce", "toolRollBtn", "toolRollJobs", "toolRollBy", "toolRollMode", "toolRollCollected", "toolRollConf", "toolRollForce")
+    check("N17 every new control id is in the page and used by app.js", all(('id="%s"' % i) in html_ and i in js_ for i in ids_), [i for i in ids_ if ('id="%s"' % i) not in html_ or i not in js_])
+    check("N18 each button posts its own tool name", all(('runAssessTool("%s"' % n_) in js_ for n_ in ("pretest", "sensitivity", "earlywarn", "rollup")))
+    check("N19 the buttons are disabled with no assessment job (in the same list as the older tools)", all(('"%s"' % i) in js_[js_.index("function fillToolJobs"):js_.index("async function loadToolBundles")] for i in ("toolPtBtn", "toolSensBtn", "toolEwBtn", "toolRollBtn")))
+    check("N20 the extra-jobs list leaves out the chosen job (it cannot be joined with itself)", "j.path !== main" in js_)
+
     # ------------------------------------------------------------------ queue rules
     padb_web._jobs["__busy"] = {"status": "running", "path": str(job), "name": "assessment run", "log": []}
     r = post(job, "reduce")
@@ -298,7 +382,7 @@ def main():
     body_ = js[js.index("async function runAssessTool"):js.index("const _tv")]
     check("P3d runAssessTool sends the chosen job path, polls every queued job and scrolls to the first", "body: JSON.stringify({ path, tool, options })" in body_
           and "startPolling(id)" in body_ and "scrollJobStatusIntoView(data.job_ids[0])" in body_ and "const path = document.getElementById(\"toolJob\").value" in body_, body_[:300])
-    check("P3e changing the assessment job reloads its bundle list", 'getElementById("toolJob").addEventListener("change", loadToolBundles)' in js)
+    check("P3e changing the assessment job reloads its bundle list and the rolled-up-yield job list", 'getElementById("toolJob").addEventListener("change", () => { fillRollJobs(); loadToolBundles(); })' in js)
     wired = [i for i in ("toolBundleBtn", "toolVerifyBtn", "toolReduceBtn", "toolSitesBtn", "toolNormBtn") if 'getElementById("%s").addEventListener("click"' % i in js]
     check("P4 every tool button has a click handler", len(wired) == 5, wired)
     for tool in ("bundle", "verify", "reduce", "sites", "normality"):
