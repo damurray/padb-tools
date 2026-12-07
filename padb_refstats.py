@@ -409,6 +409,17 @@ function applyFilters(rows){
 var _PASS={P:1,PASS:1,PASSED:1,'1':1,TRUE:1,OK:1,GOOD:1,Y:1,YES:1};
 var _FAIL={F:1,FAIL:1,FAILED:1,'0':1,FALSE:1,BAD:1,N:1,NO:1};
 function _ovr(id){var e=document.getElementById(id);if(!e)return null;var v=parseFloat(e.value);return isNaN(v)?null:v;}
+/* A percentage with enough decimals to be read: 4 failures in 19,287 points is 0.021%, which one decimal showed as "0.0%" (David 2026-12-07).
+   Big values keep one decimal; below 10% the decimals grow until two significant figures show; tiny non-zero values read "<0.001"; an exact zero is "0.0". */
+function _pctTxt(x){
+  if(x==null||isNaN(x)) return '—';
+  if(x===0) return '0.0';
+  var a=Math.abs(x);
+  if(a>=10) return x.toFixed(1);
+  if(a>=1) return x.toFixed(2);
+  if(a>=0.001) return x.toFixed(Math.min(4,Math.ceil(-Math.log10(a))+1));
+  return (x<0?'-':'')+'<0.001';
+}
 function _pfMode(rows){
   // decide which source to use across the filtered set (consistent per view)
   if(STATUS_COL){var p=0,f=0,u=0;rows.forEach(function(r){var raw=r[STATUS_COL];if(raw==null||raw==='')return;
@@ -540,9 +551,9 @@ function _refImpactRefresh(){
     var tot=pass+fail; return {n:set.length,pass:pass,fail:fail,fpct:tot?100*fail/tot:0,
       out:(st.out||0),outpct:st.n?100*(st.out||0)/st.n:0,mean:st.mean,med:st.med,sd:st.sd};}
   var A=ov(rows),B=ov(kept);
-  function d1(x){return (x==null||isNaN(x))?'—':x.toFixed(1);}
+  function d1(x){return _pctTxt(x);}
   function dlt(a2,b2,dec,pct){ if(a2==null||b2==null||isNaN(a2)||isNaN(b2))return '';
-    var d=b2-a2; var s=(d>0?'+':'')+d.toFixed(dec==null?4:dec)+(pct?'%':'');
+    var d=b2-a2; var s=(d>0?'+':'')+(pct?_pctTxt(d):d.toFixed(dec==null?4:dec))+(pct?'%':'');
     return '<span style="color:'+(Math.abs(d)<1e-9?'#999':(d>0?'#c04000':'#1a7d3c'))+'">'+s+'</span>';}
   var nRemDuts=Object.keys(remDuts).length;
   var h='<div style="font-size:12px;margin:2px 0 6px">Would remove <b>'+nRemDuts+'</b> DUT'+(nRemDuts!==1?'s':'')+
@@ -585,7 +596,7 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
   // ---- Overall ----
   var pass=0,fail=0,unk=0;
   if(mode)rows.forEach(function(r){var v=_pf(r,mode);if(v==='P')pass++;else if(v==='F')fail++;else unk++;});
-  var tot=pass+fail,fpct=tot?(100*fail/tot).toFixed(1):'0.0';
+  var tot=pass+fail,fpct=tot?_pctTxt(100*fail/tot):'0.0';
   var oh='<table class="stbl ov">';
   function orow(k,v){return '<tr><td class="k" style="color:#555">'+k+'</td><td class="k" style="font-weight:600">'+v+'</td></tr>';}
   oh+=orow('Total points (filtered)',rows.length.toLocaleString());
@@ -594,7 +605,7 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
     if(unk)oh+=orow('Status not recognized',unk.toLocaleString());
     oh+=orow('Pass/Fail source',_pfSourceLabel(mode));}
   else oh+=orow('Pass/Fail','<span style="color:#a05000">no status field and no limits — set an override limit</span>');
-  oh+=orow('Outliers (1.5×IQR)',st.n?(st.out.toLocaleString()+' ('+(100*st.out/st.n).toFixed(1)+'%)'):'—');
+  oh+=orow('Outliers (1.5×IQR)',st.n?(st.out.toLocaleString()+' ('+_pctTxt(100*st.out/st.n)+'%)'):'—');
   oh+=orow('Value min / mean / median / max',_fmt(st.min)+' / '+_fmt(st.mean)+' / '+_fmt(st.med)+' / '+_fmt(st.max));
   oh+=orow('Std dev',_fmt(st.sd));
   oh+='</table>';
@@ -632,7 +643,7 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
   gkeys.forEach(function(k){var g=groups[k],s=_stats(g.vals);
     th+='<tr><td class="k">'+k+'</td><td>'+s.n+'</td><td>'+_fmt(s.mean)+'</td><td>'+_fmt(s.sd)+'</td>'+
       '<td>'+_fmt(s.med)+'</td><td>'+_fmt(s.min)+'</td><td>'+_fmt(s.max)+'</td><td>'+(s.out||0)+'</td>'+
-      (mode?('<td'+(g.fail>0?' class="fail"':'')+'>'+g.fail+'</td><td>'+(g.rows?(100*g.fail/g.rows).toFixed(1):'0.0')+'%</td>'):'')+'</tr>';});
+      (mode?('<td'+(g.fail>0?' class="fail"':'')+'>'+g.fail+'</td><td>'+(g.rows?_pctTxt(100*g.fail/g.rows):'0.0')+'%</td>'):'')+'</tr>';});
   th+='</tbody></table>';
   document.getElementById('grouptbl').innerHTML=th;
   // ---- Value distribution (pass/fail-coloured overlay when a mode exists) ----

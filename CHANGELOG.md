@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-07 (v4.0) - lock panel collapses; env_coverage says when it has no data; reference percentages readable
+
+- **Lock / Global Filter panel collapses** (shared `_LOCK_JS`, so every view and the reference view): an arrow folds it to one line, remembered for every view (`localStorage` `padb_v2_lock_collapsed`, default expanded). The collapsed line still shows Locked, the Global Filter count and INSPECT, because that status is what explains an empty plot. Pinned by `qa_regressions.test_lock_bar_collapse` and `qa_truth` TR-LOCKBAR (real browser).
+- **env_coverage** now says when there is no usable environmental data: no unit measured at both Room and another temperature (names the Room units and the units with no Room data; `EC_DIAG` embedded at build), no non-Room temperature ticked, no conditions selected, or filters that leave fewer than two units. `qa_regressions.test_env_coverage_no_data_note`.
+- **Reference page percentages** no longer round 4 failures in 19,287 points to "0.0%": `_pctTxt` (one decimal at 10% and up, two from 1%, then two significant figures, "<0.001" for tiny non-zero). Fail %, outlier %, overview and per-group percentages. `qa_regressions.test_reference_percent_has_enough_decimals`.
+- qa_regressions 797, qa_truth 320. Nine deliberate breakages of the new code are caught by the pins.
+
 ## 2026-12-07 (v4.0) - summary page: one legend dropdown
 
 - The Summary page showed two legend-position dropdowns: its own (Inside / Right / Below / Hidden) and the shared Right / Below one every view gets (`_LEGEND_JS`). They fought: the shared one won whenever it said Below, and its choice is remembered across views. A page that owns its legend control (`sum_legend_pos`) now gets no shared selector and the shared Plotly wrapper stands down; all other views are unchanged. `qa_regressions.test_summary_has_one_legend_dropdown`. Checked in a browser: summary has one dropdown and ignores a stale shared "Below"; scatter still has the shared one.

@@ -4077,6 +4077,81 @@ def test_summary_has_one_legend_dropdown() -> None:
           src.count('id="sum_legend_pos"') == 1)
 
 
+def test_lock_bar_collapse() -> None:
+    """The floating lock / Global Filter panel collapses (2026-12-07, David: it is often in the way and dragging is not enough). One remembered
+    setting for every view; the collapsed line keeps showing lock / Global Filter count / INSPECT (that status is what explains an empty plot, so it is
+    never hidden); a fresh page starts expanded so nothing changes until the user collapses it. The shared _LOCK_JS is what every view and the
+    reference view embed, so one source pin covers all of them."""
+    js = pp._LOCK_JS
+    check("lock bar: collapse state is one remembered setting, default expanded",
+          "function PADB_lockCollapsed(){ try{ return localStorage.getItem('padb_v2_lock_collapsed')==='1'; }catch(e){ return false; } }" in js
+          and "function PADB_lockToggleCollapse()" in js)
+    check("lock bar: arrow toggle rendered; collapsed line keeps lock, GF count and INSPECT visible",
+          'class="padb_lock_tog"' in js and "if(PADB_lockCollapsed()){" in js and "if(_gf&&_gf.pts>0){ var _ci=" in js and "GF '+_gf.pts+(_ci?" in js
+          and "INSPECT':''" in js and "Locked</span>" in js)
+    check("lock bar: re-render keeps the last report so toggling does not lose the 'applied N' badge",
+          "window._padbLockLastRep=rep;" in js and "PADB_lockRenderBar(window._padbLockLastRep)" in js)
+    check("lock bar: the reference view embeds the same shared script",
+          "_LOCK_JS" in Path(rf.__file__).read_text(encoding="utf-8"))
+
+
+def test_env_coverage_no_data_note() -> None:
+    """Environmental coverage must say when there is no usable environmental data (2026-12-07, David-reported). Every dEnv value is a unit's value at
+    a temperature minus the SAME unit's Room value, so a dataset whose 0C/55C units were never measured at Room has nothing to show, and the page used
+    to draw an empty plot with no reason. The build embeds EC_DIAG (Room units, units with no Room data, pair count); the page shows a note naming
+    them, and a second note when the current filters leave nothing. Teeth: no-overlap data -> pairs 0 and the right unit lists; overlapping data
+    -> pairs > 0 (the page would not claim 'no data'); the note is wired into updateSummaryBar."""
+    import csv as _csv, json as _json, re as _re
+    import padb_v2 as _v2
+
+    def _build(td, name, room_units, env_units):
+        p = Path(td) / (name + ".csv")
+        with p.open("w", newline="") as f:
+            w = _csv.writer(f)
+            w.writerow(["Test Step", "Frequency (MHz)", "Power (dBc)", "Group"])
+            for sn in room_units:
+                for fr in (100.0, 200.0):
+                    w.writerow(["Room", fr, -60.0, f"HarmonicNumber: 2  Serial Number: {sn}"])
+            for sn in env_units:
+                for ts in ("0.0 Deg C", "55.0 Deg C"):
+                    for fr in (100.0, 200.0):
+                        w.writerow([ts, fr, -58.0, f"HarmonicNumber: 2  Serial Number: {sn}"])
+        out = Path(td) / (name + ".html")
+        _v2.render_env_coverage(_v2.load_scatter(p, {}), {"y_label": "P", "title_prefix": "T", "results_dir": name}, out)
+        h = out.read_text(encoding="utf-8")
+        return h, _json.loads(_re.search(r"var EC_DIAG=(\{.*?\});", h, _re.S).group(1))
+
+    with tempfile.TemporaryDirectory() as td:
+        h1, d1 = _build(td, "none", ["R1", "R2"], ["E1"])
+        check("env note: no-overlap data -> zero pairs, Room units and the unit with no Room data named",
+              d1["pairs"] == 0 and d1["room_units"] == ["R1", "R2"] and d1["no_room_units"] == ["E1"]
+              and len(d1["all_temps"]) == 2, d1)
+        h2, d2 = _build(td, "ok", ["R1", "R2", "R3"], ["R1", "R2"])
+        check("env note: overlapping data -> pairs counted, so the page would not claim 'no data'",
+              d2["pairs"] == 8 and d2["no_room_units"] == [] and d2["temps"]["0°C"]["both"] == ["R1", "R2"], d2)
+        check("env note: function present and called from updateSummaryBar with the usable flag",
+              "function _ecEnvNote(selConds,anyUsable,selTemps)" in h1 and "try{_ecEnvNote(selConds,anyUsable,selTemps);}catch(e){}" in h1
+              and "anyUsable=true" in h1)
+        check("env note: names the three causes (no pairs in data, no temperature ticked, filters leave nothing)",
+              "No usable environmental data in this dataset." in h1 and "no non-Room temperature is ticked" in h1
+              and "leave fewer than two units measured at both Room and" in h1)
+
+
+def test_reference_percent_has_enough_decimals() -> None:
+    """The reference page printed 4 failures in 19,287 points as '0.0%' (2026-12-07, David-reported): one decimal cannot show 0.021%. Every percentage
+    now goes through _pctTxt (>=10 one decimal, 1-10 two, below that decimals grow to two significant figures, tiny non-zero '<0.001', exact zero
+    '0.0'). Teeth: no percentage on the page still uses a fixed toFixed(1); the formatter has all its branches. (Values checked in a browser.)"""
+    js = rf._REF_STATS_JS
+    check("reference %: formatter has every branch",
+          "function _pctTxt(x){" in js and "if(a>=10) return x.toFixed(1);" in js and "if(a>=1) return x.toFixed(2);" in js
+          and "Math.ceil(-Math.log10(a))+1" in js and "'<0.001'" in js and "if(x===0) return '0.0';" in js)
+    check("reference %: Fail %, outlier %, overview and per-group percentages all use it",
+          "function d1(x){return _pctTxt(x);}" in js and "_pctTxt(100*fail/tot)" in js and "_pctTxt(100*st.out/st.n)" in js
+          and "_pctTxt(100*g.fail/g.rows)" in js and "_pctTxt(d):d.toFixed" in js)
+    check("reference %: no fixed one-decimal percentage is left",
+          ".toFixed(1)+'%" not in js and "(100*fail/tot).toFixed(1)" not in js and "(100*g.fail/g.rows).toFixed(1)" not in js)
+
+
 def main() -> None:
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -4147,6 +4222,7 @@ def main() -> None:
                test_lock_passfail_verdict_conflict_guard,
                test_set_filter_as_gf_respects_passfail,
                test_distribution_delta_no_pairs_note, test_summary_has_one_legend_dropdown,
+               test_lock_bar_collapse, test_env_coverage_no_data_note, test_reference_percent_has_enough_decimals,
                test_plotly_api_lint_and_render_guards, test_jsrules_behavioral_gate_present):
         try:
             fn()

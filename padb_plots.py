@@ -4322,7 +4322,17 @@ function PADB_lockExport(){ var o=PADB_lockGet(); if(!o){alert('No locked filter
   var a=document.createElement('a'); a.href=url; a.download='padb_locked_filters.json'; document.body.appendChild(a); a.click();
   document.body.removeChild(a); URL.revokeObjectURL(url); }
 function PADB_lockImport(file){ var r=new FileReader(); r.onload=function(){ try{ var o=JSON.parse(r.result); PADB_lockSet(o); PADB_lockApply(); }catch(e){ alert('Could not read locked-filters file: '+e); } }; r.readAsText(file); }
+/* Collapse (David 2026-12-07: the panel is often in the way and dragging it is not enough). One setting for every view, remembered in
+   localStorage 'padb_v2_lock_collapsed' ('1' = collapsed; default EXPANDED so nothing changes until the user collapses it). Collapsed, the panel
+   is one line that still SHOWS the state -- lock saved, Global Filter count, INSPECT -- because the GF status is what explains a plot that looks
+   empty, so it is never hidden outright. Click the line or the arrow to expand. */
+function PADB_lockCollapsed(){ try{ return localStorage.getItem('padb_v2_lock_collapsed')==='1'; }catch(e){ return false; } }
+function PADB_lockToggleCollapse(){
+  try{ localStorage.setItem('padb_v2_lock_collapsed',PADB_lockCollapsed()?'0':'1'); }catch(e){}
+  PADB_lockRenderBar(window._padbLockLastRep);
+}
 function PADB_lockRenderBar(rep){
+  window._padbLockLastRep=rep;
   var bar=document.getElementById('padb_lock_bar');
   if(!bar){ bar=document.createElement('div'); bar.id='padb_lock_bar';
     bar.style.cssText='position:fixed;top:6px;right:6px;z-index:9000;max-width:44vw;font:12px system-ui,Segoe UI,sans-serif;'+
@@ -4395,12 +4405,22 @@ function PADB_lockRenderBar(rep){
       '<span onclick="PADB_gfClearAll()" title="Clear the ENTIRE Global Filter for this test -- every view updates. Cannot be undone; Export from the boxplot first if unsure." style="'+btn+';color:#b00">Clear GF</span>'+
       '</div>';
   }
+  if(PADB_lockCollapsed()){
+    var _cp=[];
+    if(o) _cp.push('<span style="font-weight:700;color:#0b60c0">🔒 Locked</span>'+(rep&&rep.unapplied?' <span style="color:#999">(not applied)</span>':''));
+    if(_gf&&_gf.pts>0){ var _ci=(typeof GF_MODE_KEY!=='undefined')&&((localStorage.getItem(GF_MODE_KEY)||'exclude')==='focus');
+      _cp.push('<span style="font-weight:700;color:'+(_ci?'#0044aa':'#900')+'">🌐 GF '+_gf.pts+(_ci?' — INSPECT':'')+'</span>'); }
+    if(typeof PADB_limovGet==='function'&&PADB_limovGet()) _cp.push('<span style="color:#7a5200">✎ limit overrides</span>');
+    html='<span onclick="PADB_lockToggleCollapse()" title="Click to expand the lock / Global Filter panel" style="cursor:pointer">'+(_cp.length?_cp.join(' &middot; '):'Filters')+'</span>';
+  }
   // keep the hidden import input
   var imp=document.getElementById('padb_lock_import');
   /* Grip handle to drag the panel out of the way of filter controls. */
   var _grip='<span class="padb_lock_drag" title="Drag to move this panel" '+
     'style="cursor:move;user-select:none;color:#94a3b8;margin-right:5px;font-size:13px">⠿</span>';
-  bar.innerHTML=_grip+html; if(imp) bar.appendChild(imp); else {
+  var _tog='<span class="padb_lock_tog" onclick="PADB_lockToggleCollapse()" title="'+(PADB_lockCollapsed()?'Expand':'Collapse')+' this panel (remembered for every view)" '+
+    'style="cursor:pointer;user-select:none;color:#64748b;margin-right:6px;font-size:12px">'+(PADB_lockCollapsed()?'&#9656;':'&#9662;')+'</span>';
+  bar.innerHTML=_grip+_tog+html; if(imp) bar.appendChild(imp); else {
     var i2=document.createElement('input'); i2.type='file'; i2.accept='.json,application/json'; i2.id='padb_lock_import'; i2.style.display='none';
     i2.addEventListener('change',function(){ if(this.files&&this.files[0]) PADB_lockImport(this.files[0]); this.value=''; }); bar.appendChild(i2);
   }
@@ -12938,13 +12958,47 @@ function saveCSV(){
   var a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download=EC_TITLE.replace(/[^a-z0-9_\-]/gi,'_')+'.csv';a.click();
 }
+/* Say so when there is no usable environmental data for what is on screen. Every dE value needs the SAME unit at Room and at the other temperature,
+   so the page can be empty for a reason the user cannot see: the data has no such unit (build-time EC_DIAG), no non-Room temperature is ticked, or the
+   current filters (conditions / serials / frequency range / Global Filter) leave fewer than two units. */
+function _ecEnvNote(selConds,anyUsable,selTemps){
+  var note=document.getElementById('ec_env_note');
+  if(!note){ var sb=document.getElementById('ec_summary_bar'); if(sb&&sb.parentNode){
+    note=document.createElement('div'); note.id='ec_env_note';
+    note.style.cssText='font-size:12px;color:#b02a37;margin:3px 0;padding:4px 14px;background:#fff3f3;border:1px solid #f0c4c4;border-radius:4px;line-height:1.4';
+    sb.parentNode.insertBefore(note,sb); } }
+  if(!note) return;
+  var msg='';
+  if(!anyUsable){
+    var dg=(typeof EC_DIAG!=='undefined')?EC_DIAG:null;
+    function lst(a){return a.length?(a.length>6?a.slice(0,6).join(', ')+' +'+(a.length-6)+' more':a.join(', ')):'none';}
+    var nonRoomSel=(selTemps||[]).filter(function(t){return t!=='Room';});
+    if(dg&&!(dg.all_temps||[]).length){
+      msg='&#9888; <b>No environmental data.</b> This data has only Room measurements; environmental coverage compares each temperature with Room.';
+    } else if(dg&&dg.pairs===0){
+      msg='&#9888; <b>No usable environmental data in this dataset.</b> Each &Delta;Env value is a unit&rsquo;s value at a temperature minus the SAME unit&rsquo;s Room value, so a unit must be measured at Room and at that temperature. Room units: '+lst(dg.room_units)+'.';
+      Object.keys(dg.temps||{}).forEach(function(t){ msg+=' '+t+' units: '+lst(dg.temps[t].units)+' (none measured at Room).'; });
+      if((dg.no_room_units||[]).length) msg+=' Units with no Room measurement: '+lst(dg.no_room_units)+'.';
+      (dg.all_temps||[]).forEach(function(t){ if(!(dg.temps||{})[t]) msg+=' '+t+': no unit has data at both this temperature and Room.'; });
+      msg+=' Extract Room and the other temperatures for the same units.';
+    } else if(!nonRoomSel.length){
+      msg='&#9888; <b>No usable environmental data for these settings:</b> no non-Room temperature is ticked. Tick a temperature to compare with Room.';
+    } else if(!selConds.length){
+      msg='&#9888; <b>No usable environmental data for these settings:</b> no conditions are selected.';
+    } else {
+      msg='&#9888; <b>No usable environmental data for these settings.</b> The current filters (conditions, serials, frequency range, Global Filter) leave fewer than two units measured at both Room and '+nonRoomSel.join(' / ')+'. Widen the range, re-tick conditions or serials, or use Reset.';
+    }
+  }
+  note.innerHTML=msg; note.style.display=msg?'':'none';
+}
 function updateSummaryBar(selConds){
   var el=document.getElementById('ec_summary_bar');
   if(!el) return;
   var params=getParams();var fr=getFreqRange();var selTemps=getSelectedTemps();
-  var maxUde=null,maxLde=null,minTtu=null,minTtl=null;
+  var maxUde=null,maxLde=null,minTtu=null,minTtl=null,anyUsable=false;
   selConds.forEach(function(cd){
     var st=computeStats(cd,params,fr,selTemps);
+    if(st.ude.some(function(v){return v!==null;})||st.lde.some(function(v){return v!==null;})) anyUsable=true;
     st.ude.forEach(function(v){if(v!==null&&(maxUde===null||v>maxUde))maxUde=v;});
     st.lde.forEach(function(v){if(v!==null&&(maxLde===null||v>maxLde))maxLde=v;});
     st.ttu.forEach(function(v){if(v!==null&&(minTtu===null||v<minTtu))minTtu=v;});
@@ -12960,6 +13014,7 @@ function updateSummaryBar(selConds){
   if(minTtl!==null) parts.push('<span class="smry-item"><span class="smry-lbl">Min TTL:</span>'
     +'<span class="smry-val">'+minTtl.toFixed(4)+'</span></span>');
   el.innerHTML=parts.join('');
+  try{_ecEnvNote(selConds,anyUsable,selTemps);}catch(e){}
 }
 /* Group a sorted {x,y} spec-point array into contiguous frequency segments of
    constant value -- shared verbatim with the scatter/distribution/boxplot/
@@ -14018,9 +14073,32 @@ def _build_env_coverage_html(
     )
 
     _freq_vals_js = json.dumps(sorted(set(freq_vals))) if freq_vals else "[]"
+    # Why the page can have no usable environmental data (shown on the page): every
+    # Delta-Env value is a unit's value at a temperature MINUS the SAME unit's Room value,
+    # so a unit has to be measured at Room AND at that temperature. Count them here, from
+    # the data as built (before any filter), so the page can name what is missing.
+    _ec_room_units, _ec_temp_units, _ec_pairs = set(), {}, 0
+    for _cd in env_data:
+        for _d in _cd["duts"].values():
+            _sn = str(_d.get("serial") or "")
+            if any(v is not None for v in (_d.get("room") or [])):
+                _ec_room_units.add(_sn)
+            for _t, _dv in (_d.get("deltas") or {}).items():
+                _n = sum(1 for v in _dv if v is not None)
+                if _n:
+                    _ec_pairs += _n
+                    _ec_temp_units.setdefault(_t, set()).add(_sn)
+    _ec_diag = {
+        "room_units": sorted(_ec_room_units),
+        "temps": {t: {"units": sorted(u), "both": sorted(u & _ec_room_units)} for t, u in _ec_temp_units.items()},
+        "all_temps": list(non_room_temps),
+        "no_room_units": sorted(set(str(x) for x in (all_serials or [])) - _ec_room_units),
+        "pairs": int(_ec_pairs),
+    }
     constants = "\n".join([
         f"var ENV_DATA={json.dumps(env_data)};",
         f"var KT={json.dumps(k_table)};",
+        f"var EC_DIAG={json.dumps(_ec_diag)};",
         f"var EC_TITLE={json.dumps(title)};",
         f"var EC_Y_LABEL={json.dumps(y_label)};",
         f"var EC_X_LABEL={json.dumps(x_label)};",

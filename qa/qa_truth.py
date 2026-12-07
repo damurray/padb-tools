@@ -491,6 +491,32 @@ def check_browser(B, br):
     leg3 = page.evaluate("() => ({sel: document.getElementById('padb_legend_sel').value, o: (document.getElementById('plot').layout.legend || {}).orientation})")
     page.evaluate("() => localStorage.removeItem('padb_legend_pos')")
     check("TR-LEGEND[%s]: the choice survives a fresh load of the page (Below, horizontal)" % tag, leg3["sel"] == "below" and leg3["o"] == "h", leg3)
+    # TR-LOCKBAR: the floating lock / Global Filter panel collapses to one line (David 2026-12-07: it is often in the way), the line still SHOWS
+    # the Global Filter count and INSPECT (never hides the state that explains an empty plot), the choice is remembered across a reload, and
+    # a fresh page starts expanded
+    page.evaluate("() => { localStorage.removeItem('padb_v2_lock_collapsed'); PADB_lockRenderBar(); }")
+    _lb = "() => { var b = document.getElementById('padb_lock_bar'); return {t: b.innerText.replace(/\\s+/g, ' '), h: Math.round(b.getBoundingClientRect().height), s: localStorage.getItem('padb_v2_lock_collapsed')}; }"
+    lb0 = page.evaluate(_lb)
+    page.evaluate("() => document.querySelector('#padb_lock_bar .padb_lock_tog').click()")
+    lb1 = page.evaluate(_lb)
+    page.evaluate("() => { localStorage.setItem(GF_KEY, JSON.stringify({excluded: ['QA1||c||manual||0', 'QA2||c||manual||0']})); PADB_lockRenderBar(window._padbLockLastRep); }")
+    lb2 = page.evaluate(_lb)
+    page.evaluate("() => { localStorage.setItem(GF_MODE_KEY, 'focus'); PADB_lockRenderBar(window._padbLockLastRep); }")
+    lb3 = page.evaluate(_lb)
+    page.evaluate("() => { localStorage.setItem(GF_MODE_KEY, 'exclude'); localStorage.removeItem(GF_KEY); }")
+    page.goto(page.url)
+    page.wait_for_function("() => document.getElementById('plot') && document.getElementById('plot').data", timeout=60000)
+    page.wait_for_timeout(700)
+    lb4 = page.evaluate(_lb)
+    page.evaluate("() => document.querySelector('#padb_lock_bar .padb_lock_tog').click()")
+    lb5 = page.evaluate(_lb)
+    page.evaluate("() => localStorage.removeItem('padb_v2_lock_collapsed')")
+    check("TR-LOCKBAR[%s]: starts expanded (Lock button shown); the arrow collapses it to one short line, remembered" % tag,
+          "Lock these filters" in lb0["t"] and lb0["s"] is None and "Lock these filters" not in lb1["t"] and lb1["s"] == "1" and lb1["h"] < lb0["h"], (lb0, lb1))
+    check("TR-LOCKBAR[%s]: collapsed, the line still shows the Global Filter count and INSPECT" % tag,
+          "GF 2" in lb2["t"] and "INSPECT" not in lb2["t"] and "GF 2" in lb3["t"] and "INSPECT" in lb3["t"], (lb2, lb3))
+    check("TR-LOCKBAR[%s]: collapsed survives a reload; expanding again restores the full panel" % tag,
+          "Lock these filters" not in lb4["t"] and lb4["s"] == "1" and "Lock these filters" in lb5["t"] and lb5["s"] == "0", (lb4, lb5))
     # TR-ZOOM: a STANDARD page makes its own Auto Zoom Bands in the page from the x of the data it shows (same split as padb_bands.auto_bands),
     # each band is a step whose points equal the truth (lo <= x < hi, top band closed), "Re-split from what is shown" drills into the current
     # window, follows the live filters (Failing only), and "Full range" returns to the whole-data split
