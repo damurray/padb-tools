@@ -14,7 +14,7 @@ Every plot page is fully self-contained: no server and no internet connection ar
 | **padbloader parquet** | A parquet extract taken straight from Oracle by padbloader. The tool turns it into plot jobs. A folder watcher can process new files automatically. |
 | **A CSV or parquet you already have** | Point a plot job at it directly. |
 
-Jobs can run overnight through Windows Task Scheduler. A local web app (`Start_web.bat`) lets you drop in a pod, generate jobs, run them, schedule them and watch their progress. Drop a pod anywhere on the page; if a remembered filter is hiding jobs, an amber banner says so and one button clears it.
+Jobs can run overnight through Windows Task Scheduler. A local web app (`Start_web.bat`) lets you drop in a pod, generate jobs, run them, schedule them and watch their progress. A strip at the top shows how the steps connect (source, dataset, plots, then the optional assessment, derived outputs and publish share) and lights up what each button needs and makes. See `Web_App_Quick_Start.md`. Drop a pod anywhere on the page; if a remembered filter is hiding jobs, an amber banner says so and one button clears it.
 
 ## 2. Turning it into plots
 

@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-07 (v4.0) - web app quick start; chain strip marks the optional stages
+
+- **`docs/Web_App_Quick_Start.md`** (new): the web-app-first one-pager (setup, start, drop a pod or parquet, generate, run, results, optional next steps, troubleshooting), linked from `README.md`, `docs/README.md` and the `GETTING_STARTED.md` doc map. `Quick_Start.md` remains the V1 command-line walkthrough.
+- **Chain strip:** Assessment, Derived and Publish are optional, so an unbuilt one shows grey "not run (optional)" instead of the red "not yet" (Source, Dataset and Plots stay red). The last stage is now named **Publish share** (its location is the job's `publish_to` share path). Display only: the `/api/chain` states are unchanged; `qa_webapp_chain` still 86/0.
+- `docs/WHAT_PADB_TOOLS_DOES.md` added (plain-language overview).
+
 ## 2026-12-06 (v4.0) - web app: the dependency chain of operations
 
 - **Chain strip** at the top of the web app (`static/chain.js`, `#chainStrip`): Source -> Dataset -> Plots -> Assessment -> Derived -> Publish, the point being that extraction / a parquet drop makes the analysis data objects and every other operation works on them. Each panel and button that does something carries `data-chain-reads` / `data-chain-writes` (+ `data-chain-note`): section panels show a "Needs / Makes" line under the heading, buttons put it in their tooltip. Pointing at (or keyboard-focusing) one lights the stages it reads (dashed blue) and makes (solid red); a label counts as the control inside it, the innermost mark wins. Ticking exactly ONE job in Jobs shows where it stands (built / out of date / not yet / not used / location set / off) from the new read-only `GET /api/chain?path=` (`_chain_state`: disk only, no network; Publish says only whether a location is configured; plots and assessment are "out of date" when older than the data). Nothing is written, no existing output changes.

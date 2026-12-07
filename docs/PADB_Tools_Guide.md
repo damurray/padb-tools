@@ -843,6 +843,10 @@ Each task is named `PADB_{job_stem}` in Task Scheduler (e.g. `PADB_amplitude_job
 
 ## Web App (webapp/padb_web.py)
 
+Shortest path: `Web_App_Quick_Start.md`.
+
+**Dependency chain strip.** The bar at the top of the page shows how the operations connect: Source (pod / parquet) -> Dataset (CSV / parquet) -> Plots -> Assessment -> Derived -> Publish share. Extraction or a parquet drop makes the data objects; every other operation works on them. Assessment, Derived and Publish share are optional. Hover or keyboard-focus a panel or button to light the stages it needs (dashed blue) and makes (solid red); every panel also has a "Needs / Makes" line. Tick exactly one job in the Jobs table and the strip shows where it stands (built, out of date, not yet, or "not run (optional)"), read from disk only. It never changes a job or a result.
+
 A local Flask app — local use only, not meant to be reachable beyond `127.0.0.1` — that wraps the CLI scripts above in a browser UI:
 
 ```
