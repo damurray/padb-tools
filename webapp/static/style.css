@@ -352,6 +352,7 @@ button.busy::after { content: ""; position: absolute; right: .55em; top: 50%; wi
 #chainStrip .chain-state[data-state=built] { color: #1b7a3a; }
 #chainStrip .chain-state[data-state=stale] { color: #9a6700; }
 #chainStrip .chain-state[data-state=missing] { color: #b02a37; }
+#chainStrip .chain-stage[data-optional] .chain-state[data-state=missing] { color: #6b7280; }
 #chainStrip .chain-state[data-state=configured] { color: #1b5e9a; }
 #chainStrip .chain-state[data-state=off], #chainStrip .chain-state[data-state=na] { color: #889; font-weight: 400; }
 #chainStrip .chain-stage[data-state=na] { background: #f1f3f6; }

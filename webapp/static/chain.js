@@ -8,12 +8,13 @@
     { id: "source",  label: "Source",         sub: "pod / parquet" },
     { id: "dataset", label: "Dataset",        sub: "CSV / parquet" },
     { id: "plots",   label: "Plots",          sub: "interactive views" },
-    { id: "assess",  label: "Assessment",     sub: "yield report" },
-    { id: "derived", label: "Derived",        sub: "bundle, cleaned data, checks" },
-    { id: "publish", label: "Publish",        sub: "share copy" },
+    { id: "assess",  label: "Assessment",     sub: "optional: yield report" },
+    { id: "derived", label: "Derived",        sub: "optional: bundle, checks" },
+    { id: "publish", label: "Publish",        sub: "optional: share copy" },
   ];
   const LABEL = Object.fromEntries(STAGES.map(s => [s.id, s.label]));
   const SEL = "[data-chain-reads],[data-chain-writes]";
+  const OPTIONAL = { assess: 1, derived: 1, publish: 1 };
   const STATE_TEXT = { built: "built", stale: "out of date", missing: "not yet", na: "not used by this job",
                        configured: "location set", off: "off" };
   let strip = null, which = null, lastPath = null;
@@ -90,9 +91,10 @@
       const s = stages && stages[e.dataset.stage];
       const box = e.querySelector(".chain-state");
       box.dataset.state = s ? s.state : "unknown";
-      box.textContent = s ? (STATE_TEXT[s.state] || s.state) : "";
+      box.textContent = s ? (s.state === "missing" && OPTIONAL[e.dataset.stage] ? "not run (optional)" : (STATE_TEXT[s.state] || s.state)) : "";
       box.title = s ? s.detail : "";
       e.dataset.state = s ? s.state : "unknown";
+      if (OPTIONAL[e.dataset.stage]) e.dataset.optional = "1";
     });
     if (which) which.textContent = name || "";
   }
