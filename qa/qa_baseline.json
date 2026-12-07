@@ -176,6 +176,10 @@
       "passed": 49,
       "failed": 0
     },
+    "qa_assess_normality_page": {
+      "passed": 20,
+      "failed": 0
+    },
     "qa_webapp_assess_tools": {
       "passed": 157,
       "failed": 0

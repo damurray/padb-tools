@@ -20,7 +20,7 @@ label{margin-right:10px;white-space:nowrap}input[type=number],input[type=text],s
 input[type=number]{width:90px}button{background:var(--hd);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:4px 10px;cursor:pointer;font:inherit}
 button:hover{border-color:var(--acc)}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}button:disabled{opacity:.5;cursor:default}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:3px 7px;text-align:left;vertical-align:top}th{background:var(--hd);font-weight:600}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.inc td{color:var(--inc);background:var(--hd)}td.dr-flag{color:#9a6700;font-weight:600}td.cap-capable{color:#157f3b;font-weight:600}td.cap-below{color:#b3261e;font-weight:600}td.cap-not_demonstrated{color:#9a6700;font-weight:600}tr.sel td{outline:2px solid var(--acc);outline-offset:-2px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.inc td{color:var(--inc);background:var(--hd)}td.dr-flag{color:#9a6700;font-weight:600}td.nm-not_normal{color:#b3261e;font-weight:600}td.nm-no_evidence_against{color:#157f3b}svg.qq{display:block}td.cap-capable{color:#157f3b;font-weight:600}td.cap-below{color:#b3261e;font-weight:600}td.cap-not_demonstrated{color:#9a6700;font-weight:600}tr.sel td{outline:2px solid var(--acc);outline-offset:-2px}
 tr.clk{cursor:pointer}.note{background:var(--warn);border:1px solid var(--warnb);border-radius:4px;padding:6px 9px;margin:8px 0}.err{color:var(--bad);font-weight:600}
 .mut{color:var(--mut)}.badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:12px;border:1px solid var(--line)}
 .b-remove{border-color:var(--bad);color:var(--bad)}.b-rerun{border-color:var(--warnb)}.b-keep{border-color:var(--ok);color:var(--ok)}
@@ -423,6 +423,90 @@ function suggestNow(){
   return {confidence:C,target_yield:target,guard:guard,step:step,slices:rows,overall:overall};
 }
 
+/* ---- normality of unit worst margins (a port of normality.py; the page never imports it) ---- */
+var NORM={alpha:0.05,lowN:20};
+var _qcache={};
+function ppfStd(p){var lo=-40,hi=40,i;for(i=0;i<80;i++){var mid=(lo+hi)/2;if(0.5*erfc(-mid/Math.SQRT2)<p) lo=mid;else hi=mid;}return (lo+hi)/2;}
+function blomQ(n){if(!_qcache[n]){var q=[],i;for(i=0;i<n;i++) q.push(ppfStd((i+1-0.375)/(n+0.25)));_qcache[n]=q;}return _qcache[n];}
+function swPoly(c,x){var r=c[0];if(c.length>1){var p=x*c[c.length-1];for(var j=c.length-2;j>0;j--) p=(p+c[j])*x;r+=p;}return r;}
+function swCoef(n){
+  var nn2=Math.floor(n/2),a=[],i;
+  if(n===3){a=[Math.sqrt(0.5)];}
+  else{
+    var q=blomQ(n),m=q.slice(0,nn2),s2=0;
+    for(i=0;i<nn2;i++) s2+=m[i]*m[i];
+    s2*=2;var ss=Math.sqrt(s2),rsn=1/Math.sqrt(n);
+    var a1=swPoly([0,0.221157,-0.147981,-2.07119,4.434685,-2.706056],rsn)-m[0]/ss,i1,fac;
+    if(n>5){
+      i1=2;var a2=-m[1]/ss+swPoly([0,0.042981,-0.293762,-1.752461,5.682633,-3.582633],rsn);
+      fac=Math.sqrt((s2-2*m[0]*m[0]-2*m[1]*m[1])/(1-2*a1*a1-2*a2*a2));a[1]=a2;
+    }else{i1=1;fac=Math.sqrt((s2-2*m[0]*m[0])/(1-2*a1*a1));}
+    a[0]=a1;
+    for(i=i1;i<nn2;i++) a[i]=-m[i]/fac;
+  }
+  return a;
+}
+function shapiroWilk(sorted){
+  var n=sorted.length,a=swCoef(n),nn2=Math.floor(n/2),i,t=0,mean=0,ssx=0;
+  for(i=0;i<nn2;i++) t+=a[i]*(sorted[n-1-i]-sorted[i]);
+  for(i=0;i<n;i++) mean+=sorted[i];
+  mean/=n;for(i=0;i<n;i++) ssx+=(sorted[i]-mean)*(sorted[i]-mean);
+  var ssa=0;for(i=0;i<nn2;i++) ssa+=2*a[i]*a[i];
+  var w=t*t/(ssa*ssx),w1=1-w,pw;
+  if(n===3){pw=6/Math.PI*(Math.asin(Math.sqrt(w))-Math.asin(Math.sqrt(0.75)));if(pw<0) pw=0;return {W:w,p:pw};}
+  var y=Math.log(w1),xx=Math.log(n),mu,sg;
+  if(n<=11){
+    var gm=swPoly([-2.273,0.459],n);
+    if(y>=gm) return {W:w,p:1e-99};
+    y=-Math.log(gm-y);mu=swPoly([0.544,-0.39978,0.025054,-6.714e-4],n);sg=Math.exp(swPoly([1.3822,-0.77857,0.062767,-0.0020322],n));
+  }else{mu=swPoly([-1.5861,-0.31082,-0.083751,0.0038915],xx);sg=Math.exp(swPoly([-0.4803,-0.082676,0.0030302],xx));}
+  return {W:w,p:0.5*erfc((y-mu)/sg/Math.SQRT2)};
+}
+function normDescribe(margins){
+  var v=margins.filter(function(m){return m!==null&&m!==undefined&&isFinite(m);}).sort(cmpNum),n=v.length;
+  var o={n:n,W:null,p:null,skew:null,kurt:null,verdict:'too_few'};
+  if(n<3) return o;
+  if(v[0]===v[n-1]){o.verdict='zero_spread';return o;}
+  var sw=shapiroWilk(v);o.W=sw.W;o.p=sw.p;
+  var mean=0,i;for(i=0;i<n;i++) mean+=v[i];mean/=n;
+  var m2=0,m3=0,m4=0;for(i=0;i<n;i++){var d=v[i]-mean;m2+=d*d;m3+=d*d*d;m4+=d*d*d*d;}
+  m2/=n;m3/=n;m4/=n;
+  o.skew=Math.sqrt((n-1)*n)/(n-2)*(m3/Math.pow(m2,1.5));
+  if(n>=4) o.kurt=1/(n-2)/(n-3)*((n*n-1)*m4/(m2*m2)-3*(n-1)*(n-1));
+  o.verdict=o.p<NORM.alpha?'not_normal':'no_evidence_against';
+  return o;
+}
+function normQQ(margins){
+  var v=margins.filter(function(m){return m!==null&&m!==undefined&&isFinite(m);}).sort(cmpNum),q=blomQ(v.length);
+  return v.map(function(y,i){return [q[i],y];});
+}
+function normNow(){
+  if(!lastEval) return null;
+  var rows=[];
+  lastEval.slices.forEach(function(s){
+    var km=s.units.filter(function(x){return !x.rm;}).map(function(x){return x.mg;}),am=s.units.map(function(x){return x.mg;});
+    var kept=normDescribe(km),all=normDescribe(am),decided=['no_evidence_against','not_normal'];
+    var flips=decided.indexOf(kept.verdict)>=0&&decided.indexOf(all.verdict)>=0&&kept.verdict!==all.verdict,removed=all.n-kept.n,notes=[];
+    if(kept.n<NORM.lowN) notes.push('low power: '+kept.n+' unit(s), under '+NORM.lowN+'; a normal-looking result is weak evidence');
+    if(flips) notes.push('verdict differs with the '+removed+' removed unit(s) included');
+    rows.push({key:s.key,slice:s.slice,kept:kept,all:all,removed:removed,flips:flips,note:notes.join('; '),qq:normQQ(km)});
+  });
+  return {alpha:NORM.alpha,rows:rows};
+}
+function roundEven(x){var f=Math.floor(x),d=x-f;if(d<0.5) return f;if(d>0.5) return f+1;return f%2===0?f:f+1;}
+function qqSvg(pts){
+  if(pts.length<3) return '';
+  var size=110,pad=10,xs=pts.map(function(p){return p[0];}),ys=pts.map(function(p){return p[1];});
+  var x0=Math.min.apply(null,xs),x1=Math.max.apply(null,xs),y0=Math.min.apply(null,ys),y1=Math.max.apply(null,ys);
+  if(y1===y0) return '';
+  function sx(x){return pad+(x-x0)/(x1-x0)*(size-2*pad);}
+  function sy(y){return size-pad-(y-y0)/(y1-y0)*(size-2*pad);}
+  var n=pts.length,q1=pts[Math.floor(0.25*(n-1))],q3=pts[roundEven(0.75*(n-1))],ln='';
+  if(q3[0]>q1[0]){var m=(q3[1]-q1[1])/(q3[0]-q1[0]);ln='<line x1="'+sx(x0).toFixed(1)+'" y1="'+sy(q1[1]+m*(x0-q1[0])).toFixed(1)+'" x2="'+sx(x1).toFixed(1)+'" y2="'+sy(q1[1]+m*(x1-q1[0])).toFixed(1)+'" stroke="#c00" stroke-width="1"/>';}
+  var d=pts.map(function(p){return '<circle cx="'+sx(p[0]).toFixed(1)+'" cy="'+sy(p[1]).toFixed(1)+'" r="2" fill="#036"/>';}).join('');
+  return '<svg class="qq" width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'"><rect width="'+size+'" height="'+size+'" fill="none" stroke="#999"/>'+ln+d+'</svg>';
+}
+
 /* ---- drift / stability (padb_assess.drift) ---- */
 var DRIFT={alpha:0.05,minFails:3,minDates:3,minTrendUnits:4};
 function erfc(x){
@@ -634,7 +718,7 @@ function render(){
   try{lastEval=evaluate(sc,removals());}catch(e){lastErr=String(e.message||e);}
   $('sc_err').textContent=lastErr;
   $('basis').textContent=lastEval?('Basis: '+lastEval.basis+'. Judged per point against the effective limit (spec - uncertainty); a unit fails a slice if any scored point fails.'):'';
-  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();renderSug();renderDrift();renderEvidence();
+  renderYield();renderUnits();renderRecs();renderNotes();renderSanity();renderSample();renderCap();renderNorm();renderSug();renderDrift();renderEvidence();
   save();
 }
 function renderYield(){
@@ -777,6 +861,19 @@ function renderSug(){
   if(sg.slices.some(function(r){return r.inconclusive;})) n.unshift('Slices shown in grey have fewer than '+META.min_units+' units after removals: their numbers are shown but support no claim and are left out of the one-spec line.');
   $('sg_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
 }
+function renderNorm(){
+  var nm=normNow(),tb=$('nm_tbody');tb.innerHTML='';$('nm_notes').innerHTML='';
+  if(!nm) return;
+  function g(v){return (v===null||v===undefined||!isFinite(v))?'':Number(v).toPrecision(4);}
+  var VT={no_evidence_against:'no evidence against',not_normal:'NOT normal',zero_spread:'no spread',too_few:'needs 3+ units'};
+  nm.rows.forEach(function(r){
+    var k=r.kept,a=r.all,tr=document.createElement('tr');tr.className=k.n<META.min_units?'inc':'';
+    tr.innerHTML='<td>'+esc(slLabel(r.slice))+'</td><td class="n">'+k.n+'</td><td class="n">'+g(k.W)+'</td><td class="n">'+g(k.p)+'</td><td class="n">'+g(k.skew)+'</td><td class="n">'+g(k.kurt)+'</td><td class="nm-'+k.verdict+'">'+VT[k.verdict]+'</td><td class="n">'+a.n+'</td><td class="n">'+g(a.p)+'</td><td class="nm-'+a.verdict+'">'+VT[a.verdict]+'</td><td>'+(r.flips?'<b>yes</b>':'no')+'</td><td>'+esc(r.note)+'</td><td>'+qqSvg(r.qq)+'</td>';
+    tb.appendChild(tr);
+  });
+  var n=['Shapiro-Wilk on each unit\'s worst margin, for the units that stay (kept) and for every collected unit (all), at the '+nm.alpha+' level. With fewer than '+NORM.lowN+' units the test sees only gross departures, so "no evidence against" is NOT evidence of normality. "flips" = removing units changed the verdict. Q-Q plot: kept units, the line passes through the quartiles. Describes only: it changes no verdict, decision or Cpk.'];
+  $('nm_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
+}
 function renderCap(){
   var cp0=capNow(),tb=$('cap_tbody');tb.innerHTML='';$('cap_notes').innerHTML='';
   $('cap_cr').textContent=Math.round(100*META.confidence)+'% confidence (set in the job: confidence)';
@@ -791,7 +888,7 @@ function renderCap(){
     tb.appendChild(tr);
   });
   var n=["Cpk here = mean worst margin / (3 x its standard deviation), over the cleaned units: each unit contributes the margin of its worst scored point to the nearest limit, so a one-sided spec is handled without a special case. Cp is not given (a margin carries no spec width). It is the capability of the unit's worst point, so it is lower than a Cpk over all points pooled.",
-    'The interval is a seeded bootstrap over units; it is a little narrow at small n. Capable means the LOWER end is at or above the target. Cpk assumes roughly normal margins and no normality test is made here.'];
+    'The interval is a seeded bootstrap over units; it is a little narrow at small n. Capable means the LOWER end is at or above the target. Cpk assumes roughly normal margins; the Normality section below tests that.'];
   if(cp0.slices.some(function(r){return r.inconclusive;})) n.unshift('Slices shown in grey have fewer than '+META.min_units+' units after removals: their numbers are shown but support no claim.');
   $('cap_notes').innerHTML=n.map(function(x){return '<div class="mut">'+x+'</div>';}).join('');
 }
@@ -920,7 +1017,7 @@ function init(){
 }
 window.PADB_ASSESS={evaluate:function(sc,rm){return evaluate(sc,rm||[]);},effLimits:effLimits,cp:cp,mergeDecisions:mergeDecisions,
   state:function(){return {scen:scen,cur:curName,decisions:decisions,by:byName,lastErr:lastErr};},decisionsDoc:decisionsDoc,scenariosDoc:scenariosDoc,yieldCsv:yieldCsv,
-  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},suggest:function(){return suggestNow();},drift:function(){return driftNow();},evidence:function(){return evidenceNow();},evCore:function(s,e,m){return evalCore(s,e,m);},driftCore:function(s,mu,al){return driftCore(s,mu,al);},erfc:function(x){return erfc(x);},kendall:function(a,b){return kendallTau(a,b);},kRequired:function(n,C,t){return kRequired(n,C,t);},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
+  last:function(){return lastEval;},sanity:function(){return sanityNow();},samplesize:function(){return planNow();},capability:function(){return capNow();},normality:function(){return normNow();},qqsvg:function(p){return qqSvg(p);},swilk:function(v){return normDescribe(v);},ppf:function(p){return ppfStd(p);},suggest:function(){return suggestNow();},drift:function(){return driftNow();},evidence:function(){return evidenceNow();},evCore:function(s,e,m){return evalCore(s,e,m);},driftCore:function(s,mu,al){return driftCore(s,mu,al);},erfc:function(x){return erfc(x);},kendall:function(a,b){return kendallTau(a,b);},kRequired:function(n,C,t){return kRequired(n,C,t);},refresh:function(){render();},setTarget:function(v){targetPct=v;renderSanity();save();},setByName:function(n){$('by_name').value=n;byName=n;renderNotes();save();}};
 document.addEventListener('DOMContentLoaded',init);
 })();
 """

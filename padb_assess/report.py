@@ -194,6 +194,10 @@ Only approved <i>remove</i> decisions change the cleaned data, and only when you
 <div class="row"><label>Target Cpk <input type="number" step="any" min="0" id="cap_target" title="A slice is capable when the lower end of its Cpk interval is at or above this (the job's cpk_target unless typed here)"></label></div>
 <table id="cap_tbl"><thead><tr><th>slice</th><th class="n">units</th><th class="n">mean margin</th><th class="n">spread (sd)</th><th class="n">Cpk</th><th class="n">interval</th><th>verdict</th></tr></thead><tbody id="cap_tbody"></tbody></table>
 <div id="cap_notes"></div></section>
+<section><h2>Normality of margins</h2>
+<div class="mut">Cpk and the margin-form sample size assume roughly normal unit worst margins. This tests it per slice (Shapiro-Wilk), on the kept units and on every collected unit.</div>
+<table id="nm_tbl"><thead><tr><th>slice</th><th class="n">units</th><th class="n">W</th><th class="n">p</th><th class="n">skew</th><th class="n">excess kurtosis</th><th>verdict (kept)</th><th class="n">units (all)</th><th class="n">p (all)</th><th>verdict (all)</th><th>flips</th><th>note</th><th>Q-Q (kept)</th></tr></thead><tbody id="nm_tbody"></tbody></table>
+<div id="nm_notes"></div></section>
 <section><h2>Spec suggestion</h2>
 <div class="mut">The tightest spec under which the units measured still demonstrate the target unit yield (the target in the sanity panel), per slice, on the cleaned units. Always rounded outward. Nothing here changes a verdict or a decision.</div>
 <div class="row"><label>Extra margin (guard) <input type="number" step="any" min="0" id="sg_guard" title="Added outward to the tightest spec (in the data's units). Blank = the job's suggest_guard (default 0)"></label><label>Round to a multiple of <input type="number" step="any" min="0" id="sg_step" title="Spec (or, where a slice has no single spec value, the shift) is rounded OUTWARD to a multiple of this. Blank = the job's suggest_step (default none)"></label></div>

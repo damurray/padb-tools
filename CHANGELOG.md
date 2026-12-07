@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-06 (v4.0) - normality on the report page
+
+- **Report page** has a "Normality of margins" section (after Process capability): per slice, Shapiro-Wilk W / p, skew, excess kurtosis and verdict for the kept units and for every collected unit, `flips`, the low-power note (kept < 20) and a Q-Q SVG. It is a JS port of `padb_assess.normality` (Shapiro-Wilk = the AS R94 algorithm scipy uses; normal quantile by bisection on erfc, cached per n). Describes only: no decision, yield or Cpk changes; the Cpk note now points at it. When you change `normality.py`, change the page port.
+- **QA** `qa/qa_assess_normality_page.py` (20): W/p/skew/kurtosis vs `scipy.stats.shapiro` / `skew` / `kurtosis` on 75 samples (n 3..1000, ties, bimodal, heavy tails), quantile vs `NormalDist`, page table == `check_normality` with and without an approved removal, flips and low-power on built slices, Q-Q line == `qq_svg`, DOM, annotate-only, no script error. 37 mutations: 34 caught, 4 survivors strengthened; 2 left are equivalent (the n<=11 `gamma` guard is unreachable; `p == alpha` exactly cannot occur) plus the n = 3 clip. A Python-vs-JS rounding difference in the Q-Q quartile index (n = 7, 11, ...) was found and fixed.
+
 ## 2026-12-06 (v4.0) - panel 3c: pre-test points, rolled-up yield, sensitivity, early warning
 
 - **Web app panel 3c** now also runs `padb_assess_pretest.py`, `padb_assess_rollup.py`, `padb_assess_sensitivity.py` and `padb_assess_earlywarn.py` as queued jobs (`ASSESS_TOOLS`, `_assess_tool_plan`, `_num_arg` in `padb_web.py`; one row per tool in `index.html`, handlers in `app.js`). Numeric options are range-checked server-side (400, nothing queued); `--points=` is one argument so a negative value is not a flag; rolled-up yield takes extra assessment jobs (each a real assessment job in the Data folder, no duplicates) and is refused while ANY joined job is queued or running.
