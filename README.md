@@ -91,6 +91,8 @@ padb-tools/
 
 ## Quick start
 
+Shortest path: the web app. Start `webapp\Start_web.bat`, drop a `.pod` or a padbloader `.parquet`, run the jobs. See `docs/Web_App_Quick_Start.md`. The command-line route follows.
+
 ### Prerequisites
 
 ```

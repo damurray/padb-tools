@@ -1,0 +1,72 @@
+# padb-tools Quick Start (web app)
+
+From a `.pod` file or a padbloader `.parquet` to interactive plots, in about ten minutes. This is the short path. The CLI walkthrough is `Quick_Start.md`, and the full reference is `PADB_Tools_Guide.md`.
+
+## The idea
+
+padb-tools turns **source data** into **analysis data objects**. Every other operation works on those objects.
+
+```
+Source -> Dataset -> Plots -> Assessment -> Derived -> Publish share
+(pod / parquet)  (CSV / parquet)  (interactive views)  (optional)  (optional)  (optional)
+```
+
+The strip at the top of the web app draws this chain. Hover any panel or button and the stages it **needs** (dashed blue) and **makes** (solid red) light up. Tick exactly one job in the Jobs table and the strip shows how far that job has got. Assessment, Derived and Publish share are optional.
+
+## 1. One-time setup
+
+```
+py -m pip install pandas numpy matplotlib scipy plotly flask
+```
+
+- A `.pod` extract needs PADB-R.NET at `C:\Program Files\KEYSIGHT\PADB-R.NET\PADB-R.exe` and a real Windows desktop session.
+- A padbloader `.parquet` needs neither.
+- Playwright and Chromium are only needed for the PDF report and the browser QA.
+
+## 2. Start the web app
+
+Double-click `webapp\Start_web.bat`, then open http://127.0.0.1:5000. It frees port 5000 first, so restarting is safe. After updating the code, restart it and press Ctrl+F5.
+
+## 3. Get data in (panel 1)
+
+- **A pod:** drop the `.pod` on the drop zone.
+- **A padbloader or padb-tools parquet:** drop the `.parquet` on the zone, or use the "use a parquet already on disk" option.
+  1. Tick the algorithms you want.
+  2. Choose which plots to generate. Every applicable view starts ticked.
+  3. Click **Generate Plot Jobs**. Leave "Run the plots now" ticked to queue them straight away.
+
+## 4. Generate a job (panel 2, pods only)
+
+Pick **Interactive** (the default, full plot set) or **Simple** (native PADB PNG/PDF only). Give a **Folder name** or a **Share path**. Publishing is off unless you give one. Click **Generate Job**. The jobs appear in the Jobs table.
+
+## 5. Run it (panels 4 and 5)
+
+Tick the jobs and click **Run Selected**. Panel 5, Running Jobs, shows the live log, elapsed time and a Cancel button. A run job extracts first, then builds its plot jobs automatically.
+
+When a job finishes, its **Results** link opens the gallery `index.html`. Each view is one self-contained HTML file, so you can open it straight from a share.
+
+## 6. Use the results
+
+See `Interactive_Plots_User_Guide.md`. In short:
+
+- Filters and **Segment by** narrow the data. Plot, tables and filters always show the same population.
+- Pass/fail is judged against each point's own limit.
+- A page too big for a browser gets the parquet viewer instead, via the **Open in viewer** button on the index.
+
+## 7. Optional next steps
+
+| Want to | Use |
+|---|---|
+| Compare two sites or datasets | Panel 3, **Compare two datasets** |
+| Judge a spec: yield, capability, drift, suggested limits | Panel 3b, **Spec assessment** (`Spec_Assessment_Guide.md`) |
+| Sign-off bundle, cleaned data, normality, pre-test points, rolled-up yield | Panel 3c, **Assessment tools** |
+| Watch PadbLoader's scheduled files automatically | **PadbLoader watcher** panel |
+| PDF report, test-point reduction, scheduling, site conversion | **More actions** under the Jobs table |
+| Copy results to the share | Tick **Publish** on the run, or set a Share path when generating |
+
+## If something looks wrong
+
+- **Run finished but no CSV:** add `"TestRun_RunStatus": "{All}"` to the job's `subex` block.
+- **A button does nothing:** the server is older than the page. Restart `Start_web.bat`, then Ctrl+F5.
+- **Not sure what a control affects:** hover it and read the chain strip.
+- **Anything else:** `PADB_Tools_Guide.md`, or `GETTING_STARTED.md` for the map of all the docs.

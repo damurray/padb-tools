@@ -17,7 +17,8 @@ You're looking at this because you've been handed a `.pod` file and need interac
 | Question | Read |
 |---|---|
 | "What is this repo, at a glance?" | `README.md` |
-| "I have a new pod, walk me through it start to finish" | `Quick_Start.md` |
+| "Quickest path: web app, pod or parquet to plots" | `Web_App_Quick_Start.md` |
+| "I have a new pod, walk me through it start to finish (command line)" | `Quick_Start.md` |
 | "Full reference — every job.json key, every plot type, every parameter" | `PADB_Tools_Guide.md` |
 | "I'm writing/configuring the *pod itself* — what does PADB need to produce for the tool to work?" | `PADB_Analytic_Requirements.md` |
 | "I generated new plots — how do I manually verify they're correct before publishing?" | `qa/QA_Checklist.md` |
