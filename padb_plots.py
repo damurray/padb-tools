@@ -6398,6 +6398,21 @@ def _build_env_distribution_html(df: pd.DataFrame, cfg: dict, title: str) -> str
                 "median": round(float(np.median(dv)), 4) if dv else 0.0,
             }
 
+    # Why a DeltaTemp view can be empty (shown on the page): a delta needs the SAME unit
+    # at Room AND at the other temperature, at a matching frequency. Report the unit
+    # overlap and the pair count so the page can say what is missing instead of
+    # drawing nothing.
+    _room_units = sorted(str(s) for s in df[df["Temperature"] == "Room"]["Serial"].dropna().unique())
+    delta_diag: dict = {"room_units": _room_units, "temps": {}}
+    for temp in non_room_temps:
+        _tu = sorted(str(s) for s in df[df["Temperature"] == temp]["Serial"].dropna().unique())
+        _pm = merged[merged["Temperature"] == temp] if len(merged) > 0 else pd.DataFrame()
+        delta_diag["temps"][temp] = {
+            "units": _tu,
+            "both": sorted(set(_tu) & set(_room_units)),
+            "pairs": int(len(_pm)),
+        }
+
     # -------------------------------------------------------------------------
     # 5b.  Raw data for client-side freq-filtered KDE
     # -------------------------------------------------------------------------
@@ -6517,6 +6532,7 @@ def _build_env_distribution_html(df: pd.DataFrame, cfg: dict, title: str) -> str
         f"var KDE_DELTA={json.dumps(kde_delta)};",
         f"var DUT_DELTA={json.dumps(dut_delta)};",
         f"var DELTA_STATS={json.dumps(delta_stats)};",
+        f"var DELTA_DIAG={json.dumps(delta_diag)};",
         f"var LO_SPEC={lo_js};",
         f"var HI_SPEC={hi_js};",
         f"var Y_LABEL={json.dumps(y_label)};",
@@ -6968,6 +6984,32 @@ function _distUpdateFreqNote(fr){
   var nf=_distNFreqInRange(fr);
   note.innerHTML=(nf>1)?('&#9888; This KDE pools '+nf.toLocaleString()+' '+xl+' points in view &mdash; apparent multi-modality may just be the level changing with '+xl+'. Narrow the '+xl+' range (or step a band) for a single-population read.'):'';
   note.style.display=(nf>1)?'':'none';
+}
+/* DeltaTemp needs the SAME unit at Room and at the other temperature (matching frequency).
+   When the data has no such pair the plot is empty for a reason the user cannot see, so say
+   it: which units are at Room, which at each other temperature, and that none are in both. */
+function _distDeltaNote(isAbs,nCurves){
+  var note=document.getElementById('dist_delta_note');
+  if(!note){ var pl=document.getElementById('kde_plot'); if(pl&&pl.parentNode){
+    note=document.createElement('div'); note.id='dist_delta_note';
+    note.style.cssText='font-size:12px;color:#b02a37;margin:2px 0;line-height:1.4'; pl.parentNode.insertBefore(note,pl); } }
+  if(!note) return;
+  var msg='';
+  if(!isAbs&&typeof DELTA_DIAG!=='undefined'&&DELTA_DIAG){
+    var tt=DELTA_DIAG.temps||{}, ks=Object.keys(tt), tot=0;
+    ks.forEach(function(k){tot+=tt[k].pairs;});
+    function lst(a){return a.length?(a.length>6?a.slice(0,6).join(', ')+' +'+(a.length-6)+' more':a.join(', ')):'none';}
+    if(!ks.length){
+      msg='&#9888; ΔTemp needs a Room measurement and at least one other temperature; this data has only Room.';
+    } else if(tot===0){
+      msg='&#9888; <b>No ΔTemp pairs in this data.</b> ΔTemp subtracts each unit&rsquo;s Room value from its value at another temperature, so the SAME unit must be measured at Room and at that temperature, at a matching '+((typeof X_SHORT_LABEL!=='undefined'&&X_SHORT_LABEL)?X_SHORT_LABEL:'frequency')+'. Here: Room units: '+lst(DELTA_DIAG.room_units)+'.';
+      ks.forEach(function(k){ var d=tt[k]; msg+=' '+k+' units: '+lst(d.units)+(d.both.length?' (in both: '+lst(d.both)+', but no matching points)':' (none of them measured at Room)')+'.'; });
+      msg+=' Absolute view still shows each temperature on its own. To get ΔTemp, extract Room and the other temperatures for the same units.';
+    } else if(nCurves===0){
+      msg='&#9888; The current filters leave no ΔTemp pairs (data has '+tot.toLocaleString()+' paired points before filtering). Reset the filters or widen the '+((typeof X_SHORT_LABEL!=='undefined'&&X_SHORT_LABEL)?X_SHORT_LABEL:'frequency')+' range.';
+    }
+  }
+  note.innerHTML=msg; note.style.display=msg?'':'none';
 }
 function getFreqRange(){
   /* Prefer the text box (exact typed/arrow value) over the range slider, whose
@@ -7453,6 +7495,7 @@ function update(){ if(typeof PADB_lockMarkUnapplied==='function') PADB_lockMarkU
 
   var nEl=document.getElementById('n_pts');
   if(nEl) nEl.textContent='Curves: '+traces.length+(freqFlt?' (freq filtered)':'');
+  try{_distDeltaNote(isAbs,traces.length);}catch(e){}
 
   Plotly.react('kde_plot',traces,layout,{responsive:true});
   updateDeltaTable();

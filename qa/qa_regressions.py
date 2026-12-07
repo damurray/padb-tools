@@ -4007,6 +4007,56 @@ def test_scatter_table_spec_status() -> None:
               "hdrs.push('Limit Hi','Limit Lo')" in h and "_scatterStatus(r).t" in h)
 
 
+def test_distribution_delta_no_pairs_note() -> None:
+    """Distribution DeltaTemp must EXPLAIN an empty plot (2026-12-07, David-reported).
+    DeltaTemp subtracts a unit's Room value from the same unit's value at another
+    temperature, so a dataset whose 0C/55C units were never measured at Room (real case:
+    Harmonics Env_Dataset2 -- US65080401 at 0C/55C only, five other units at Room only)
+    has no pairs and drew "Curves: 0" with no reason, while Absolute looked fine. The
+    page now carries DELTA_DIAG (Room units, per-temperature units, units in both, pair
+    count) and shows a note in DeltaTemp mode. Teeth: no-overlap data -> pairs 0 and
+    both=[]; overlapping data -> pairs > 0 (so the note would not claim 'no pairs'); the
+    note function is wired into update() and is Absolute-mode silent."""
+    import csv as _csv, json as _json, re as _re
+    import padb_v2 as _v2
+
+    def _build(td, name, env_units, room_units):
+        pc = Path(td) / name
+        with pc.open("w", newline="") as f:
+            w = _csv.writer(f)
+            w.writerow(["Test Step", "Frequency (MHz)", "Power (dBc)", "Group", "Upper Limit", "Lower Limit"])
+            for sn in room_units:
+                for fr in (100.0, 200.0):
+                    w.writerow(["Room", fr, -60.0, f"SpurType: H2  Serial Number: {sn}", -50, -70])
+            for sn in env_units:
+                for ts in ("0.0 Deg C", "55.0 Deg C"):
+                    for fr in (100.0, 200.0):
+                        w.writerow([ts, fr, -58.0, f"SpurType: H2  Serial Number: {sn}", -50, -70])
+        d = _v2.load_scatter(pc, {})
+        return pp._build_env_distribution_html(d, {"y_label": "P", "title": name}, name)
+
+    def _diag(html):
+        return _json.loads(_re.search(r"var DELTA_DIAG=(\{.*?\});", html, _re.S).group(1))
+
+    with tempfile.TemporaryDirectory() as td:
+        h_none = _build(td, "none.csv", ["US0001"], ["US0010", "US0011"])
+        dn = _diag(h_none)
+        t0 = list(dn["temps"].values())[0]
+        check("delta note: no-overlap data -> zero pairs, nobody in both",
+              all(v["pairs"] == 0 and v["both"] == [] for v in dn["temps"].values())
+              and dn["room_units"] == ["US0010", "US0011"] and t0["units"] == ["US0001"])
+        h_ok = _build(td, "ok.csv", ["US0001", "US0002"], ["US0001", "US0002", "US0003"])
+        do = _diag(h_ok)
+        check("delta note: overlapping data -> pairs counted, units in both listed",
+              all(v["pairs"] == 4 and v["both"] == ["US0001", "US0002"] for v in do["temps"].values()))
+        check("delta note: function present and called from update()",
+              "function _distDeltaNote(isAbs,nCurves)" in h_none
+              and "try{_distDeltaNote(isAbs,traces.length);}catch(e){}" in h_none)
+        check("delta note: silent in Absolute mode and says which units are missing",
+              "if(!isAbs&&typeof DELTA_DIAG" in h_none and "No ΔTemp pairs in this data." in h_none
+              and "none of them measured at Room" in h_none)
+
+
 def main() -> None:
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -4076,6 +4126,7 @@ def main() -> None:
                test_lock_applied_badge_not_stale,
                test_lock_passfail_verdict_conflict_guard,
                test_set_filter_as_gf_respects_passfail,
+               test_distribution_delta_no_pairs_note,
                test_plotly_api_lint_and_render_guards, test_jsrules_behavioral_gate_present):
         try:
             fn()

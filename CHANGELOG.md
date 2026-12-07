@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-07 (v4.0) - distribution: DeltaTemp explains an empty plot
+
+- The Distribution page now says WHY DeltaTemp is empty. DeltaTemp subtracts a unit's Room value from the same unit at another temperature, so a dataset whose 0C/55C units were never measured at Room has no pairs (real case: Harmonics Env_Dataset2, one unit at 0C/55C and five different units at Room only). It drew "Curves: 0" with no reason while Absolute looked fine. The build now embeds `DELTA_DIAG` (Room units, units per temperature, units in both, pair count) and DeltaTemp mode shows a red note naming the units and what to extract; a second note covers "filters leave no pairs". Absolute mode is silent; no number or curve changes.
+- QA: `qa_regressions.test_distribution_delta_no_pairs_note` (no-overlap and overlapping data, wiring, Absolute-silent; four mutations caught). qa_regressions 783.
+
 ## 2026-12-07 (v4.0) - web app quick start; chain strip marks the optional stages
 
 - **`docs/Web_App_Quick_Start.md`** (new): the web-app-first one-pager (setup, start, drop a pod or parquet, generate, run, results, optional next steps, troubleshooting), linked from `README.md`, `docs/README.md` and the `GETTING_STARTED.md` doc map. `Quick_Start.md` remains the V1 command-line walkthrough.
