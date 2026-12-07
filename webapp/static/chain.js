@@ -1,4 +1,4 @@
-/* The dependency chain of operations: Source -> Dataset -> Plots -> Assessment -> Derived outputs -> Publish.
+/* The dependency chain of operations: Source -> Dataset -> Plots -> Assessment -> Derived outputs -> Publish share.
    Read-only helper. It (1) draws a strip of the six stages, (2) tags each panel with what it reads and what it makes,
    (3) highlights those stages while the pointer or keyboard focus is on a panel or button, and (4) shows where the one
    ticked job stands (/api/chain). It never changes a job, a setting or a result.                                   */
@@ -10,7 +10,7 @@
     { id: "plots",   label: "Plots",          sub: "interactive views" },
     { id: "assess",  label: "Assessment",     sub: "optional: yield report" },
     { id: "derived", label: "Derived",        sub: "optional: bundle, checks" },
-    { id: "publish", label: "Publish",        sub: "optional: share copy" },
+    { id: "publish", label: "Publish share",  sub: "optional: copy to the share" },
   ];
   const LABEL = Object.fromEntries(STAGES.map(s => [s.id, s.label]));
   const SEL = "[data-chain-reads],[data-chain-writes]";
