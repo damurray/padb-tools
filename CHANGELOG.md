@@ -1,5 +1,9 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-07 (v4.0) - summary page: one legend dropdown
+
+- The Summary page showed two legend-position dropdowns: its own (Inside / Right / Below / Hidden) and the shared Right / Below one every view gets (`_LEGEND_JS`). They fought: the shared one won whenever it said Below, and its choice is remembered across views. A page that owns its legend control (`sum_legend_pos`) now gets no shared selector and the shared Plotly wrapper stands down; all other views are unchanged. `qa_regressions.test_summary_has_one_legend_dropdown`. Checked in a browser: summary has one dropdown and ignores a stale shared "Below"; scatter still has the shared one.
+
 ## 2026-12-07 (v4.0) - distribution: DeltaTemp explains an empty plot
 
 - The Distribution page now says WHY DeltaTemp is empty. DeltaTemp subtracts a unit's Room value from the same unit at another temperature, so a dataset whose 0C/55C units were never measured at Room has no pairs (real case: Harmonics Env_Dataset2, one unit at 0C/55C and five different units at Room only). It drew "Curves: 0" with no reason while Absolute looked fine. The build now embeds `DELTA_DIAG` (Room units, units per temperature, units in both, pair count) and DeltaTemp mode shows a red note naming the units and what to extract; a second note covers "filters leave no pairs". Absolute mode is silent; no number or curve changes.

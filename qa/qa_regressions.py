@@ -4057,6 +4057,26 @@ def test_distribution_delta_no_pairs_note() -> None:
               and "none of them measured at Room" in h_none)
 
 
+def test_summary_has_one_legend_dropdown() -> None:
+    """The Summary page must show ONE legend-position dropdown (2026-12-07, David-reported).
+    It has its own Inside / Right / Below / Hidden control (sum_legend_pos) and the shared
+    Right / Below selector (padb_legend_sel, added to every page by _LEGEND_JS) was added
+    beside it, so there were two that fought (the shared one won whenever it said Below).
+    The shared bar and its Plotly wrapper now stand down on a page that owns its legend
+    control; every other view keeps the shared selector. Teeth: the guard is in the shared
+    script, the summary builds with its own control, and a page without it does not."""
+    js = pp._LEGEND_JS
+    check("legend: a page that owns its legend control gets no shared selector",
+          "function PADB_ownLegendControl(){ return !!document.getElementById('sum_legend_pos'); }" in js
+          and "||PADB_ownLegendControl()) return;" in js)
+    check("legend: the shared Plotly wrapper stands down on such a page",
+          "&&PADB_legendPos()==='below'&&!PADB_ownLegendControl()" in js)
+    import inspect
+    src = inspect.getsource(pp)
+    check("legend: the summary builder still has its own control (sum_legend_pos) -- the guard keys on it",
+          src.count('id="sum_legend_pos"') == 1)
+
+
 def main() -> None:
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -4126,7 +4146,7 @@ def main() -> None:
                test_lock_applied_badge_not_stale,
                test_lock_passfail_verdict_conflict_guard,
                test_set_filter_as_gf_respects_passfail,
-               test_distribution_delta_no_pairs_note,
+               test_distribution_delta_no_pairs_note, test_summary_has_one_legend_dropdown,
                test_plotly_api_lint_and_render_guards, test_jsrules_behavioral_gate_present):
         try:
             fn()

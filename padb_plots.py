@@ -4845,6 +4845,10 @@ _LEGEND_JS = r"""
    bottom of the figure (container-anchored) and the bottom margin is grown to make room for as many rows as the legend needs. The choice is
    remembered (localStorage, shared by every view); a small selector above the plot changes it and redraws through the view's own update(). */
 var PADB_LEG_KEY='padb_legend_pos';
+/* A page that has its OWN legend control (the summary view: Inside / Right / Below / Hidden, id sum_legend_pos) keeps it: the shared Right/Below
+   selector is not added there and this wrapper stands down, otherwise the page shows two legend dropdowns that fight (the shared one wins whenever it
+   says Below). The shared choice stays remembered for the views that use it. */
+function PADB_ownLegendControl(){ return !!document.getElementById('sum_legend_pos'); }
 function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='below'?'below':'right'; }catch(e){ return 'right'; } }
 (function(){
   if(typeof Plotly==='undefined'||Plotly._padbLeg) return; Plotly._padbLeg=true;
@@ -4853,7 +4857,7 @@ function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='bel
     Plotly[fn]=function(gd,data,layout,config){
       try{
         var el=(typeof gd==='string')?document.getElementById(gd):gd;
-        if(el&&(el.id==='plot'||el.id==='kde_plot')&&PADB_legendPos()==='below'){
+        if(el&&(el.id==='plot'||el.id==='kde_plot')&&PADB_legendPos()==='below'&&!PADB_ownLegendControl()){
           layout=layout||{};
           var n=0; (data||[]).forEach(function(tr){ if(tr&&tr.showlegend!==false&&tr.name) n++; });
           var w=Math.max(300,el.clientWidth||900), rows=Math.max(1,Math.ceil(n*175/w));
@@ -4872,7 +4876,7 @@ function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='bel
 })();
 function PADB_legendBar(){
   var gd=document.getElementById('plot')||document.getElementById('kde_plot');
-  if(!gd||document.getElementById('padb_legend_bar')) return;
+  if(!gd||document.getElementById('padb_legend_bar')||PADB_ownLegendControl()) return;
   var bar=document.createElement('div'); bar.id='padb_legend_bar';
   bar.style.cssText='font:12px system-ui,Segoe UI,sans-serif;color:#555;padding:2px 10px';
   bar.innerHTML='Legend: <select id="padb_legend_sel" title="Where the plot legend goes. Below the plot gives the data the full width (useful when there are many conditions)."><option value="right">Right of the plot</option><option value="below">Below the plot</option></select>';
