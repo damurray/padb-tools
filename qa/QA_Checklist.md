@@ -403,7 +403,7 @@ Automated: `qa_jobs_table` (JT-DROP, JT-BANNER) and `qa_webapp`. After a code up
 
 ## Spec assessment (added 2026-12-03)
 
-Automated: `qa_assess_stage0`-`6`, `7a`-`7g`, `qa_assess_stage7f3`, `qa_assess_normality`, `qa_assess_normality_page`, `qa_gondor_convert`, `qa_gondor_record`, `qa_webapp_assess_tools` (engine, report, sanity, sample size, capability, suggester, drift, evidence, bundle, reduction link, watcher tag, cross-site, normality, web app). Eyeball on a real padbloader dataset; restart `Start_web.bat` first after a code update.
+Automated: `qa_assess_stage0`-`6`, `7a`-`7g`, `qa_assess_stage7f3`, `qa_assess_normality`, `qa_assess_normality_page`, `qa_gondor_convert`, `qa_gondor_record`, `qa_webapp_assess_tools`, `qa_webapp_chain` (engine, report, sanity, sample size, capability, suggester, drift, evidence, bundle, reduction link, watcher tag, cross-site, normality, web app). Eyeball on a real padbloader dataset; restart `Start_web.bat` first after a code update.
 
 - [ ] Web app **3b. Spec assessment** lists your plot jobs (not run jobs). **Create assessment job** writes `<stem>_assess_job.json` in the Data folder and says so; creating it again says it kept the existing one; **Overwrite** rewrites it.
 - [ ] **Kind = Assessments** shows it; **Run Selected** builds `<stem>_assess_results\<stem>_assess.html`; the Results link opens that page. No PADB-R window appears.

@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-06 (v4.0) - web app: the dependency chain of operations
+
+- **Chain strip** at the top of the web app (`static/chain.js`, `#chainStrip`): Source -> Dataset -> Plots -> Assessment -> Derived -> Publish, the point being that extraction / a parquet drop makes the analysis data objects and every other operation works on them. Each panel and button that does something carries `data-chain-reads` / `data-chain-writes` (+ `data-chain-note`): section panels show a "Needs / Makes" line under the heading, buttons put it in their tooltip. Pointing at (or keyboard-focusing) one lights the stages it reads (dashed blue) and makes (solid red); a label counts as the control inside it, the innermost mark wins. Ticking exactly ONE job in Jobs shows where it stands (built / out of date / not yet / not used / location set / off) from the new read-only `GET /api/chain?path=` (`_chain_state`: disk only, no network; Publish says only whether a location is configured; plots and assessment are "out of date" when older than the data). Nothing is written, no existing output changes.
+- **When you add an operation to the page, mark it** (`data-chain-reads` / `-writes`, stage ids `source,dataset,plots,assess,derived,publish`) and add it to `TABLE` in `qa/qa_webapp_chain.py` (the QA fails if the page marks something the table does not list).
+- **QA** `qa/qa_webapp_chain.py` (86): stage states vs a throwaway Data folder built to KNOWN states (full chain, stale plots, missing data, publish off, nothing built, an assessment job, a missing pod), path refusals, strip order, every mark vs an independent table, hover / label / focus / clear, one-vs-two ticked jobs, nothing in the Data folder written.
+
 ## 2026-12-06 (v4.0) - normality on the report page
 
 - **Report page** has a "Normality of margins" section (after Process capability): per slice, Shapiro-Wilk W / p, skew, excess kurtosis and verdict for the kept units and for every collected unit, `flips`, the low-power note (kept < 20) and a Q-Q SVG. It is a JS port of `padb_assess.normality` (Shapiro-Wilk = the AS R94 algorithm scipy uses; normal quantile by bisection on erfc, cached per n). Describes only: no decision, yield or Cpk changes; the Cpk note now points at it. When you change `normality.py`, change the page port.

@@ -184,6 +184,10 @@
       "passed": 157,
       "failed": 0
     },
+    "qa_webapp_chain": {
+      "passed": 86,
+      "failed": 0
+    },
     "qa_assess_pretest": {
       "passed": 54,
       "failed": 0

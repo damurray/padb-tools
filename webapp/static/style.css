@@ -339,3 +339,29 @@ button.busy::after { content: ""; position: absolute; right: .55em; top: 50%; wi
 .gen-status.err { color: #b02a37; font-weight: 600; }
 .badge.toobig { background: #c2410c; }
 .toobig-note { background: #fde8e8; border: 1px solid #c0392b; border-radius: 4px; padding: 6px 10px; margin: 6px 0; font-size: 13px; }
+
+/* dependency chain strip (chain.js) */
+#chainStrip { position: sticky; top: 0; z-index: 50; background: #f7f9fc; border: 1px solid #c9d3e0; border-radius: 6px; padding: 6px 10px 4px; margin: 8px 0 10px; }
+#chainStrip .chain-title { font-size: 12px; font-weight: 600; color: #345; margin-bottom: 4px; }
+#chainStrip .chain-row { display: flex; align-items: stretch; gap: 4px; flex-wrap: wrap; }
+#chainStrip .chain-arrow { align-self: center; color: #789; font-size: 18px; }
+#chainStrip .chain-stage { flex: 1 1 120px; min-width: 110px; border: 2px solid #c9d3e0; border-radius: 6px; background: #fff; padding: 3px 8px; outline: none; transition: border-color .12s, background .12s; }
+#chainStrip .chain-name { font-weight: 600; font-size: 13px; }
+#chainStrip .chain-sub { font-size: 11px; color: #667; }
+#chainStrip .chain-state { font-size: 11px; font-weight: 600; min-height: 14px; }
+#chainStrip .chain-state[data-state=built] { color: #1b7a3a; }
+#chainStrip .chain-state[data-state=stale] { color: #9a6700; }
+#chainStrip .chain-state[data-state=missing] { color: #b02a37; }
+#chainStrip .chain-state[data-state=configured] { color: #1b5e9a; }
+#chainStrip .chain-state[data-state=off], #chainStrip .chain-state[data-state=na] { color: #889; font-weight: 400; }
+#chainStrip .chain-stage[data-state=na] { background: #f1f3f6; }
+#chainStrip .chain-stage.hl-read { border-color: #1b5e9a; border-style: dashed; background: #eaf3fc; }
+#chainStrip .chain-stage.hl-write { border-color: #e8002d; border-style: solid; background: #fdecee; }
+#chainStrip .chain-stage.hl-read.hl-write { border-style: solid; background: linear-gradient(135deg, #eaf3fc 50%, #fdecee 50%); }
+#chainStrip .chain-legend { font-size: 11px; color: #556; margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#chainStrip .chain-key { display: inline-block; width: 14px; height: 10px; border: 2px solid; border-radius: 3px; }
+#chainStrip .chain-key-read { border-color: #1b5e9a; border-style: dashed; background: #eaf3fc; }
+#chainStrip .chain-key-write { border-color: #e8002d; background: #fdecee; margin-left: 8px; }
+#chainStrip .chain-which { margin-left: 14px; font-weight: 600; color: #234; }
+#chainStrip .chain-note { font-size: 12px; color: #234; min-height: 16px; }
+.chain-tag { font-size: 12px; color: #345; background: #f1f6fb; border-left: 3px solid #1b5e9a; padding: 2px 8px; margin: 2px 0 6px; border-radius: 0 4px 4px 0; }

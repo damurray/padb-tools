@@ -12,8 +12,10 @@
   <p class="subtitle">Local web UI &mdash; drop a pod or a parquet, generate jobs, run them.</p>
 </header>
 
+<nav id="chainStrip" aria-label="Dependency chain of operations"></nav>
+
 <main>
-  <section id="upload-section">
+  <section id="upload-section" data-chain-reads="source" data-chain-writes="dataset" data-chain-note="A pod only makes job files; a parquet also becomes the dataset">
     <h2>1. Drop a .pod file (or a padbloader .parquet)</h2>
     <div id="dropzone" title="Saves the pod into your data directory -- overwrites an existing pod of the same name (re-dropping an already-onboarded pod to regenerate its job.json is the normal case, not a collision to avoid).">
       <p>Drag a <code>.pod</code> file here, or click to choose one<br>or drop a padbloader <code>.parquet</code> to generate plot jobs from it</p>
@@ -65,7 +67,7 @@
     </div>
   </section>
 
-  <section id="generate-section" class="hidden">
+  <section id="generate-section" class="hidden" data-chain-reads="source" data-chain-writes="" data-chain-note="Writes job files only; nothing is extracted until a job is run">
     <h2>2. Generate a job.json</h2>
     <div id="publishRootRow" title="Your saved default publish root (padb_config.json's publish_root, per user). Blank 'Folder name' below publishes to &lt;this root&gt;\&lt;folder name&gt;\&lt;pod name&gt;. By convention it ends in 'PADB-Simple'; the Interactive tier is derived by swapping in 'PADB-Interactive'. Change it once here for a different product/share tree -- the generators pick it up on the next Generate.">
       <strong>Default share root:</strong>
@@ -103,7 +105,7 @@
   </section>
 
   <section id="compare-section">
-    <details id="compareDetails" title="Pairs two already-extracted CSVs into one job that tags each row by site -- e.g. comparing a newly-stood-up site's early DUTs against an established site's population.">
+    <details id="compareDetails" data-chain-reads="dataset" data-chain-writes="" data-chain-note="Makes a compare job; run it from Jobs" title="Pairs two already-extracted CSVs into one job that tags each row by site -- e.g. comparing a newly-stood-up site's early DUTs against an established site's population.">
       <summary><h2>3. Compare two datasets</h2></summary>
       <p class="hint">Pairs two already-extracted CSVs (e.g. Santa Rosa vs. a second site) into one job that tags each row by site and reuses the normal pipeline &mdash; see boxplot's "Site Population Check" and the coverage-gap banner once it's run. Mainly useful when first standing up a new site &mdash; collapsed by default since it's a corner case otherwise.</p>
       <form id="compareForm">
@@ -142,7 +144,7 @@
   </section>
 
   <section id="assess-section">
-    <details id="assessDetails" title="Creates a spec-assessment job from one of your plot jobs: yield per slice, what the spec would need to be, which units to remove or re-run, and how many more units a claim needs.">
+    <details id="assessDetails" data-chain-reads="dataset" data-chain-writes="" data-chain-note="Makes an assessment job; run it from Jobs" title="Creates a spec-assessment job from one of your plot jobs: yield per slice, what the spec would need to be, which units to remove or re-run, and how many more units a claim needs.">
       <summary><h2>3b. Spec assessment</h2></summary>
       <p class="hint">Makes a <code>*_assess_job.json</code> from a plot job (it inherits that job's data and axis settings). It does <b>not</b> run it &mdash; set <i>Kind</i> to <i>Assessments</i> in the Jobs table, tick it and Run Selected; the result is an interactive report (<code>*_assess.html</code>) opened from the Results column. Nothing is published.</p>
       <form id="assessForm">
@@ -178,7 +180,7 @@
         </div>
       </form>
     </details>
-    <details id="assessToolsDetails" title="Tools that work on an assessment you have already run: sign-off bundle, verify a bundle, test-point reduction on the cleaned data, cross-site yield, normality of margins, pre-test point set, rolled-up yield, yield sensitivity, early-warning margin. Each runs in the Running Jobs queue.">
+    <details id="assessToolsDetails" data-chain-reads="assess" data-chain-writes="derived" data-chain-note="Only reads the assessment and writes new files beside it" title="Tools that work on an assessment you have already run: sign-off bundle, verify a bundle, test-point reduction on the cleaned data, cross-site yield, normality of margins, pre-test point set, rolled-up yield, yield sensitivity, early-warning margin. Each runs in the Running Jobs queue.">
       <summary><h2>3c. Assessment tools</h2></summary>
       <p class="hint">Pick an existing assessment job (Kind = Assessments), then run a tool. They only <b>read</b> the assessment and its results and write new files beside them; none changes a decision or approves anything. Refused while that assessment is queued or running.</p>
       <div class="toolbar">
@@ -249,7 +251,7 @@
     </details>
   </section>
 
-  <section id="jobs-section">
+  <section id="jobs-section" data-chain-reads="source,dataset" data-chain-writes="dataset,plots,assess,publish" data-chain-note="What a job writes depends on its Kind: run = extract + plots, plot = plots only, assessment = report. Publish only if ticked">
     <h2>4. Jobs</h2>
     <div class="toolbar">
       <button id="refreshJobsBtn" title="Reload the job list, plus each job's Scheduled/Last Run/Results status, from disk and Windows Task Scheduler.">Refresh</button>
@@ -287,7 +289,7 @@
       <button id="selectAllRunnableBtn" class="secondary" title="Checks every currently-visible Run job and unchecks everything else -- the safe way to bulk-select for Run Selected without also grabbing Plot jobs, which would just fail.">Select All Runnable</button>
       <button id="selectFilteredBtn" class="secondary" title="Checks every job matching the current Mode/Kind/Name filters (all rows shown in the table), Run and Plot alike, and unchecks everything else.">Select Filtered</button>
       <button id="runSelectedBtn" title="Queues every checked job. PADB-R.exe runs are strictly serialized (one at a time, others wait as queued); Run jobs are always queued ahead of Plot jobs regardless of selection order, since a Plot job may read a CSV its own Run job just produced.">Run Selected</button>
-      <label title="Off by default: builds locally only (--no-publish). Check to also publish results to each job's own configured publish_to on the network share. Never rewrites the job file -- it's a per-run choice."><input type="checkbox" id="publishCheckbox"> Publish to share after run</label>
+      <label title="Off by default: builds locally only (--no-publish). Check to also publish results to each job's own configured publish_to on the network share. Never rewrites the job file -- it's a per-run choice."><input type="checkbox" id="publishCheckbox" data-chain-reads="plots,assess" data-chain-writes="publish" data-chain-note="Copies finished results to the share"> Publish to share after run</label>
     </div>
     <div id="jobFilterBanner" class="hidden" role="status" style="margin:6px 0;padding:6px 10px;background:#fff4d6;border:1px solid #e0b040;border-radius:4px;color:#5a4200;font-size:13px">
       <span class="jf-text"></span> <button type="button" id="jobFilterClear" class="secondary" title="Switch off every quick filter, List, Mode, Kind and the Find box so all jobs show.">Show all jobs</button>
@@ -305,13 +307,13 @@
       <summary title="Optional per-job actions -- not part of the required drop &rarr; generate &rarr; run flow. Collapsed by default to reduce clutter."><span class="opt-chip">optional</span> More actions &mdash; PDF report, Test-point Reduce, Schedule, Convert site</summary>
     <div class="toolbar">
       <span class="opt-chip" title="Optional -- not part of the required drop &rarr; generate &rarr; run flow.">optional</span>
-      <button id="generatePdfBtn" title="Generate the comprehensive multi-view PDF report NOW from the checked jobs' already-built results -- no plot rebuild. Use this to defer the (minutes-long) PDF cost until you actually want it, e.g. after reviewing/filtering. Saved as &lt;prefix&gt;_report.pdf and linked from the results index.">Generate PDF report (on demand)</button>
+      <button id="generatePdfBtn" data-chain-reads="plots" data-chain-writes="plots" data-chain-note="Adds a PDF beside the built plots; nothing is rebuilt" title="Generate the comprehensive multi-view PDF report NOW from the checked jobs' already-built results -- no plot rebuild. Use this to defer the (minutes-long) PDF cost until you actually want it, e.g. after reviewing/filtering. Saved as &lt;prefix&gt;_report.pdf and linked from the results index.">Generate PDF report (on demand)</button>
       <label title="When generating the PDF, run each stats view's auto-filter recommended workflow first, so the box/stat/summary/env/histogram views show the CLEANED (bad-DUT-excluded) population. Raw scatter/distribution still show the full collected data; the cover documents both what was collected and what was excluded."><input type="checkbox" id="pdfFilterAwareCheckbox"> Apply auto-filter (cleaned views)</label>
       <label title="Compare jobs only: which site the auto-filter cleans in the report. Reference = the trusted baseline (SR); Onboarding = the site under evaluation; Both = clean each against its own peers. Ignored for non-compare jobs and when 'Apply auto-filter' is off.">site <select id="pdfFilterSite"><option value="primary" selected>Reference only</option><option value="onboarding">Onboarding only</option><option value="both">Both sites</option></select></label>
     </div>
     <div class="toolbar">
       <span class="opt-chip" title="Optional -- not part of the required drop &rarr; generate &rarr; run flow.">optional</span>
-      <button id="reduceBtn" title="Recommends which swept test frequencies are redundant and could be trimmed from the checked jobs' extracted CSVs, to shorten the test plan. Report only -- never modifies the CSV, pod, or plots. Writes &lt;stem&gt;_testpoint_reduction.txt/.csv beside each CSV; the report is shown in the job log. The frequencies come from the data, so trimming is applied upstream in the test executive, not the .pod.">Test-point Reduce</button>
+      <button id="reduceBtn" data-chain-reads="dataset" data-chain-writes="derived" data-chain-note="Report only; never changes the dataset" title="Recommends which swept test frequencies are redundant and could be trimmed from the checked jobs' extracted CSVs, to shorten the test plan. Report only -- never modifies the CSV, pod, or plots. Writes &lt;stem&gt;_testpoint_reduction.txt/.csv beside each CSV; the report is shown in the job log. The frequencies come from the data, so trimming is applied upstream in the test executive, not the .pod.">Test-point Reduce</button>
       <label title="Target %: YOU set the fraction of swept points to drop (least-important first). Auto (adaptive): the TOOL chooses -- the eps tolerance self-calibrates to each condition's own noise, so a noisy spur trims a lot and a low-variance measurement stays conservative; the % becomes an OUTCOME, and the 'reduction %' box is ignored.">mode <select id="reduceMode"><option value="target" selected>Target %</option><option value="adaptive">Auto (adaptive)</option></select></label>
       <label title="Target reduction: drop about this % of swept frequencies, least-important first, while protecting endpoints, spec-limit transitions, and near-limit points. The report also states a data-driven safe ceiling so you can see if your target is within it. Ignored in Auto (adaptive) mode.">reduction % <input type="number" id="reducePct" value="25" min="1" max="90" step="5" style="width:4em"></label>
       <details style="width:100%;margin-top:4px;font-size:12px;color:#444">
@@ -386,7 +388,7 @@
         <label class="day"><input type="checkbox" value="SUN">Sun</label>
       </span>
       <label title="Local time the scheduled task fires.">at <input type="time" id="scheduleTime" value="02:00"></label>
-      <button id="scheduleSelectedBtn" title="Creates/updates a Windows Task Scheduler entry per checked job, named PADB_&lt;job stem&gt; -- runs as your own user account (not SYSTEM) so network publish paths stay accessible.">Schedule Selected</button>
+      <button id="scheduleSelectedBtn" data-chain-reads="" data-chain-writes="source,dataset,plots" data-chain-note="Starts the chain on a timer (a run job extracts, then plots)" title="Creates/updates a Windows Task Scheduler entry per checked job, named PADB_&lt;job stem&gt; -- runs as your own user account (not SYSTEM) so network publish paths stay accessible.">Schedule Selected</button>
       <button id="unscheduleSelectedBtn" class="secondary" title="Removes the Task Scheduler entry for each checked job, if one exists.">Unschedule Selected</button>
     </div>
     <div class="toolbar">
@@ -395,13 +397,13 @@
         <select id="convertJobSite"></select>
       </label>
       <label class="inline" title="Allow overwriting an already-converted job.json of the same name."><input type="checkbox" id="convertJobForce"> Overwrite existing</label>
-      <button id="convertSelectedBtn" title="Repoints each checked job's pod/results_dir/publish path to the target site -- auto-creates the site-converted pod first if it doesn't exist yet (prints when it does).">Convert Selected</button>
+      <button id="convertSelectedBtn" data-chain-reads="source" data-chain-writes="source" data-chain-note="Makes a site-converted copy of the job and pod; nothing is extracted" title="Repoints each checked job's pod/results_dir/publish path to the target site -- auto-creates the site-converted pod first if it doesn't exist yet (prints when it does).">Convert Selected</button>
     </div>
     </details>
     <div class="toolbar">
       <span class="danger-chip" title="Destructive -- permanently deletes the checked job.json file(s) and (if ticked) their local results. Cannot be undone.">destructive</span>
       <label class="inline" title="If unchecked, only the job.json file itself is deleted -- its results_dir is left on disk."><input type="checkbox" id="deleteDataCheckbox" checked> Also delete local results data</label>
-      <button id="deleteSelectedBtn" class="danger" title="Deletes the checked job.json file(s) and, optionally, their local results. Skips removing a results_dir that another surviving job.json still references (e.g. sibling plot jobs sharing one results_dir), so a shared directory is never pulled out from under a job you didn't select. Unschedules each job's Task Scheduler entry first if one exists.">Delete Selected</button>
+      <button id="deleteSelectedBtn" data-chain-reads="" data-chain-writes="dataset,plots,assess,derived" data-chain-note="Removes the job and, if ticked, its local results (never the pod or the share copy)" class="danger" title="Deletes the checked job.json file(s) and, optionally, their local results. Skips removing a results_dir that another surviving job.json still references (e.g. sibling plot jobs sharing one results_dir), so a shared directory is never pulled out from under a job you didn't select. Unschedules each job's Task Scheduler entry first if one exists.">Delete Selected</button>
       <span class="hint">Never removes the source .pod file or any already-published copy on the network share.</span>
     </div>
     <div id="jobsTableWrap" class="scroll-box">
@@ -444,5 +446,6 @@
 </div>
 
 <script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='chain.js') }}"></script>
 </body>
 </html>

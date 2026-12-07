@@ -2059,6 +2059,151 @@ def _job_is_active(path: Path) -> bool:
                    for j in _jobs.values())
 
 
+CHAIN_STAGES = ("source", "dataset", "plots", "assess", "derived", "publish")
+_DERIVED_GLOBS = ("*_cleaned.parquet", "*_normality.csv", "*_sites.csv", "*_pretest.csv", "*_sensitivity.csv",
+                  "*_earlywarn.csv", "*_rollup.csv", "*_testpoint_reduction.csv")
+
+
+def _chain_state(job_path: Path, cfg: dict) -> dict:
+    """Where one job stands along Source -> Dataset -> Plots -> Assessment -> Derived -> Publish, read from disk only (no
+    network access: Publish says whether a location is configured, never whether it is reachable). Each stage is
+    {state, detail}; state = built | stale | missing | na | configured | off. READ-ONLY: nothing here changes a job."""
+    base = job_path.parent
+    kind = _job_kind(cfg)
+    st = {k: {"state": "na", "detail": ""} for k in CHAIN_STAGES}
+
+    def put(k, state, detail=""):
+        st[k] = {"state": state, "detail": detail}
+
+    def rp(v):
+        p = Path(str(v))
+        return p if p.is_absolute() else base / p
+
+    def mt(p):
+        try:
+            return p.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def data_files(c):
+        out = []
+        for key in ("parquet_path", "csv_path"):
+            if c.get(key):
+                out.append(rp(c[key]))
+        for v in (c.get("compare_csv") or {}).values():
+            out.append(rp(v))
+        return out
+
+    ds_time = 0.0
+    if kind == "run":
+        pod = cfg.get("pod")
+        if pod:
+            ok = rp(pod).is_file()
+            put("source", "built" if ok else "missing", "pod file" if ok else "pod file not found")
+        rd = cfg.get("results_dir")
+        files = []
+        if rd:
+            d = rp(rd) / "padb"
+            if d.is_dir():
+                files = [f for f in d.iterdir() if f.suffix.lower() in (".csv", ".parquet")]
+        put("dataset", "built" if files else "missing", ("%d file(s) extracted" % len(files)) if files else "not extracted yet")
+        ds_time = max((mt(f) for f in files), default=0.0)
+        plot_jobs = []
+        for sj in _find_v2_siblings(job_path, cfg):
+            try:
+                plot_jobs.append((sj, json.loads(sj.read_text(encoding="utf-8"))))
+            except (json.JSONDecodeError, OSError):
+                continue
+    elif kind == "plot":
+        files = data_files(cfg)
+        have = [f for f in files if f.is_file()]
+        if files:
+            put("dataset", "built" if len(have) == len(files) else "missing",
+                "source file present" if len(have) == len(files) else "source file not found")
+        ds_time = max((mt(f) for f in have), default=0.0)
+        plot_jobs = [(job_path, cfg)]
+    else:
+        plot_jobs = []
+    if kind in ("run", "plot"):
+        idx = [i for i in (_job_index_path(pj.parent, pc) for pj, pc in plot_jobs) if i]
+        if idx:
+            newest = max(mt(i) for i in idx)
+            put("plots", "stale" if ds_time and newest < ds_time else "built",
+                "older than its data" if ds_time and newest < ds_time else "%d results page(s)" % len(idx))
+        else:
+            put("plots", "missing", "not built yet")
+    # assessments of this job's data (or the assessment itself)
+    assess_jobs = []
+    if kind == "assess":
+        assess_jobs = [job_path]
+    elif kind in ("run", "plot"):
+        names = {pj.name for pj, _ in plot_jobs} | {job_path.name}
+        for aj in sorted(base.glob("*_assess_job.json")):
+            try:
+                ac = json.loads(aj.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                continue
+            if Path(str(ac.get("from_job") or "")).name in names:
+                assess_jobs.append(aj)
+    if kind == "assess":
+        try:
+            from padb_assess.job import load_assess_job
+            acfg, _ = load_assess_job(job_path)
+        except Exception:
+            acfg = None
+        if acfg:
+            files = data_files(acfg)
+            have = [f for f in files if f.is_file()]
+            put("dataset", "built" if files and len(have) == len(files) else "missing",
+                "source file present" if files and len(have) == len(files) else "source file not found")
+            ds_time = max((mt(f) for f in have), default=0.0)
+    if kind in ("run", "plot", "assess"):
+        reports, derived, newest_report = [], [], 0.0
+        for aj in assess_jobs:
+            try:
+                from padb_assess.job import load_assess_job
+                acfg, _ = load_assess_job(aj)
+            except Exception:
+                continue
+            rep = _assess_report_path(aj, {"analysis": "spec_assessment"})
+            if rep:
+                reports.append(rep)
+                newest_report = max(newest_report, mt(rep))
+            d = Path(acfg["results_dir"]) if acfg and acfg.get("results_dir") else None
+            if d and d.is_dir():
+                for g in _DERIVED_GLOBS:
+                    derived += list(d.glob(g))
+                derived += [x for x in d.iterdir() if x.is_dir() and "_signoff_" in x.name and not x.name.endswith(".part")]
+        if reports:
+            put("assess", "stale" if ds_time and newest_report < ds_time else "built",
+                "older than its data" if ds_time and newest_report < ds_time else "%d report(s)" % len(reports))
+        else:
+            put("assess", "missing", "no assessment built" if assess_jobs else "no assessment job yet")
+        if derived:
+            put("derived", "stale" if newest_report and max(mt(x) for x in derived) < newest_report else "built",
+                "%d output(s)" % len(derived))
+        else:
+            put("derived", "missing", "none written yet")
+    if kind in ("run", "plot"):
+        pub = cfg.get("publish_to", None)
+        off = ("publish_to" in cfg) and (pub in ("", False, None))
+        put("publish", "off" if off else "configured", "publish_to is empty" if off else "a publish location is set (default or explicit)")
+    return {"kind": kind, "stages": st}
+
+
+@app.route("/api/chain")
+def api_chain():
+    """Stage states for the chain strip (read-only). `path` = a job file directly in the Data folder."""
+    p = _editable_job_path(request.args.get("path", ""))
+    if p is None:
+        return jsonify(error="not a job file in the Data folder"), 400
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return jsonify(error="job file unreadable"), 400
+    return jsonify(name=p.name, **_chain_state(p, cfg))
+
+
 @app.route("/api/job-file")
 def get_job_file():
     p = _editable_job_path(request.args.get("path", ""))
