@@ -20,6 +20,8 @@ TOOLS_DIR = Path(__file__).resolve().parent.parent   # the repository root (this
 sys.path.insert(0, str(TOOLS_DIR))
 DOCS = [
     "docs/GETTING_STARTED.md",
+    "docs/Web_App_Quick_Start.md",
+    "docs/WHAT_PADB_TOOLS_DOES.md",
     "docs/Interactive_Plots_User_Guide.md",
     "docs/PADB_Tools_Guide.md",
     "docs/PADBLOADER_WITH_PADB_TOOLS.md",
