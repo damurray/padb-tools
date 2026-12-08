@@ -3,7 +3,7 @@
 ## 2026-12-08 (v4.1) - swept x found by ranking, timing-only steps skipped
 
 - **Swept x without relying on a name.** A file whose sweep is `c_frequency_ghz` (82 values) beside settings of 8-16 values drew every result as a histogram. The old names still win first (`c_frequency_offset`, `c_frequency`, unit-suffixed `c_frequency_<unit>`: real SG6311A output byte-identical on 9 files); otherwise the numeric condition column with the most distinct values wins if it has >= 8 and >= 2x the runner-up (`rank_x`); a close call is NOT guessed (histogram + `X-AMBIGUOUS` warning naming the candidates). The unit is read from the label when the units field is blank; an explicit `x_col` that is itself a `c_*` column no longer gives n_x = 0. Both engines and `list_algorithms`. Pinned by `qa/qa_loader_xrank.py` (17, teeth).
-- **Timing-only steps skipped.** A step whose only result is `Duration` with no limits (setup / preset / prompt steps) no longer makes a job (43 jobs -> 6 for the V2_TAP EVM file); building one by name still works. `...-EVM Settings` GUID-reference columns are dropped from Group.
+- **Timing-only steps skipped.** A step whose only result is `Duration` with no limits (setup / preset / prompt steps) no longer makes a job (43 jobs -> 6 for the V2_TAP EVM file); building one by name still works. Also skipped: a minutes/hours-only result or a `TEST TIME` / `PROCEDURE TIME` name with no limit and no swept x (SG6311A never plots them; they made `TEST_TIME` / `PROCEDURE_TIME` jobs); a time measurement WITH limits or a sweep is never skipped, and seconds are not treated as bookkeeping. `...-EVM Settings` GUID-reference columns are dropped from Group.
 
 ## 2026-12-08 (v4.1) - padbloader files with no swept x, empty run status, negative histogram limits
 

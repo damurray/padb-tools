@@ -74,10 +74,25 @@ def x_cols_of(cols, x_col=None):
     return out
 
 
+_TIME_UNITS = {"minutes", "minute", "min", "mins", "hours", "hour", "hr"}     # not seconds: lock time etc. can be a real measurement
+_TIME_NAME_RE = re.compile(r"(test|procedure|run|cycle|total)[ _]*time", re.I)
+
+
 def timing_only(F):
-    """A step that stored nothing but its own run time (result 'Duration', no limits): an instrument setup / preset /
-    prompt step, not a measurement.  Skipped by default (a test plan with 40 such steps made 37 empty jobs)."""
-    return (not F.get("has_lim")) and set(F["dat_units"]) == {"Duration"}
+    """A step that stored nothing but how long something took: result 'Duration', or a minutes/hours result
+    or a 'TEST TIME' / 'PROCEDURE TIME' name -- in every case with no test limit and no swept x.  Instrument setup / preset /
+    prompt steps and the per-procedure clocks are bookkeeping, not measurements (a test plan with 40 such steps made 37 empty
+    jobs; SG6311A never plots them).  Skipped by default; naming one (algorithms / algo_filter) still builds it.  A time
+    measurement WITH limits (switching speed) or a sweep is never skipped."""
+    if F.get("has_lim") or F.get("n_x", 0) > 1:
+        return False
+    names = set(F["dat_units"])
+    if names == {"Duration"}:
+        return True
+    units = {str(u or "").strip().strip("_").lower() for u in F["dat_units"].values()}
+    if units and units <= _TIME_UNITS:
+        return True
+    return bool(_TIME_NAME_RE.search(str(F.get("algo", "")) + " " + str(F.get("base_algo", ""))) and not F.get("has_lim"))
 
 
 X_RANK_MIN = 8        # a swept axis has at least this many distinct values

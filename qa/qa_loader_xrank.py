@@ -126,6 +126,30 @@ def run_all():
         check("XR-DUR: the Duration-only step is skipped by default", len(made) == 1 and "only its own run time" in lg, lg[-300:])
         made2, _l = conv(src, td / "g2", "off", algo_filter="Set Source")
         check("XR-DUR: built when asked for by name", len(made2) == 1)
+        # XR-TIME: TEST TIME / PROCEDURE TIME bookkeeping is skipped; a time measurement with limits / a sweep is not
+        def clock(path, algo, res, units, limit=None, sweep=False):
+            rows = []
+            for sn in ("US1", "US2", "US3"):
+                for i in range(6):
+                    r = {"algorithm": algo, "result": res, "units": units, "device": "XA", "serial": sn, "run_status": "P",
+                         "run_datetime": pd.Timestamp("2026-12-01"), "value": 3.0 + i, "limit_upper": limit, "r_site": "SR"}
+                    if sweep:
+                        r["c_frequency"] = 100.0 * (i + 1)
+                    rows.append(r)
+            tb = pa.Table.from_pandas(pd.DataFrame(rows), preserve_index=False)
+            md = dict(tb.schema.metadata or {}); md[b"label.c_frequency"] = b"Frequency"; md[b"units.c_frequency"] = b"MHz"
+            pq.write_table(tb.replace_schema_metadata(md), str(path))
+            return path
+        mt, lg = None, ""
+        try:
+            mt, lg = conv(clock(td / "t1.parquet", "TEST TIME RESULTS", "TEST TIME RESULTS", "_Minutes"), td / "t1", "off")
+        except ValueError:
+            pass
+        check("XR-TIME: a minutes-only 'TEST TIME' step is skipped", not mt and "only its own run time" in lg, lg[-200:])
+        mt2, _l = conv(clock(td / "t2.parquet", "Switching", "Switching Time", "us", limit=20.0), td / "t2", "off")
+        check("XR-TIME: a time measurement WITH a limit is still built", len(mt2) == 1)
+        mt3, _l = conv(clock(td / "t3.parquet", "Run", "Run Time", "_Minutes", sweep=True), td / "t3", "off")
+        check("XR-TIME: a minutes result with a swept x is still built", len(mt3) == 1)
         # XR-LIST
         src = td / "r.parquet"
         a_, b_ = ad.list_algorithms(str(src), engine="pandas"), ad.list_algorithms(str(src), engine="duckdb")
