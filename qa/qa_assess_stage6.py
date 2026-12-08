@@ -248,7 +248,7 @@ def ui_tests(fx):
     page.wait_for_function("() => [...document.querySelectorAll('#jobsTable tbody tr')].some(r => r.textContent.includes('ui_assess_job.json'))", timeout=15000)
     page.select_option("#kindFilter", "assess")
     names = page.evaluate("""() => [...document.querySelectorAll('#jobsTable tbody tr:not(.job-group-row)')]
-        .filter(r => r.style.display !== 'none').map(r => r.children[1].textContent.replace(/^Edit/, '').trim())""")
+        .filter(r => r.style.display !== 'none').map(r => r.children[1].textContent.replace(/^Edit(Bands)?/, '').trim())""")
     check("S6-UI: Kind = Assessments shows exactly the assessment job", names == ["ui_assess_job.json"], names)
     page.select_option("#kindFilter", "all")
     page.select_option("#groupBy", "kind")

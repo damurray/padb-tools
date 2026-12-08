@@ -149,7 +149,7 @@ def main() -> int:
 
     def rows(visible_only=False):
         return page.evaluate("""(vis) => [...document.querySelectorAll('#jobsTable tbody tr:not(.job-group-row)')]
-            .filter(r => !vis || r.style.display !== 'none').map(r => r.children[1].textContent.replace(/^Edit/, '').trim())""", visible_only)
+            .filter(r => !vis || r.style.display !== 'none').map(r => r.children[1].textContent.replace(/^Edit(Bands)?/, '').trim())""", visible_only)
 
     def headers():
         return page.evaluate("""() => [...document.querySelectorAll('#jobsTable tbody tr.job-group-row')]
@@ -225,7 +225,7 @@ def main() -> int:
     page.click('tr.job-group-row[data-group="family::AlphaTest"]')
     check("JT-GROUP: clicking again re-opens it", "AlphaTest_run_job.json" in rows(True))
     page.click('tr.job-group-row[data-group="family::BetaTest"] .g-check')
-    chk = page.evaluate("() => [...document.querySelectorAll('#jobsTable tbody input[type=checkbox]:checked')].map(c => c.closest('tr').children[1].textContent.replace(/^Edit/, '').trim()).sort()")
+    chk = page.evaluate("() => [...document.querySelectorAll('#jobsTable tbody input[type=checkbox]:checked')].map(c => c.closest('tr').children[1].textContent.replace(/^Edit(Bands)?/, '').trim()).sort()")
     check("JT-GROUP: 'check group' checks exactly that group's jobs", chk == sorted(n for n in names if n.startswith("BetaTest")), chk)
     page.click('tr.job-group-row[data-group="family::BetaTest"] .g-check')
     check("JT-GROUP: pressing it again unchecks them", page.evaluate("() => document.querySelectorAll('#jobsTable tbody input[type=checkbox]:checked').length") == 0)

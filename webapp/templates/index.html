@@ -445,6 +445,27 @@
   </div>
 </div>
 
+<div id="jobBandsModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000">
+  <div style="background:#fff;margin:6vh auto;width:min(720px,94vw);border-radius:6px;padding:14px;max-height:88vh;display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b id="jobBandsTitle">Named bands</b>
+      <button id="jobBandsClose" title="Close without saving">&times;</button>
+    </div>
+    <div id="jobBandsNote" style="font-size:12px;color:#a60;margin:6px 0"></div>
+    <div style="margin:4px 0;font-size:13px">Unit of the edges: <input id="jobBandsUnit" style="width:6em" title="The unit the lo/hi edges are written in (the file's own unit, e.g. Hz or MHz)"></div>
+    <div style="overflow:auto;flex:1;min-height:20vh">
+      <table style="font-size:13px"><thead><tr><th>Name</th><th>Lower edge</th><th>Upper edge</th><th></th></tr></thead><tbody id="jobBandsRows"></tbody></table>
+    </div>
+    <div id="jobBandsErr" style="color:#b00;font-size:12px;margin:6px 0"></div>
+    <div id="jobBandsOk" style="color:#060;font-size:12px;margin:2px 0"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button id="jobBandsAdd" title="Add a band">Add band</button>
+      <button id="jobBandsSave" title="Validates the bands and writes the band file (a timestamped .bak copy of the old file is kept)">Save bands</button>
+      <button id="jobBandsRebuild" style="display:none" title="Queues this plot job again so the HTML pages are rebuilt with the new bands (no extraction)">Rebuild plots now</button>
+    </div>
+  </div>
+</div>
+
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 <script src="{{ url_for('static', filename='chain.js') }}"></script>
 </body>

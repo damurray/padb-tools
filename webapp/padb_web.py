@@ -2289,6 +2289,117 @@ def save_job_file():
     return jsonify(ok=True, changed=True, backup=str(backup))
 
 
+# --- Named bands of a plot job (the band file in its results folder) ---------------------------------------------
+# The HTML pages read the band file when they are BUILT, so an edit here takes effect on the next build (the page offers
+# "Rebuild plots now"); the parquet viewer reads the same file live.  Same validation as the viewer's editor.
+def _job_band_ctx(raw: str):
+    """-> (job path, cfg, results dir, band file or None, error).  Only a plot job in the Data folder whose results folder is
+    inside the Data folder."""
+    p = _editable_job_path(raw)
+    if p is None:
+        return None, None, None, None, "not an editable job file"
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, None, None, None, "the job file could not be read"
+    if not isinstance(cfg, dict) or _job_kind(cfg) != "plot":
+        return None, None, None, None, "named bands belong to plot jobs (the ones that draw the HTML pages)"
+    rd = cfg.get("results_dir")
+    if not rd:
+        return None, None, None, None, "this job has no results_dir"
+    d = (p.parent / rd).resolve()
+    try:
+        d.relative_to(DATA_DIR.resolve())
+    except ValueError:
+        return None, None, None, None, "its results folder is outside the Data folder -- edit the band file there by hand"
+    import padb_bands
+    bf = next((d / fn for fn in padb_bands.BAND_FILENAMES if (d / fn).exists()), None)
+    return p, cfg, d, bf, None
+
+
+def _jobs_sharing_results(p: Path, d: Path) -> list[str]:
+    out = []
+    for q in sorted(DATA_DIR.glob("*_job.json")):
+        if q.resolve() == p.resolve():
+            continue
+        try:
+            c = json.loads(q.read_text(encoding="utf-8"))
+            if isinstance(c, dict) and c.get("results_dir") and (q.parent / c["results_dir"]).resolve() == d:
+                out.append(q.name)
+        except (OSError, json.JSONDecodeError):
+            continue
+    return out
+
+
+@app.route("/api/job-bands")
+def get_job_bands():
+    p, cfg, d, bf, err = _job_band_ctx(request.args.get("path", ""))
+    if err:
+        return jsonify(error=err), 400
+    doc, bands, unit, axis = {}, [], cfg.get("x_unit") or "", ""
+    if bf is not None:
+        try:
+            doc = json.loads(bf.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return jsonify(error="the band file %s is not valid JSON" % bf.name), 400
+        if isinstance(doc, dict):
+            unit = str(doc.get("unit") or unit)
+            axis = str(doc.get("axis") or "").strip()
+            bands = [b for b in (doc.get("bands") or []) if isinstance(b, dict)]
+        elif isinstance(doc, list):
+            bands = [b for b in doc if isinstance(b, dict)]
+    return jsonify(ok=True, path=str(p), file=str(bf or (d / "padb_viewer_bands.json")), exists=bf is not None,
+                   unit=unit, axis=axis, bands=bands, x_label=cfg.get("x_label") or "", shared_with=_jobs_sharing_results(p, d),
+                   active=_job_is_active(p), note=str(doc.get("_comment") or "") if isinstance(doc, dict) else "")
+
+
+@app.route("/api/job-bands", methods=["POST"])
+def save_job_bands():
+    import padb_bands
+    body = request.get_json(force=True) or {}
+    p, cfg, d, bf, err = _job_band_ctx(body.get("path", ""))
+    if err:
+        return jsonify(error=err), 400
+    clean, verr = padb_bands.validate_bands(body.get("bands"))
+    if verr:
+        return jsonify(error=verr), 400
+    if _job_is_active(p):
+        return jsonify(error="This job is queued or running -- wait for it to finish before saving."), 409
+    doc = {}
+    if bf is not None:
+        try:
+            doc = json.loads(bf.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            doc = {}
+    if not isinstance(doc, dict):
+        doc = {}
+    if str(doc.get("axis") or "").strip():
+        return jsonify(error="this band file selects values of a condition ('%s'), not ranges of the swept axis; edit it by hand" % doc["axis"]), 400
+    unit = str(body.get("unit") or doc.get("unit") or cfg.get("x_unit") or "").strip()
+    doc.pop("_auto_generated", None)           # an edited file is the person's, never an unedited starter
+    doc["unit"] = unit
+    doc["bands"] = clean
+    target = bf or (d / "padb_viewer_bands.json")
+    d.mkdir(parents=True, exist_ok=True)
+    backup = None
+    if target.exists():
+        stamp_dt = datetime.now()
+        backup = target.with_name(target.name + ".bak_" + stamp_dt.strftime("%Y%m%d_%H%M%S"))
+        while backup.exists():
+            stamp_dt = stamp_dt + timedelta(seconds=1)
+            backup = target.with_name(target.name + ".bak_" + stamp_dt.strftime("%Y%m%d_%H%M%S"))
+        shutil.copy2(target, backup)
+        pat = re.compile(re.escape(target.name) + r"\.bak_\d{8}_\d{6}$")
+        for old in sorted((x for x in target.parent.iterdir() if pat.match(x.name)), key=lambda x: x.name, reverse=True)[MAX_JOB_BACKUPS:]:
+            with contextlib.suppress(OSError):
+                old.unlink()
+    tmp = target.with_name(target.name + ".part")
+    tmp.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    os.replace(tmp, target)
+    return jsonify(ok=True, file=str(target), backup=str(backup) if backup else None, bands=clean,
+                   shared_with=_jobs_sharing_results(p, d))
+
+
 MAX_JOB_BACKUPS = 20  # per job; oldest are deleted after each save
 
 

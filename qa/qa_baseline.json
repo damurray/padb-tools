@@ -16,6 +16,10 @@
       "passed": 22,
       "failed": 0
     },
+    "qa_webapp_bands": {
+      "passed": 24,
+      "failed": 0
+    },
     "qa_loader_xrank": {
       "passed": 21,
       "failed": 0

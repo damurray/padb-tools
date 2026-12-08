@@ -1,5 +1,9 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-08 (v4.1) - web app: edit a plot job's named bands
+
+- **Bands button** on a selected plot job (Jobs table) opens an editor for the job's band file (`padb_viewer_bands.json` / `bands.json` in its results folder): add / rename / re-range, unit shown, `GET/POST /api/job-bands`. Same validation as the parquet viewer's editor (`padb_bands.validate_bands`, equal by test), atomic write, timestamped backup (20 kept), `_auto_generated` dropped so an edited file counts as the person's, refused (409) while the job is queued/running, a condition-axis file refused, the jobs sharing the results folder named. The static HTML pages read the bands when built, so the modal offers **Rebuild plots now** (queues the plot job; no extraction); the viewer reads the file live. Pinned by `qa/qa_webapp_bands.py` (24, real browser, teeth).
+
 ## 2026-12-08 (v4.1) - swept x found by ranking, timing-only steps skipped
 
 - **Swept x without relying on a name.** A file whose sweep is `c_frequency_ghz` (82 values) beside settings of 8-16 values drew every result as a histogram. The old names still win first (`c_frequency_offset`, `c_frequency`, unit-suffixed `c_frequency_<unit>`: real SG6311A output byte-identical on 9 files); otherwise the numeric condition column with the most distinct values wins if it has >= 8 and >= 2x the runner-up (`rank_x`); a close call is NOT guessed (histogram + `X-AMBIGUOUS` warning naming the candidates). The unit is read from the label when the units field is blank; an explicit `x_col` that is itself a `c_*` column no longer gives n_x = 0. Both engines and `list_algorithms`. Pinned by `qa/qa_loader_xrank.py` (17, teeth).

@@ -108,6 +108,42 @@ def _clean_bands(raw, scale: float) -> list[dict]:
     return out
 
 
+MAX_BANDS = 64
+
+
+def validate_bands(raw, max_bands: int = MAX_BANDS):
+    """-> (clean list sorted by lo, None) or (None, human-readable error).  The same rules as the parquet viewer's band
+    editor (qa_webapp_bands holds the two equal): names non-empty, <= 60 chars and unique; lo and hi finite with lo < hi."""
+    import math
+    if not isinstance(raw, list):
+        return None, "bands must be a list"
+    if len(raw) > max_bands:
+        return None, "at most %d bands" % max_bands
+    out, names = [], set()
+    for i, b in enumerate(raw, 1):
+        if not isinstance(b, dict):
+            return None, "band %d: not an object" % i
+        name = str(b.get("name", "")).strip()
+        if not name:
+            return None, "band %d: the name is empty" % i
+        if len(name) > 60:
+            return None, "band %d: name longer than 60 characters" % i
+        try:
+            lo, hi = float(b["lo"]), float(b["hi"])
+        except (KeyError, TypeError, ValueError):
+            return None, "band %d (%s): lo and hi must be numbers" % (i, name)
+        if not (math.isfinite(lo) and math.isfinite(hi)):
+            return None, "band %d (%s): lo and hi must be finite" % (i, name)
+        if not lo < hi:
+            return None, "band %d (%s): lo must be below hi" % (i, name)
+        if name in names:
+            return None, "band %d: duplicate name '%s'" % (i, name)
+        names.add(name)
+        out.append({"name": name, "lo": lo, "hi": hi})
+    out.sort(key=lambda d: d["lo"])
+    return out, None
+
+
 def load_bands_file(path: Path, data_unit: str) -> list[dict]:
     """Read a named-band JSON at `path`, converting each band's lo/hi from the
     file's `unit` into `data_unit`. Returns [] on any problem (never raises)."""

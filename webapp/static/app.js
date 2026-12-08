@@ -1077,6 +1077,16 @@ function buildJobRow(job, groupId, visible) {
   editBtn.style.display = "none"; // revealed only while this row is selected
   editBtn.className = "edit-job-btn";
   const nameCell = tr.children[1];
+  if (job.kind === "plot") {
+    const bandsBtn = document.createElement("button");
+    bandsBtn.textContent = "Bands";
+    bandsBtn.title = "Edit this plot job's named bands (the Segment by > Named bands steps). Saved to the band file in its results folder; rebuild the plots to see them on the HTML pages.";
+    bandsBtn.addEventListener("click", () => openJobBands(job.path));
+    bandsBtn.style.marginRight = "6px";
+    bandsBtn.style.display = "none";
+    bandsBtn.className = "bands-job-btn";
+    nameCell.insertBefore(bandsBtn, nameCell.firstChild);
+  }
   nameCell.insertBefore(editBtn, nameCell.firstChild);
   return tr;
 }
@@ -1164,6 +1174,8 @@ function syncEditButtons() {
     const cb = tr.querySelector('input[type="checkbox"]');
     const btn = tr.querySelector(".edit-job-btn");
     if (btn) btn.style.display = cb && cb.checked ? "" : "none";
+    const bbtn = tr.querySelector(".bands-job-btn");
+    if (bbtn) bbtn.style.display = cb && cb.checked ? "" : "none";
   }
 }
 
@@ -2024,4 +2036,89 @@ document.getElementById("deleteListBtn").addEventListener("click", async () => {
     document.getElementById("listFilter").value = "all";
     await loadJobs();
   }
+});
+
+
+// ---- Named bands of a plot job ----------------------------------------------------------------
+let jobBandsPath = "";
+function _jb(id) { return document.getElementById(id); }
+function _jbRow(b) {
+  const tr = document.createElement("tr");
+  const mk = (cls, val, w, type) => {
+    const td = document.createElement("td");
+    const i = document.createElement("input");
+    i.className = cls; i.value = val; i.style.width = w; if (type) i.type = type;
+    td.appendChild(i); tr.appendChild(td);
+  };
+  mk("jb-name", b.name == null ? "" : b.name, "16em");
+  mk("jb-lo", b.lo == null ? "" : String(b.lo), "9em");
+  mk("jb-hi", b.hi == null ? "" : String(b.hi), "9em");
+  const td = document.createElement("td");
+  const x = document.createElement("button");
+  x.textContent = "Remove"; x.title = "Remove this band";
+  x.addEventListener("click", () => tr.remove());
+  td.appendChild(x); tr.appendChild(td);
+  return tr;
+}
+function _jbRead() {
+  return [..._jb("jobBandsRows").querySelectorAll("tr")].map(tr => ({
+    name: tr.querySelector(".jb-name").value,
+    lo: tr.querySelector(".jb-lo").value.trim() === "" ? null : Number(tr.querySelector(".jb-lo").value),
+    hi: tr.querySelector(".jb-hi").value.trim() === "" ? null : Number(tr.querySelector(".jb-hi").value),
+  }));
+}
+async function openJobBands(path) {
+  let res, data;
+  try {
+    res = await fetch("/api/job-bands?path=" + encodeURIComponent(path));
+    data = await res.json();
+  } catch (e) {
+    alert("Cannot edit bands: the webapp server did not answer (" + (res ? "HTTP " + res.status : e) +
+      "). If you just updated the tool, restart the webapp (Start_web.bat).");
+    return;
+  }
+  if (!res.ok) { alert("Cannot edit bands: " + data.error); return; }
+  jobBandsPath = data.path;
+  _jb("jobBandsTitle").textContent = "Named bands -- " + data.path.split(/[\\/]/).pop();
+  _jb("jobBandsUnit").value = data.unit || "";
+  _jb("jobBandsRows").innerHTML = "";
+  for (const b of data.bands) _jb("jobBandsRows").appendChild(_jbRow(b));
+  _jb("jobBandsErr").textContent = "";
+  _jb("jobBandsOk").textContent = "";
+  _jb("jobBandsRebuild").style.display = "none";
+  let note = data.exists ? "Band file: " + data.file + ". " : "No band file yet -- saving creates " + data.file + ". ";
+  note += "Edges are in the unit shown (the file's own unit; a band owns its lower edge). ";
+  if (data.axis) note += "THIS FILE SELECTS VALUES OF A CONDITION ('" + data.axis + "'), not ranges: edit it by hand. ";
+  if (data.shared_with && data.shared_with.length) note += "Shared with " + data.shared_with.length + " other job(s) using the same results folder (" + data.shared_with.slice(0, 3).join(", ") + (data.shared_with.length > 3 ? ", ..." : "") + "): they use these bands too. ";
+  if (data.active) note += "This job is queued/running -- saving is blocked until it finishes. ";
+  note += "The HTML pages read the bands when they are built: after saving, rebuild the plots. The parquet viewer reads this file live.";
+  _jb("jobBandsNote").textContent = note;
+  _jb("jobBandsSave").disabled = !!data.axis;
+  _jb("jobBandsModal").style.display = "";
+}
+_jb("jobBandsClose").addEventListener("click", () => { _jb("jobBandsModal").style.display = "none"; });
+_jb("jobBandsAdd").addEventListener("click", () => _jb("jobBandsRows").appendChild(_jbRow({ name: "", lo: "", hi: "" })));
+_jb("jobBandsSave").addEventListener("click", async () => {
+  _jb("jobBandsErr").textContent = ""; _jb("jobBandsOk").textContent = "";
+  const res = await fetch("/api/job-bands", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: jobBandsPath, bands: _jbRead(), unit: _jb("jobBandsUnit").value }),
+  });
+  const data = await res.json();
+  if (!res.ok) { _jb("jobBandsErr").textContent = data.error || ("HTTP " + res.status); return; }
+  _jb("jobBandsRows").innerHTML = "";
+  for (const b of data.bands) _jb("jobBandsRows").appendChild(_jbRow(b));
+  _jb("jobBandsOk").textContent = "Saved " + data.bands.length + " band(s) to " + data.file + (data.backup ? " (backup kept)." : ".");
+  _jb("jobBandsRebuild").style.display = "";
+});
+_jb("jobBandsRebuild").addEventListener("click", async () => {
+  const res = await fetch("/api/execute-job", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths: [jobBandsPath], dry_run: false, publish: false }),
+  });
+  const data = await res.json();
+  if (!res.ok) { _jb("jobBandsErr").textContent = "Rebuild failed: " + (data.error || res.status); return; }
+  _jb("jobBandsModal").style.display = "none";
+  for (const jobId of data.job_ids) startPolling(jobId);
+  if (data.job_ids.length) scrollJobStatusIntoView(data.job_ids[0]);
 });
