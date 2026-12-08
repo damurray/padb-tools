@@ -95,6 +95,36 @@ def timing_only(F):
     return bool(_TIME_NAME_RE.search(str(F.get("algo", "")) + " " + str(F.get("base_algo", ""))) and not F.get("has_lim"))
 
 
+SETTING_MIN_GROUPS = 3        # at least this many condition combinations seen on >= 2 rows
+SETTING_FRACTION = 0.99       # ...and the value is identical on at least this share of them
+
+
+def setting_like_datums(g):
+    """Results of one algorithm that are SETTINGS, not measurements: the value is fully determined by the conditions (every
+    unit, every run at the same conditions has exactly the same value), e.g. a 'Receiver Range (dBm)' that is just
+    source power + an offset.  A measurement varies from unit to unit.  Only looked for beside sibling results of the same
+    algorithm.  Returns {datum: (groups checked, share identical)}.  Name-independent: nothing here reads a label."""
+    if "_datum" not in g.columns or g["_datum"].nunique() < 2:
+        return {}
+    conds = [c for c in g.columns if c.startswith("c_")] + (["step"] if "step" in g.columns else [])
+    if not conds:
+        return {}
+    out = {}
+    for d, sub in g.groupby("_datum"):
+        grp = sub.groupby(conds, dropna=False)["value"].agg(["nunique", "size"])
+        rep = grp[grp["size"] >= 2]
+        if len(rep) >= SETTING_MIN_GROUPS and float((rep["nunique"] == 1).mean()) >= SETTING_FRACTION:
+            out[str(d)] = (int(len(rep)), float((rep["nunique"] == 1).mean()))
+    if len(out) >= g["_datum"].nunique():
+        return {}                  # every result would go: then this is not "settings beside a measurement"; convert as before
+    return out
+
+
+def _setting_note(d, info):
+    return ("  note: result %s is fixed by the conditions (the same value for every unit at the same conditions, %d combinations) "
+            "-- a setting, not a measurement; skipped (name it with --algorithm to keep it)" % (d, info[0]))
+
+
 X_RANK_MIN = 8        # a swept axis has at least this many distinct values
 X_RANK_RATIO = 2.0    # ...and clearly more than the next candidate, or the choice is left to the user
 
@@ -669,6 +699,14 @@ def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
         g = g.dropna(subset=["value"]).copy()
         if g.empty:
             continue
+        if combine_results and not algorithms:
+            _sl = setting_like_datums(g)
+            for _d, _i in _sl.items():
+                log(_setting_note(_d, _i))
+            if _sl:
+                g = g[~g["_datum"].isin(set(_sl))].copy()
+                if g.empty:
+                    continue
         log("  [%d/%d] building %s (%s rows) ..." % (_gi, len(_groups), algo, format(len(g), ",")))
         slug = _slug(algo) + (_range_tag(xr) if xr else "")
         jp = os.path.join(jobs_dir, "%s_%s_v2_job.json" % (stem, slug))

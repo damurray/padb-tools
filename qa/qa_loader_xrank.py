@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE))
 import padb_loader_adapter as ad
 
 _P, _F = [], []
+_MULTI = []
 
 
 def check(desc, cond, detail=""):
@@ -150,6 +151,38 @@ def run_all():
         check("XR-TIME: a time measurement WITH a limit is still built", len(mt2) == 1)
         mt3, _l = conv(clock(td / "t3.parquet", "Run", "Run Time", "_Minutes", sweep=True), td / "t3", "off")
         check("XR-TIME: a minutes result with a swept x is still built", len(mt3) == 1)
+        # XR-SETTING: a result fixed by the conditions is a setting, not a measurement
+        def multi(path, vary_unit=True):
+            rows = []
+            for si, sn in enumerate(("US1", "US2", "US3")):
+                for fi in range(10):
+                    for pw in (-30.0, -20.0, -10.0):
+                        base = {"algorithm": "Fetch", "device": "XA", "serial": sn, "run_status": "P",
+                                "run_datetime": pd.Timestamp("2026-12-01"), "c_f": 1.0 + fi, "c_pw": pw, "c_off": 5.0, "limit_upper": -30.0}
+                        rows.append({**base, "result": "EVM (dB)", "units": "dB", "value": -45.0 - 0.1 * fi - 0.37 * si})
+                        rows.append({**base, "result": "Channel Power (dBm)", "units": "dBm", "value": pw - 3.0 - 0.21 * si - 0.01 * fi})
+                        rows.append({**base, "result": "Receiver Range (dBm)", "units": "dBm",
+                                     "value": pw + 5.0 + (0.5 * si if vary_unit else 0.0)})
+            tb = pa.Table.from_pandas(pd.DataFrame(rows), preserve_index=False)
+            md = dict(tb.schema.metadata or {})
+            pq.write_table(tb.replace_schema_metadata(md), str(path))
+            return path
+        import shutil as _sh
+        _keep = Path(tempfile.gettempdir()) / "qa_xrank_multi.parquet"
+        _sh.copy(multi(td / "ms0.parquet", vary_unit=False), _keep)
+        _MULTI[:] = [_keep]
+        for eng in ("off", "always"):
+            made, lg = conv(multi(td / "ms.parquet", vary_unit=False), td / ("ms" + eng), eng)
+            t = pq.read_table(job_of(made)["parquet_path"]).to_pandas()
+            res = sorted(set(x.split("-->")[1] for x in t["Algorithm -> Result"]))
+            check("XR-SETTING[%s]: a result that is source power + offset is skipped, the two measurements stay" % eng,
+                  res == ["Channel Power (dBm)", "EVM (dB)"] and "fixed by the conditions" in lg, str(res) + lg[-300:])
+            made, lg = conv(multi(td / "mv.parquet", vary_unit=True), td / ("mv" + eng), eng)
+            t = pq.read_table(job_of(made)["parquet_path"]).to_pandas()
+            res = sorted(set(x.split("-->")[1] for x in t["Algorithm -> Result"]))
+            check("XR-SETTING[%s]: a result that varies from unit to unit is a measurement and stays" % eng, len(res) == 3, str(res))
+            made, lg = conv(multi(td / "mk.parquet", vary_unit=False), td / ("mk" + eng), eng, algorithms=["Receiver Range (dBm)"])
+            check("XR-SETTING[%s]: naming the result keeps it" % eng, len(made) == 1 and "fixed by the conditions" not in lg)
         # XR-VIEWER: a sweep job exports the parquet beside its report (viewer link); a histogram-only job does not
         made_s, _l = conv(td / "a.parquet", td / "va", "off")
         made_h, _l = conv(td / "s.parquet", td / "vh", "off")
@@ -175,6 +208,16 @@ def teeth():
             check("TEETH: ranking turned off -> XR-RANK would fail (histogram)", job_of(made).get("views") == ["histogram"])
         finally:
             ad.rank_x = orig
+        if _MULTI:
+            origs = ad.setting_like_datums
+            ad.setting_like_datums = lambda g: {}
+            try:
+                made, _l = conv(_MULTI[0], td / "t3", "off")
+                t = pq.read_table(job_of(made)["parquet_path"]).to_pandas()
+                check("TEETH: setting detection off -> the setting-like result is built (XR-SETTING would fail)",
+                      len(set(x.split("-->")[1] for x in t["Algorithm -> Result"])) == 3)
+            finally:
+                ad.setting_like_datums = origs
         ratio = ad.X_RANK_RATIO
         ad.X_RANK_RATIO = 1.0
         try:

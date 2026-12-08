@@ -1,5 +1,9 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-08 (v4.1) - a result that is a SETTING is not converted as a measurement
+
+- Beside its sibling results, a result whose value is fully determined by the conditions (every unit and run at the same conditions has exactly the same value, on >= 99% of >= 3 repeated combinations) is a setting -- e.g. `Receiver Range (dBm)` = source power + an offset in the V2_TAP EVM file -- and is skipped, with a note (`setting_like_datums`, pandas and DuckDB twin). Name-independent; naming it with `--algorithm` keeps it. Real SG6311A multi-result files (harmonics + carrier/impurity power) convert byte-identically. The V2_TAP EVM file now gives 6 jobs with EVM (dB) + Channel Power (dBm). Pinned by `qa_loader_xrank` XR-SETTING (28, teeth).
+
 ## 2026-12-08 (v4.1) - web app: edit a plot job's named bands
 
 - **Bands button** on a selected plot job (Jobs table) opens an editor for the job's band file (`padb_viewer_bands.json` / `bands.json` in its results folder): add / rename / re-range, unit shown, `GET/POST /api/job-bands`. Same validation as the parquet viewer's editor (`padb_bands.validate_bands`, equal by test), atomic write, timestamped backup (20 kept), `_auto_generated` dropped so an edited file counts as the person's, refused (409) while the job is queued/running, a condition-axis file refused, the jobs sharing the results folder named. The static HTML pages read the bands when built, so the modal offers **Rebuild plots now** (queues the plot job; no extraction); the viewer reads the file live. Pinned by `qa/qa_webapp_bands.py` (24, real browser, teeth).

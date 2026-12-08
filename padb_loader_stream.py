@@ -333,6 +333,32 @@ def _arrow_schema(F, xtype):
     return pa.schema(fields)
 
 
+def _setting_datums(src, where, params, valid, gsql, gparams, log):
+    """The streaming twin of adapter.setting_like_datums: results of this algorithm whose value is identical for every row
+    sharing the same condition combination (checked in DuckDB, nothing is loaded)."""
+    datums = [str(r[0]) for r in src.one("SELECT DISTINCT _datum FROM src WHERE %s AND %s AND %s" % (where, valid, gsql), params + gparams)]
+    if len(datums) < 2:
+        return set()
+    conds = [_id(c) for c in src.names if c.startswith("c_")] + ([_id("step")] if "step" in src.names else [])
+    if not conds:
+        return set()
+    out, info = set(), {}
+    for d in datums:
+        row = src.one(
+            "SELECT count(*) FILTER (WHERE n >= 2), count(*) FILTER (WHERE n >= 2 AND nv = 1) FROM ("
+            "SELECT count(*) AS n, count(DISTINCT value) AS nv FROM src WHERE %s AND %s AND %s AND _datum = ? GROUP BY %s)"
+            % (where, valid, gsql, ", ".join(conds)), params + gparams + [d])[0]
+        n2, same = int(row[0] or 0), int(row[1] or 0)
+        if n2 >= ad.SETTING_MIN_GROUPS and same / n2 >= ad.SETTING_FRACTION:
+            out.add(d)
+            info[d] = (n2, same / n2)
+    if len(out) >= len(datums):
+        return set()               # every result would go: not "settings beside a measurement"; convert as before
+    for d in sorted(out):
+        log(ad._setting_note(d, info[d]))
+    return out
+
+
 def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, publish_to=None, use_runtime=True,
                    algorithms=None, fmt="parquet", force=False, log=print, combine_results=True, views=None,
                    slice_=None, batch_rows=BATCH_ROWS):
@@ -355,6 +381,7 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
         key = "algorithm" if combine_results else "_datum"
         keyexpr = "CAST(algorithm AS VARCHAR)" if combine_results else "_datum"
         groups = sorted({str(r[0]) for r in src.one("SELECT DISTINCT %s FROM src WHERE %s AND %s" % (keyexpr, where, valid), params)})
+        drops = {}                                   # algorithm -> its results that are settings (not converted)
         plans = []                                   # [(name, F, writer-state)] for the groups we will actually write
         xr = (sl or {}).get("x_range")
         log("  streaming %s: %s rows, %d algorithm(s) to convert" % (os.path.basename(parquet), format(pf.metadata.num_rows, ","), len(groups)))
@@ -363,6 +390,11 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
             slug = ad._slug(algo) + (ad._range_tag(xr) if xr else "")
             jp = os.path.join(jobs_dir, "%s_%s_v2_job.json" % (stem, slug))
             gsql, gparams = "%s = ?" % keyexpr, [algo]
+            drop = _setting_datums(src, where, params, valid, gsql, gparams, log) if (combine_results and not algorithms) else set()
+            if drop:
+                gsql += " AND _datum NOT IN (%s)" % ",".join("?" * len(drop))
+                gparams = gparams + sorted(drop)
+                drops[algo] = drop
             if os.path.exists(jp) and not force:
                 n, ns = src.one("SELECT count(*), count(DISTINCT serial) FROM src WHERE %s AND %s AND %s" % (where, valid, gsql),
                                 params + gparams)[0]
@@ -419,6 +451,10 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
                     pl = by_key.get(str(algo))
                     if pl is None or g.empty:
                         continue
+                    if drops.get(str(algo)):
+                        g = g[~g["_datum"].isin(drops[str(algo)])]
+                        if g.empty:
+                            continue
                     if xr and pl["F"]["xc"] is not None:
                         xcol = pl["F"]["xc"]
                         g = g[(g[xcol] >= xr[0]) & (g[xcol] <= xr[1])]
