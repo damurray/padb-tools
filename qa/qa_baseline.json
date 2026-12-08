@@ -16,6 +16,10 @@
       "passed": 22,
       "failed": 0
     },
+    "qa_loader_xrank": {
+      "passed": 17,
+      "failed": 0
+    },
     "qa_loader_status": {
       "passed": 15,
       "failed": 0

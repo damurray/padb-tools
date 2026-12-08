@@ -52,6 +52,8 @@ _RUN_KEEP = ["r_device_mode", "r_site", "r_process_center", "r_datapoint_set",
 # every sweep its own "condition" -> tens of thousands of conditions, unusable
 # filters and an impossibly large boxplot.  Skip condition columns above this.
 MAX_COND_CARD = 100
+# "Frequency (Hz)-EVM Settings": the values are '<guid>:<property>' references to a settings object, not the setting
+SETTINGS_REF_RE = re.compile(r"-\s*[^-]*Settings\s*$")
 # A sweep with more distinct x values than this is "wide": the per-x views
 # (boxplot / stat_summary / reference) are inherently huge, so the job defaults to
 # scatter + summary.  (Harmonics, 696 x: boxplot 11 min, 70 MB; EFC, 6860 x: far worse.)
@@ -59,6 +61,58 @@ WIDE_X = 300
 WIDE_VIEWS = ["scatter", "summary"]
 
 _X_CANDIDATES = ("c_frequency_offset", "c_frequency")
+# a frequency sweep stored under a unit-suffixed name (c_frequency_ghz): used only when the standard names are absent
+_X_ALT_RE = re.compile(r"^c_frequency_(hz|khz|mhz|ghz)$")
+
+
+def x_cols_of(cols, x_col=None):
+    """Every column that may be the swept x: the two standard names, any unit-suffixed frequency column, and the one the
+    caller named (whatever it is called)."""
+    out = [c for c in _X_CANDIDATES if c in cols] + [c for c in cols if _X_ALT_RE.match(c)]
+    if x_col and x_col in cols and x_col not in out:
+        out.append(x_col)
+    return out
+
+
+def timing_only(F):
+    """A step that stored nothing but its own run time (result 'Duration', no limits): an instrument setup / preset /
+    prompt step, not a measurement.  Skipped by default (a test plan with 40 such steps made 37 empty jobs)."""
+    return (not F.get("has_lim")) and set(F["dat_units"]) == {"Duration"}
+
+
+X_RANK_MIN = 8        # a swept axis has at least this many distinct values
+X_RANK_RATIO = 2.0    # ...and clearly more than the next candidate, or the choice is left to the user
+
+
+def rank_x(cand):
+    """Name-independent ranking of the numeric condition columns as the swept x axis: more distinct values = more
+    axis-like (a sweep visits many points, a setting few).  cand = {column: distinct values}.  Returns (winner or None,
+    [(column, distinct), ...] best first).  A winner needs >= X_RANK_MIN values and >= X_RANK_RATIO times the runner-up;
+    anything closer is ambiguous (a power sweep and a frequency sweep in one test) and is not guessed."""
+    ranked = sorted(((c, int(d)) for c, d in (cand or {}).items() if int(d) > 1), key=lambda t: (-t[1], t[0]))
+    if not ranked or ranked[0][1] < X_RANK_MIN:
+        return None, ranked
+    if len(ranked) == 1 or ranked[0][1] >= X_RANK_RATIO * ranked[1][1]:
+        return ranked[0][0], ranked
+    return None, ranked
+
+
+def pick_x_name(cols, distinct, x_col=None, cand=None):
+    """The swept-x column from the distinct-value counts: explicit, else Frequency Offset if it varies, else Frequency,
+    else a unit-suffixed frequency column that varies (c_frequency_ghz), else the clear winner of `rank_x` over every
+    numeric condition column (whatever it is called), else the plain name (absent -> no swept x)."""
+    if x_col:
+        return x_col
+    if distinct.get("c_frequency_offset", 0) > 1:
+        return "c_frequency_offset"
+    if "c_frequency" in cols:
+        return "c_frequency"
+    for c in cols:
+        if _X_ALT_RE.match(c) and distinct.get(c, 0) > 1:
+            return c
+    win, _ranked = rank_x(cand)
+    return win or "c_frequency"
+
 
 # The data's own limit (the test limit, TLL), the datasheet spec ("cuspec") and ONE rolled-up uncertainty (M.U. + DEnv + GB as the
 # database stores it; spec = limit + uncertainty, checked exactly on real files).  All six are carried into the PADB-style table
@@ -170,8 +224,9 @@ def _pick_x(g, x_col=None):
     """The swept-x column: explicit, else Frequency Offset if it varies, else Frequency."""
     if x_col:
         return x_col
-    off = g.get("c_frequency_offset", pd.Series(dtype=float))
-    return "c_frequency_offset" if off.nunique() > 1 else "c_frequency"
+    cols = list(g.columns)
+    cand = {c: int(g[c].nunique()) for c in cols if c.startswith("c_") and pd.api.types.is_numeric_dtype(g[c])}
+    return pick_x_name(cols, {c: int(g[c].nunique()) for c in x_cols_of(cols)}, None, cand)
 
 
 def _nn_pd(s):
@@ -205,13 +260,13 @@ def _primitives_from_df(g, df_all, x_col):
     P["units_first"] = (str(g["units"].dropna().iloc[0]) if "units" in g.columns and g["units"].notna().any() else None)
     P["c_stats"] = {c: (int(g[c].notna().sum()), int(g[c].nunique())) for c in cols if c.startswith("c_")}
     P["run_nonnull"] = {c: int(g[c].notna().sum()) for c in _RUN_KEEP if c in cols}
-    extra = x_col if (x_col and x_col in cols and x_col not in P["c_stats"]) else None
-    P["x_distinct"] = {c: int(g[c].nunique()) for c in set(list(P["c_stats"]) + ([extra] if extra else []))
-                       if c in ("c_frequency", "c_frequency_offset") or c == extra}
+    xs = x_cols_of(cols, x_col)
+    P["x_distinct"] = {c: int(g[c].nunique()) for c in xs}
+    P["x_cand"] = {c: P["c_stats"][c][1] for c in P["c_stats"]
+                   if pd.api.types.is_numeric_dtype(g[c]) and P["c_stats"][c][1] > 1 and not SETTINGS_REF_RE.search(str(c))}
     P["x_max"] = {c: {str(d): float(v) for d, v in pd.to_numeric(g[c], errors="coerce").groupby(g["_datum"]).max().items()
-                      if pd.notna(v)}
-                  for c in set(["c_frequency", "c_frequency_offset"] + ([x_col] if x_col else [])) if c in cols}
-    P["rng"] = _ranges_from_df(g, set(["c_frequency", "c_frequency_offset"] + ([x_col] if x_col else [])))
+                      if pd.notna(v)} for c in xs}
+    P["rng"] = _ranges_from_df(g, set(xs))
     P["steps"] = (list(g["step"].drop_duplicates()) if "step" in cols and g["step"].notna().any() else None)
     P["limit_nonnull"] = {c: int(g[c].notna().sum()) for c, _d in CARRY_COLS if c in cols}
     return P
@@ -233,10 +288,7 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
         F["result_default"] = _rlabel(main)
     units = P["units_first"] if P["units_first"] is not None else _units_from_label(algo)
     F["units"] = "" if multi else units
-    if x_col:
-        xc = x_col
-    else:
-        xc = "c_frequency_offset" if P["x_distinct"].get("c_frequency_offset", 0) > 1 else "c_frequency"
+    xc = pick_x_name(P["columns"], P["x_distinct"], x_col, P.get("x_cand"))
     if xc not in P["columns"]:
         # a test with NO swept x (a sensor reading, a time, a slope): the file has no x column at all. There is nothing to
         # plot against, so the output carries no x column and the job goes to the histogram view (n_x == 0).
@@ -249,6 +301,11 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
         xlab = lab.get(xc, xc)
     if xc is not None:
         xu = unit.get(xc, "")
+        if not xu:
+            # some files put the unit in the label ("Frequency (GHz)") and leave the units field blank
+            m_ = re.match(r"^(.*?)\s*\(([^()]+)\)\s*$", xlab)
+            if m_:
+                xlab, xu = m_.group(1), m_.group(2).strip()
         F["x_header"] = "%s (%s)" % (xlab, xu) if xu else xlab
         F["xu"] = xu
         F["x_scale"] = _x_scale_for(xu, (P.get("x_max") or {}).get(xc))
@@ -265,6 +322,9 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
     for c in P["columns"]:
         if not c.startswith("c_") or c == xc or P["c_stats"].get(c, (0, 0))[0] == 0:
             continue
+        if SETTINGS_REF_RE.search(lab.get(c, c)):
+            log("  note: %s dropped from Group (a reference to a settings object, not a setting value)" % c)
+            continue
         if P["c_stats"][c][1] > MAX_COND_CARD:
             log("  note: %s dropped from Group (%d distinct values > %d)" % (c, P["c_stats"][c][1], MAX_COND_CARD))
             continue
@@ -280,7 +340,24 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
     F["limit_cols"] = [(src, dst) for src, dst in CARRY_COLS if P["limit_nonnull"].get(src, 0) > 0]
     F["has_lim"] = any(s in LIMIT_SRC for s, _d in F["limit_cols"])           # "has limits" means the TEST limit, not spec / uncertainty
     F["has_unc"] = any(s.startswith("uncert") for s, _d in F["limit_cols"])
-    F["n_x"] = int(P["x_distinct"].get(xc, 0))
+    F["n_x"] = int(P["x_distinct"].get(xc, (P.get("x_cand") or {}).get(xc, 0)))
+    if xc is not None and not x_col:
+        win, ranked = rank_x(P.get("x_cand"))
+        std = xc in ("c_frequency_offset", "c_frequency") or _X_ALT_RE.match(xc)
+        others = [(c, d) for c, d in ranked if c != xc]
+        if std and others:
+            log("  note: swept x = %s (%d values); other varying columns: %s" % (
+                xc, F["n_x"], ", ".join("%s (%d)" % t for t in others[:5])))
+        elif not std:
+            log("  note: swept x chosen by ranking = %s (%d values; next: %s). Override with x_col if wrong" % (
+                xc, F["n_x"], ", ".join("%s (%d)" % t for t in others[:3]) or "none"))
+    elif xc is None and not x_col:
+        win, ranked = rank_x(P.get("x_cand"))
+        if len(ranked) > 1 and ranked[0][1] >= X_RANK_MIN:
+            w_ = ("X-AMBIGUOUS: no clear swept x axis; candidates %s -- set x_col to choose one (shown as histogram)"
+                  % ", ".join("%s (%d)" % t for t in ranked[:4]))
+            F["warnings"].append(w_)
+            log("  WARNING: " + w_)
     F["wide"] = F["n_x"] > WIDE_X
     return F
 
@@ -419,7 +496,10 @@ def list_algorithms(parquet, x_col=None, engine="auto"):
         import padb_loader_stream
         return padb_loader_stream.list_algorithms_duckdb(parquet, x_col)
     want = [c for c in ("algorithm", "result", "value", "units", "limit_upper", "limit_lower",
-                        "c_frequency", "c_frequency_offset", "step") if c in names]
+                        "c_frequency", "c_frequency_offset", "step") if c in names] + [c for c in names if _X_ALT_RE.match(c)]
+    lab_, _u = _labels(pf.schema_arrow)
+    want += [c for c in pf.schema_arrow.names if c.startswith("c_") and not SETTINGS_REF_RE.search(lab_.get(c, c))]
+    want = list(dict.fromkeys(want))
     df = _with_datum(pf.read(columns=want).to_pandas())
     out = []
     for algo, g in df.groupby("_datum", sort=True):
@@ -582,6 +662,9 @@ def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
             continue
         P = _primitives_from_df(g, df, x_col)
         F = _facts_from_primitives(P, str(algo), combine_results, x_col, lab, unit, log)
+        if timing_only(F) and not algorithms and not algo_filter:
+            log("  skipped %s: it holds only its own run time (Duration), not a measurement" % algo)
+            continue
         if xr and F["xc"] is not None:
             g = g[(g[F["xc"]] >= xr[0]) & (g[F["xc"]] <= xr[1])]
             if g.empty:

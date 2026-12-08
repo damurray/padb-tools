@@ -1,0 +1,161 @@
+"""qa_loader_xrank.py -- the swept x axis of a padbloader file is found WITHOUT relying on its column name.
+
+Real case: a test plan whose sweep is `c_frequency_ghz` (82 values) beside settings with 8-16 values; the adapter only knew
+`c_frequency` / `c_frequency_offset`, found no x and drew every result as a histogram. Also: timing-only steps made 37 empty
+jobs, and `...-EVM Settings` columns (GUID references, not values) polluted the condition filters.
+
+  XR-NAME    the old names still win first (c_frequency_offset, c_frequency): output unchanged
+  XR-ALT     c_frequency_ghz is the axis; its unit is read from the label "(GHz)" when the units field is blank
+  XR-RANK    an oddly named numeric sweep (c_vgg_v, 20 values vs 3 and 4) wins by ranking, both engines
+  XR-AMBIG   two similar sweeps (20 vs 15 values) are NOT guessed: histogram + an X-AMBIGUOUS warning naming both
+  XR-SMALL   no column reaches 8 values: no axis (a settings-only file stays a histogram)
+  XR-EXPL    an explicit x_col that is itself a c_ column is honoured (it used to give n_x = 0)
+  XR-SET     '<guid>:<property>' settings-reference columns are not condition keys
+  XR-DUR     a step holding only 'Duration' is skipped by default, built when asked for by name
+  XR-LIST    list_algorithms (both engines) reports the same axis and n_x as convert
+  TEETH      with the ranking turned off XR-RANK fails; with the ratio rule removed XR-AMBIG fails
+
+Run:  py qa/qa_loader_xrank.py   (exit 1 on FAIL)
+"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+import padb_loader_adapter as ad
+
+_P, _F = [], []
+
+
+def check(desc, cond, detail=""):
+    (_P if cond else _F).append(desc)
+    print("  %s  %s%s" % ("PASS" if cond else "FAIL", desc, (" -- " + detail) if (detail and not cond) else ""))
+
+
+def make(path, cols, labels=None, units=None, extra_algos=False):
+    """cols = {name: list of values cycled over a grid}; every combination of the columns is one row per serial."""
+    import itertools
+    names = list(cols)
+    rows = []
+    t0 = pd.Timestamp("2026-12-01 06:00:00")
+    for sn in ("US1", "US2"):
+        for k, combo in enumerate(itertools.product(*[cols[n] for n in names])):
+            r = {"algorithm": "Meas", "result": "Level", "units": "dBm", "device": "XA", "serial": sn, "run_status": "P",
+                 "run_datetime": t0, "value": -20.0 + 0.01 * k, "limit_upper": -10.0, "limit_lower": None, "r_site": "SR"}
+            r.update(dict(zip(names, combo)))
+            rows.append(r)
+    if extra_algos:
+        for sn in ("US1", "US2"):
+            rows.append({"algorithm": "Set Source", "result": "Duration", "units": None, "device": "XA", "serial": sn,
+                         "run_status": "P", "run_datetime": t0, "value": 0.5})
+    tbl = pa.Table.from_pandas(pd.DataFrame(rows), preserve_index=False)
+    md = dict(tbl.schema.metadata or {})
+    for c in names:
+        md[("label." + c).encode()] = (labels or {}).get(c, c).encode()
+        md[("units." + c).encode()] = (units or {}).get(c, " ").encode()
+    pq.write_table(tbl.replace_schema_metadata(md), str(path))
+    return path
+
+
+def conv(src, out, engine, **kw):
+    logs = []
+    made = ad.convert(str(src), str(out / "r"), str(out / "j"), force=True, log=logs.append, stream=engine, publish_to="", **kw)
+    return made, "\n".join(map(str, logs))
+
+
+def job_of(made):
+    return json.load(open(made[0]["job_path"]))
+
+
+def run_all():
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        # XR-NAME
+        src = make(td / "n.parquet", {"c_frequency": [float(i) for i in range(1, 11)], "c_other": [float(i) for i in range(1, 31)][:20]},
+                   {"c_frequency": "Frequency"}, {"c_frequency": "MHz"})
+        for eng in ("off", "always"):
+            made, _l = conv(src, td / ("n" + eng), eng)
+            j = job_of(made)
+            check("XR-NAME[%s]: c_frequency still the axis (MHz)" % eng, j.get("x_unit") == "MHz" and j.get("views") != ["histogram"], str(j))
+        # XR-ALT
+        src = make(td / "a.parquet", {"c_frequency_ghz": [24.2 + 0.1 * i for i in range(12)], "c_power_dbm": [-40.0, -30.0, -20.0]},
+                   {"c_frequency_ghz": "Frequency (GHz)", "c_power_dbm": "Power (dBm)"})
+        for eng in ("off", "always"):
+            made, _l = conv(src, td / ("a" + eng), eng)
+            j = job_of(made)
+            check("XR-ALT[%s]: c_frequency_ghz is the axis, unit GHz from the label" % eng,
+                  j.get("x_unit") == "GHz" and j.get("x_label") == "Frequency (GHz)" and j.get("views") != ["histogram"], str(j))
+        # XR-RANK
+        src = make(td / "r.parquet", {"c_vgg_v": [0.1 * i for i in range(20)], "c_mode": [1.0, 2.0, 3.0], "c_load": [1.0, 2.0, 3.0, 4.0]},
+                   {"c_vgg_v": "Vgg (V)"})
+        for eng in ("off", "always"):
+            made, lg = conv(src, td / ("r" + eng), eng)
+            j = job_of(made)
+            check("XR-RANK[%s]: oddly named sweep c_vgg_v wins by ranking (scatter-capable, unit V)" % eng,
+                  j.get("x_unit") == "V" and j.get("views") != ["histogram"] and "chosen by ranking" in lg, str(j) + lg[-300:])
+        # XR-AMBIG
+        src = make(td / "m.parquet", {"c_a": [float(i) for i in range(20)], "c_b": [float(i) for i in range(15)]})
+        for eng in ("off", "always"):
+            made, lg = conv(src, td / ("m" + eng), eng)
+            j = job_of(made)
+            w = " ".join(j.get("_adapter_warnings", []))
+            check("XR-AMBIG[%s]: similar sweeps are not guessed (histogram + X-AMBIGUOUS naming both)" % eng,
+                  j.get("views") == ["histogram"] and "X-AMBIGUOUS" in w and "c_a" in w and "c_b" in w, str(j))
+        # XR-SMALL
+        src = make(td / "s.parquet", {"c_p": [1.0, 2.0, 3.0], "c_q": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        made, lg = conv(src, td / "s", "off")
+        check("XR-SMALL: no column reaches 8 values -> no axis, histogram", job_of(made).get("views") == ["histogram"])
+        # XR-EXPL
+        src = make(td / "e.parquet", {"c_a": [float(i) for i in range(20)], "c_b": [float(i) for i in range(15)]})
+        for eng in ("off", "always"):
+            made, lg = conv(src, td / ("e" + eng), eng, x_col="c_b")
+            j = job_of(made)
+            check("XR-EXPL[%s]: explicit c_b is the axis (not n_x = 0)" % eng, j.get("views") != ["histogram"] and j.get("x_col") == "c_b", str(j))
+        # XR-SET / XR-DUR
+        src = make(td / "g.parquet", {"c_freq_hz_x": [float(i) for i in range(10)], "c_ref_settings": ["abc:Power"]},
+                   {"c_freq_hz_x": "Frequency (Hz)", "c_ref_settings": "Input-EVM Settings"}, extra_algos=True)
+        made, lg = conv(src, td / "g", "off")
+        t = pq.read_table(job_of(made)["parquet_path"]).to_pandas()
+        check("XR-SET: the settings-reference column is not in Group", "EVM Settings" not in t["Group"].iloc[0], t["Group"].iloc[0])
+        check("XR-DUR: the Duration-only step is skipped by default", len(made) == 1 and "only its own run time" in lg, lg[-300:])
+        made2, _l = conv(src, td / "g2", "off", algo_filter="Set Source")
+        check("XR-DUR: built when asked for by name", len(made2) == 1)
+        # XR-LIST
+        src = td / "r.parquet"
+        a_, b_ = ad.list_algorithms(str(src), engine="pandas"), ad.list_algorithms(str(src), engine="duckdb")
+        check("XR-LIST: pandas and duckdb listings agree and name the ranked axis",
+              [(x["x_col"], x["n_x"]) for x in a_] == [(x["x_col"], x["n_x"]) for x in b_] and a_[0]["x_col"] == "c_vgg_v" and a_[0]["n_x"] == 20,
+              str(a_) + str(b_))
+
+
+def teeth():
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        src = make(td / "r.parquet", {"c_vgg_v": [0.1 * i for i in range(20)], "c_mode": [1.0, 2.0, 3.0]}, {"c_vgg_v": "Vgg (V)"})
+        amb = make(td / "m.parquet", {"c_a": [float(i) for i in range(20)], "c_b": [float(i) for i in range(15)]})
+        orig = ad.rank_x
+        ad.rank_x = lambda cand: (None, [])
+        try:
+            made, _l = conv(src, td / "t1", "off")
+            check("TEETH: ranking turned off -> XR-RANK would fail (histogram)", job_of(made).get("views") == ["histogram"])
+        finally:
+            ad.rank_x = orig
+        ratio = ad.X_RANK_RATIO
+        ad.X_RANK_RATIO = 1.0
+        try:
+            made, _l = conv(amb, td / "t2", "off")
+            check("TEETH: ratio rule removed -> XR-AMBIG would fail (a guess is made)", job_of(made).get("views") != ["histogram"])
+        finally:
+            ad.X_RANK_RATIO = ratio
+
+
+if __name__ == "__main__":
+    run_all(); teeth()
+    print("\nqa_loader_xrank: %d passed, %d failed" % (len(_P), len(_F)))
+    sys.exit(1 if _F else 0)

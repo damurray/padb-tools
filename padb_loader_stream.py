@@ -186,10 +186,7 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
     run_cols = [c for c in ad._RUN_KEEP if c in cols]
     for c in run_cols:
         sel.append("count(CASE WHEN %s THEN 1 END)" % src.present(c))
-    xs = [c for c in ("c_frequency", "c_frequency_offset") if c in cols]
-    extra = x_col if (x_col and x_col in cols and x_col not in c_cols) else None
-    if extra:
-        xs.append(extra)
+    xs = ad.x_cols_of(cols, x_col)
     extra_sel = [_distinct_present(src, c, where) for c in xs if c not in c_cols]
     sel += extra_sel
     lim_cols = [c for c, _d in ad.CARRY_COLS if c in cols]
@@ -206,6 +203,8 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
     lim_nn = {c: int(next(it)) for c in lim_cols}
     x_distinct = {c: c_stats[c][1] for c in xs if c in c_stats}
     x_distinct.update(extra_d)
+    x_cand = {c: c_stats[c][1] for c in c_stats if c_stats[c][1] > 1 and not ad.SETTINGS_REF_RE.search(str(c))
+              and (pa.types.is_integer(src.types[c]) or _is_float(src.types[c]))}
     # per datum: units (first non-null in file order), rows, first appearance
     dat = src.one("SELECT _datum, count(*), min(file_row_number), %s FROM src WHERE %s AND %s AND %s GROUP BY _datum"
                   % ("arg_min(units, file_row_number) FILTER (WHERE units IS NOT NULL)" if "units" in cols else "NULL",
@@ -245,7 +244,7 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
                    % (where, valid, group_sql), params + gparams)[0][0]
     return {"base_algo": str(base), "n_rows": int(n), "n_serials": int(n_serials), "device0": str(dev), "columns": cols,
             "dat_units": dat_units, "main": str(main), "units_first": (str(units_first) if units_first is not None else None),
-            "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_max": x_max, "rng": rng, "steps": steps, "limit_nonnull": lim_nn}
+            "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_cand": x_cand, "x_max": x_max, "rng": rng, "steps": steps, "limit_nonnull": lim_nn}
 
 
 def list_algorithms_duckdb(parquet, x_col=None):
@@ -254,9 +253,11 @@ def list_algorithms_duckdb(parquet, x_col=None):
     try:
         cols = src.names
         valid = src.present("value")
-        xs = [c for c in ("c_frequency", "c_frequency_offset") if c in cols]
-        if x_col and x_col in cols and x_col not in xs:
-            xs.append(x_col)
+        xs = ad.x_cols_of(cols, x_col)
+        lab_, _u = ad._labels(src.schema)
+        numc = [c for c in cols if c.startswith("c_") and not ad.SETTINGS_REF_RE.search(lab_.get(c, c))
+                and (pa.types.is_integer(src.types[c]) or _is_float(src.types[c]))]
+        xs = xs + [c for c in numc if c not in xs]
         sel = ["count(*)", "arg_min(CAST(algorithm AS VARCHAR), file_row_number)",
                "arg_min(units, file_row_number) FILTER (WHERE units IS NOT NULL)" if "units" in cols else "NULL"]
         sel += [_distinct_present(src, c, "TRUE") for c in xs]
@@ -268,10 +269,7 @@ def list_algorithms_duckdb(parquet, x_col=None):
             datum, n, base, units = str(r[0]), int(r[1]), str(r[2]), r[3]
             xd = {c: int(v) for c, v in zip(xs, r[4:4 + len(xs)])}
             lim_n = r[4 + len(xs):]
-            if x_col:
-                xc = x_col
-            else:
-                xc = "c_frequency_offset" if xd.get("c_frequency_offset", 0) > 1 else "c_frequency"
+            xc = ad.pick_x_name(cols, xd, x_col, {c: xd[c] for c in numc if c in xd})
             n_x = int(xd.get(xc, 0)) if xc in cols else 0
             if "step" in cols:
                 sv = [x[0] for x in src.one("SELECT DISTINCT step FROM src WHERE %s AND _datum = ?" % valid, [datum])]
@@ -303,7 +301,7 @@ def plan_x_bands(parquet, max_rows, algorithms=None, algo_filter=None, slice_=No
         for algo in groups:
             gsql, gparams = "%s = ?" % keyexpr, [algo]
             P = _primitives(src, gsql, gparams, where, params, x_col, where, params)
-            xc = x_col or ("c_frequency_offset" if P["x_distinct"].get("c_frequency_offset", 0) > 1 else "c_frequency")
+            xc = ad.pick_x_name(P["columns"], P["x_distinct"], x_col, P.get("x_cand"))
             rows = src.one("SELECT %s, count(*) FROM src WHERE %s AND %s AND %s AND %s GROUP BY 1 ORDER BY 1"
                            % (_id(xc), where, valid, gsql, src.present(xc)), params + gparams)
             bands, cur_lo, cur_hi, cur_rows, cur_n = [], None, None, 0, 0
@@ -374,6 +372,9 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
                 continue
             P = _primitives(src, gsql, gparams, where, params, x_col, where, params)
             F = ad._facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log)
+            if ad.timing_only(F) and not algorithms and not algo_filter:
+                log("  skipped %s: it holds only its own run time (Duration), not a measurement" % algo)
+                continue
             if xr and F["xc"] is not None:
                 xc = F["xc"]
                 lim = [s for s, _d in F["limit_cols"] if s in ad.LIMIT_SRC]
