@@ -4315,7 +4315,12 @@ function PADB_lockClear(){
   /* View hook: re-read the GF + re-render so the subtraction shows immediately (boxplot).
      Views without the hook reflect it on their next Reset/Autoscale (the hint below). */
   if(_padbLockReg&&_padbLockReg.onClear){ try{_padbLockReg.onClear(_gfCleared);}catch(e){} }
-  PADB_lockRenderBar({cleared:true, gfCleared:_gfCleared});
+  /* Clearing a lock must UNLOCK the data (David 2026-12-08: "locked filters won't unlock data in plots"): run the view's own
+     Reset -- the same call as the chip's "Show all data" -- so the plot, tables and filters show everything again. It never
+     touches the Global Filter (that is subtracted above, only the keys this lock added). */
+  var _rf=window._padbChipReset, _reset=false;
+  if(_rf&&typeof window[_rf]==='function'){ try{ window[_rf](); _reset=true; }catch(e){} }
+  PADB_lockRenderBar({cleared:true, gfCleared:_gfCleared, reset:_reset});
 }
 function PADB_lockExport(){ var o=PADB_lockGet(); if(!o){alert('No locked filters to export.');return;}
   var blob=new Blob([JSON.stringify(o,null,2)],{type:'application/json'}); var url=URL.createObjectURL(blob);
@@ -4384,7 +4389,7 @@ function PADB_lockRenderBar(rep){
     if(rep&&rep.cleared){
       html += '<div style="color:#b26a00;margin-bottom:3px">Lock cleared'+
         (rep.gfCleared?' (its kept-population Global Filter was removed too; any other GF items you set stay)':'')+
-        ' &mdash; the view kept its filters. Press <b>Reset</b> (or <b>Autoscale</b>) to restore the full data.</div>';
+        (rep.reset?' &mdash; the view\'s filters were reset to show all data.':' &mdash; the view kept its filters. Press <b>Reset</b> (or <b>Autoscale</b>) to restore the full data.')+'</div>';
     }
     html += '<span onclick="PADB_lockSave()" title="Save ALL of this view\'s data filters -- conditions, frequency range, temperature, serial/port, and Passing/Failing -- as a cross-view lock; other views auto-apply it. On the boxplot, if you have narrowed serial/port it ALSO pins that exact per-unit population everywhere (handled for you). Clear removes only what this lock added -- any other Global-Filter items you set stay. (Plot type, group-by, table mode and zoom stay per-view.)" style="'+btn+';margin-left:0">🔒 Lock these filters</span>'+
       '<span onclick="document.getElementById(\'padb_lock_import\').click()" title="Import a locked-filters file" style="'+btn+'">Import</span>';
@@ -4995,6 +5000,7 @@ function PADB_xwinOnRelayout(ed){
 
 _FILTER_CHIP_JS = r"""
 function PADB_setFilterChip(active, resetFn, note){
+  if(resetFn) window._padbChipReset=resetFn;   /* the view's own Reset, so Clear lock can show the full data again */
   var bar=document.getElementById('padb_filter_chip'); if(!bar) return;
   var hasA=active&&active.length, hasN=note&&note.length;
   if(hasA||hasN){

@@ -1586,7 +1586,7 @@ def test_locked_filters_crossview() -> None:
     check("PADB_lockClear drops the lock + removes only ITS own GF keys + hints to Reset/Autoscale",
           "PADB_lockRenderBar({cleared:true, gfCleared:" in src
           and "PADB_lockSubtractGf()" in src            # subtract only the keys this lock added
-          and "resetFilters();" not in src.split("function PADB_lockClear(")[1].split("PADB_lockRenderBar")[0]
+          and "window._padbChipReset=resetFn" in src and "window[_rf]()" in src   # Clear runs the view's own Reset (David 2026-12-08)
           and "Lock cleared" in src and "Press <b>Reset</b>" in src)
     # Lock-apply freq: the plot AXIS must follow the locked range, not just the filter
     # (David 2026-09-24: "plot axis stayed full after a locked freq"). The 4 freq-x plot views
