@@ -4777,7 +4777,7 @@ function PADB_bandButtons(){
   NAMED_BANDS.forEach(function(b,i){
     var nm=String(b.name||''), ok=!!liveNames[nm], on=(act!==null&&act===nm);
     h+='<button type="button" class="padb_band_btn" data-band="'+nm.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'" '+(ok?'':'disabled ')+
-       'title="'+(ok?('Step to the '+nm+' band ('+Number(b.lo)+' to '+Number(b.hi)+')'):('No data in the '+nm+' band in this view'))+'" '+
+       'title="'+(ok?('Step to the '+nm+' band ('+Number(b.lo)+' to '+Number(b.hi)+')'):('No data in the '+nm+' band in this view. To change the bands, select this plot job in the web app and press Bands (edit, then Rebuild plots now), or edit the band file in the parquet viewer.'))+'" '+
        'style="margin-right:3px;padding:1px 8px;border:1px solid '+(on?'#0066cc':'#aaa')+';border-radius:3px;background:'+(on?'#0066cc':'#fff')+';color:'+(on?'#fff':(ok?'#222':'#aaa'))+';cursor:'+(ok?'pointer':'not-allowed')+'">'+
        nm.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>';
   });
