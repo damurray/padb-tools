@@ -16,6 +16,10 @@
       "passed": 22,
       "failed": 0
     },
+    "qa_loader_hz": {
+      "passed": 14,
+      "failed": 0
+    },
     "qa_viewer_parity": {
       "passed": 13,
       "failed": 0

@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-08 (v4.1) - padbloader results that store x in different units (Hz under an MHz label)
+
+- **Bug:** one padbloader algorithm can carry several results whose x is stored in different units under ONE label (harmonics: the dBc result is in MHz, its Carrier / Impurity Power dBm results hold Hz). Combined, the `Frequency (MHz)` column ran 8 .. 2e10, so Auto Zoom bands, the x-axis and band edges had the wrong units.
+- **Fix** (`padb_loader_adapter._x_scale_for`, shared by the pandas and streaming paths): in an MHz-labelled x column a RESULT whose largest x is above 1e6 (1 THz) is divided by 1e6. Decided per result, not per row, so a 9 kHz point of a Hz result still scales; a column not labelled MHz is never touched; an all-MHz file is unchanged. A note is logged. y values and units are untouched (dBm results stay dBm). Existing converted parquets/jobs must be re-converted to pick this up.
+- Known limit: the streaming x-band planner and `x_range` slices still work on the stored (unscaled) values, and `n_x` counts distinct stored values.
+- Pinned by `qa/qa_loader_hz.py` (14: both paths, 9 kHz, all-MHz, Hz-labelled, streaming == pandas, teeth).
+
 ## 2026-12-07 (v4.1) - viewer parity: numbers proven equal, stale parquet copy refreshed, Site check follows the build
 
 - **Numeric parity pinned** (`qa/qa_viewer_parity.py`): the viewer's Statistical Summary for a slice equals the standard build's field by field (n, mean, s, quartiles, whiskers, Shapiro, tolerance intervals, spec, every unit's value). Checked by hand on the real SpectralMiniMoab Harmonics job too (5,720 frequency points, 0 differences; the check fails when a value is changed).

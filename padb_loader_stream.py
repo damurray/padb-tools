@@ -212,6 +212,11 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
                      where, valid, group_sql), params + gparams)
     dat_units = {str(d): (str(u) if u is not None else ad._units_from_label(str(d))) for d, _n, _f, u in dat}
     main = sorted(dat, key=lambda r: (-r[1], r[2]))[0][0]
+    x_max = {}
+    for c in dict.fromkeys(xs):
+        rows_ = src.one("SELECT _datum, max(CASE WHEN %s THEN CAST(%s AS DOUBLE) END) FROM src WHERE %s AND %s AND %s GROUP BY _datum"
+                        % (src.present(c), _id(c), where, valid, group_sql), params + gparams)
+        x_max[c] = {str(d): float(m) for d, m in rows_ if m is not None}
     steps = None
     if "step" in cols:
         sv = [r[0] for r in src.one("SELECT DISTINCT step FROM src WHERE %s AND %s AND %s" % (where, valid, group_sql), params + gparams)]
@@ -222,7 +227,7 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
                    % (where, valid, group_sql), params + gparams)[0][0]
     return {"base_algo": str(base), "n_rows": int(n), "n_serials": int(n_serials), "device0": str(dev), "columns": cols,
             "dat_units": dat_units, "main": str(main), "units_first": (str(units_first) if units_first is not None else None),
-            "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "steps": steps, "limit_nonnull": lim_nn}
+            "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_max": x_max, "steps": steps, "limit_nonnull": lim_nn}
 
 
 def list_algorithms_duckdb(parquet, x_col=None):
@@ -406,7 +411,7 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
                     if fmt == "parquet":
                         w = writers.get(pl["algo"])
                         if w is None:
-                            xt = src.types.get(pl["F"]["xc"], pa.float64())
+                            xt = pa.float64() if pl["F"].get("x_scale") else src.types.get(pl["F"]["xc"], pa.float64())
                             w = writers[pl["algo"]] = pq.ParquetWriter(pl["data_path"], _arrow_schema(pl["F"], xt),
                                                                        compression="zstd", compression_level=9)
                         w.write_table(pa.Table.from_pandas(o, schema=w.schema, preserve_index=False))

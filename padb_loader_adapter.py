@@ -110,6 +110,19 @@ def _datum_units(g, datum):
     return _units_from_label(datum)
 
 
+HZ_AS_MHZ_ABOVE = 1.0e6      # an MHz-labelled x above 1 THz is Hz (no instrument sweeps that high)
+
+
+def _x_scale_for(xu, xmax_by_datum):
+    """{datum: factor} to bring an x column labelled MHz onto MHz. One padbloader algorithm can carry several results
+    whose x is stored in different units under one label (harmonics: the dBc result is in MHz, its Carrier / Impurity
+    Power dBm results are in Hz). Decided PER RESULT from its largest x, never per row, so a Hz result that dips below
+    1e6 (a 9 kHz DAC-band point) still scales with the rest of its sweep. Only an MHz-labelled column is touched."""
+    if str(xu or "").strip().lower() != "mhz":
+        return {}
+    return {d: 1.0e-6 for d, m in (xmax_by_datum or {}).items() if m is not None and m > HZ_AS_MHZ_ABOVE}
+
+
 def _with_datum(df):
     """One datum = one measurement stream = (algorithm, result).  An algorithm can emit
     several results in DIFFERENT units (e.g. harmonics: the dBc level plus 'Carrier Power
@@ -180,6 +193,9 @@ def _primitives_from_df(g, df_all, x_col):
     extra = x_col if (x_col and x_col in cols and x_col not in P["c_stats"]) else None
     P["x_distinct"] = {c: int(g[c].nunique()) for c in set(list(P["c_stats"]) + ([extra] if extra else []))
                        if c in ("c_frequency", "c_frequency_offset") or c == extra}
+    P["x_max"] = {c: {str(d): float(v) for d, v in pd.to_numeric(g[c], errors="coerce").groupby(g["_datum"]).max().items()
+                      if pd.notna(v)}
+                  for c in set(["c_frequency", "c_frequency_offset"] + ([x_col] if x_col else [])) if c in cols}
     P["steps"] = (list(g["step"].drop_duplicates()) if "step" in cols and g["step"].notna().any() else None)
     P["limit_nonnull"] = {c: int(g[c].notna().sum()) for c, _d in CARRY_COLS if c in cols}
     return P
@@ -210,6 +226,10 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
     xu = unit.get(xc, "")
     F["x_header"] = "%s (%s)" % (xlab, xu) if xu else xlab
     F["xu"] = xu
+    F["x_scale"] = _x_scale_for(xu, (P.get("x_max") or {}).get(xc))
+    if F["x_scale"]:
+        log("  note: x column %s is labelled %s but result(s) %s hold Hz values; those are divided by 1e6"
+            % (xc, xu, ", ".join(sorted(F["x_scale"]))))
     F["val_header"] = ("%s (%s)" % (algo, F["units"])
                        if F["units"] and _units_from_label(algo) != F["units"] else algo)
     ccols = []
@@ -269,7 +289,8 @@ def _build_output(g, F, use_runtime):
                                (base_algo + "-->" + g["result"].fillna(algo) + (" (%s)" % units if units else "")),
         "Units": g["_runits"] if multi else units,
         "Group": grp,
-        F["x_header"]: g[F["xc"]],
+        F["x_header"]: (g[F["xc"]] * g["_datum"].map(lambda d: F["x_scale"].get(d, 1.0))
+                        if F.get("x_scale") else g[F["xc"]]),
         F["val_header"]: g["value"],
         "Serial Number": g["serial"],
     })
