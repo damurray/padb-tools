@@ -324,8 +324,10 @@ def plan_x_bands(parquet, max_rows, algorithms=None, algo_filter=None, slice_=No
 
 def _arrow_schema(F, xtype):
     fields = [("Analysis Type", pa.string()), ("Model(s)", pa.string()), ("Algorithm -> Result", pa.string()),
-              ("Units", pa.string()), ("Group", pa.string()), (F["x_header"], xtype), (F["val_header"], pa.float64()),
-              ("Serial Number", pa.string())]
+              ("Units", pa.string()), ("Group", pa.string())]
+    if F["xc"] is not None:
+        fields.append((F["x_header"], xtype))
+    fields += [(F["val_header"], pa.float64()), ("Serial Number", pa.string())]
     if F["has_step"]:
         fields.append(("Test Step", pa.string()))
     for _src, dst in F["limit_cols"]:
@@ -372,7 +374,7 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
                 continue
             P = _primitives(src, gsql, gparams, where, params, x_col, where, params)
             F = ad._facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log)
-            if xr:
+            if xr and F["xc"] is not None:
                 xc = F["xc"]
                 lim = [s for s, _d in F["limit_cols"] if s in ad.LIMIT_SRC]
                 sel = ["count(*)", "count(DISTINCT serial)", _distinct_present(src, xc, "TRUE")]
@@ -389,10 +391,10 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
             plans.append({"algo": algo, "slug": slug, "jp": jp, "F": F,
                           "data_path": os.path.join(data_dir, "%s_%s.%s" % (stem, slug, ext)), "rows": 0})
         if plans:
-            need = {"algorithm", "result", "value", "serial", "device", "run_status", "run_datetime", "units", "step", "server"}
+            need = {"algorithm", "result", "value", "serial", "device", "run_status", "run_datetime", "units", "step", "server", "status"}
             for pl in plans:
                 F = pl["F"]
-                need |= {c for c, _ in F["keys"]} | {F["xc"]} | {s for s, _ in F["limit_cols"]}
+                need |= {c for c, _ in F["keys"]} | ({F["xc"]} if F["xc"] is not None else set()) | {s for s, _ in F["limit_cols"]}
             cols = [c for c in src.names if c in need]
             by_key = {pl["algo"]: pl for pl in plans}
             total_rows, seen, nb = max(1, pf.metadata.num_rows), 0, 0
@@ -416,7 +418,7 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
                     pl = by_key.get(str(algo))
                     if pl is None or g.empty:
                         continue
-                    if xr:
+                    if xr and pl["F"]["xc"] is not None:
                         xcol = pl["F"]["xc"]
                         g = g[(g[xcol] >= xr[0]) & (g[xcol] <= xr[1])]
                         if g.empty:
@@ -429,7 +431,7 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
                     if fmt == "parquet":
                         w = writers.get(pl["algo"])
                         if w is None:
-                            xt = pa.float64() if pl["F"].get("x_scale") else src.types.get(pl["F"]["xc"], pa.float64())
+                            xt = pa.float64() if (pl["F"].get("x_scale") or pl["F"]["xc"] is None) else src.types.get(pl["F"]["xc"], pa.float64())
                             w = writers[pl["algo"]] = pq.ParquetWriter(pl["data_path"], _arrow_schema(pl["F"], xt),
                                                                        compression="zstd", compression_level=9)
                         w.write_table(pa.Table.from_pandas(o, schema=w.schema, preserve_index=False))

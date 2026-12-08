@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-08 (v4.1) - padbloader files with no swept x, empty run status, negative histogram limits
+
+- **No swept x.** A padbloader file with no `c_frequency` column (sensor readings, times, slopes) failed in the web app with `KeyError: 'c_frequency'` (also on the v4.0 release). The adapter now writes no x column for it, the job carries no `x_col` / `x_label` / `x_unit` and goes to the histogram view. `qa/qa_loader_nox.py` (11).
+- **Empty `run_status`.** Some files carry the verdict in `status` and leave `run_status` empty; the NA survived the Group concatenation (pandas string column) and blanked EVERY Group, which dropped the Result dimension and pooled results in different units (Hz and minutes) on one histogram axis. Group now falls back to `status`, then blank; never NA (both conversion paths). `qa/qa_loader_status.py` (15).
+- **Histogram negative limits.** A negative lower (or upper) limit was always read as "none" (a switching-time rule), so a reference error of -0.77 Hz against a -0.3999 Hz limit passed. A negative limit now means "none" only while the data cannot go negative (scalar and per-row). Switching-speed data (all >= 0, lower limit -1) is unchanged.
+
 ## 2026-12-08 (v4.1) - plausibility checks in the padbloader adapter; Clear lock unlocks the data
 
 - **`padb_plausibility.py`** reviews each converted RESULT's ranges and WARNS (never changes a number, never stops a conversion): Y-UNITS (a dB-family value outside what the unit can mean, e.g. a dBm result at 1e9), X-UNITS (MHz-labelled x negative or still over 1 THz after the Hz rescale), X-SPREAD (results on one axis whose sweeps differ 1000x or more), LIMITS (a limit 60 dB or more from all of its result's data, or limits swapped). Both conversion paths build the same ranges (pandas groupby / DuckDB aggregates) and call the one function; warnings are logged, listed in the conversion note and written to the job as `_adapter_warnings` (a comment key). Real Harmonics / LevAcc / ClkSpurs data produce none. Pinned by `qa/qa_plausibility.py` (23: every rule fires and stays quiet, pandas == streaming, clean files silent, teeth).

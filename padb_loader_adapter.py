@@ -237,12 +237,21 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
         xc = x_col
     else:
         xc = "c_frequency_offset" if P["x_distinct"].get("c_frequency_offset", 0) > 1 else "c_frequency"
+    if xc not in P["columns"]:
+        # a test with NO swept x (a sensor reading, a time, a slope): the file has no x column at all. There is nothing to
+        # plot against, so the output carries no x column and the job goes to the histogram view (n_x == 0).
+        xc = None
     F["xc"] = xc
-    xlab = lab.get(xc, xc)
-    xu = unit.get(xc, "")
-    F["x_header"] = "%s (%s)" % (xlab, xu) if xu else xlab
-    F["xu"] = xu
-    F["x_scale"] = _x_scale_for(xu, (P.get("x_max") or {}).get(xc))
+    if xc is None:
+        F["x_header"], F["xu"], F["x_scale"] = None, "", {}
+        xlab = xu = None
+    else:
+        xlab = lab.get(xc, xc)
+    if xc is not None:
+        xu = unit.get(xc, "")
+        F["x_header"] = "%s (%s)" % (xlab, xu) if xu else xlab
+        F["xu"] = xu
+        F["x_scale"] = _x_scale_for(xu, (P.get("x_max") or {}).get(xc))
     if F["x_scale"]:
         log("  note: x column %s is labelled %s but result(s) %s hold Hz values; those are divided by 1e6"
             % (xc, xu, ", ".join(sorted(F["x_scale"]))))
@@ -297,23 +306,31 @@ def _build_output(g, F, use_runtime):
         part = (l + ": " + txt)
         part[txt == ""] = ""
         grp = grp + part + "  "
-    grp = grp + "Test Event Status: " + g["run_status"].astype(str)
+    # run_status is the run's verdict; some files carry it empty and give the per-point verdict in `status` instead. A missing
+    # value must NOT propagate (a pandas string column keeps NA through the concatenation and blanked the whole Group, which
+    # dropped the Result dimension and pooled results in different units on one axis).
+    rs = g["run_status"]
+    if "status" in g.columns:
+        rs = rs.where(rs.notna(), g["status"])
+    grp = grp + "Test Event Status: " + rs.fillna("").astype(str)
     if use_runtime:
         grp = grp + "  Test Run Datetime: " + g["run_datetime"].dt.strftime("%Y-%m-%d %H:%M:%S")
     grp = grp.str.replace(r"\s{3,}", "  ", regex=True)
     units, algo, base_algo = F["units"], F["algo"], F["base_algo"]
-    o = pd.DataFrame({
+    cols_ = {
         "Analysis Type": "ScatterPlot",
         "Model(s)": g["device"],
         "Algorithm -> Result": (base_algo + "-->" + g["_rlabel"]) if multi else
                                (base_algo + "-->" + g["result"].fillna(algo) + (" (%s)" % units if units else "")),
         "Units": g["_runits"] if multi else units,
         "Group": grp,
-        F["x_header"]: (g[F["xc"]] * g["_datum"].map(lambda d: F["x_scale"].get(d, 1.0))
-                        if F.get("x_scale") else g[F["xc"]]),
-        F["val_header"]: g["value"],
-        "Serial Number": g["serial"],
-    })
+    }
+    if F["xc"] is not None:                      # no swept x -> no x column (histogram test)
+        cols_[F["x_header"]] = (g[F["xc"]] * g["_datum"].map(lambda d: F["x_scale"].get(d, 1.0))
+                                if F.get("x_scale") else g[F["xc"]])
+    cols_[F["val_header"]] = g["value"]
+    cols_["Serial Number"] = g["serial"]
+    o = pd.DataFrame(cols_)
     if F["has_step"]:
         # the PADB "Test Step" column: the loader turns it into Temperature, which is
         # what makes a multi-step (hot/cold) file offer the environmental views
@@ -334,7 +351,7 @@ def _facts_apply_range(F, g, xr):
     F = dict(F)
     F["n_rows"] = int(len(g))
     F["n_serials"] = int(g["serial"].nunique())
-    F["n_x"] = int(g[F["xc"]].nunique())
+    F["n_x"] = int(g[F["xc"]].nunique()) if F["xc"] is not None else 0
     F["wide"] = F["n_x"] > WIDE_X
     F["has_lim"] = any(bool(g[s].notna().any()) for s, _d in F["limit_cols"] if s in LIMIT_SRC)
     F["x_range"] = [float(xr[0]), float(xr[1])]
@@ -434,10 +451,9 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
         "results_dir": "%s_%s_v2_results" % (stem, slug),
         "index_title": "%s %s" % (device, stem),
         "spec_direction": "auto",
-        "x_col": F["x_header"],
-        "x_label": F["x_header"],
-        "x_unit": F["xu"],
     }
+    if F["xc"] is not None:
+        job.update({"x_col": F["x_header"], "x_label": F["x_header"], "x_unit": F["xu"]})
     if F.get("warnings"):
         job["_adapter_warnings"] = list(F["warnings"])          # comment key (a leading _ is ignored by the schema)
         note_warn = "  [%d plausibility warning(s): see _adapter_warnings in the job]" % len(F["warnings"])
@@ -566,7 +582,7 @@ def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
             continue
         P = _primitives_from_df(g, df, x_col)
         F = _facts_from_primitives(P, str(algo), combine_results, x_col, lab, unit, log)
-        if xr:
+        if xr and F["xc"] is not None:
             g = g[(g[F["xc"]] >= xr[0]) & (g[F["xc"]] <= xr[1])]
             if g.empty:
                 continue                       # this algorithm has nothing in the band

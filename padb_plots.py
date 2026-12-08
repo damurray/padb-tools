@@ -22927,9 +22927,12 @@ def _load_histogram_csv(csv_path: Path) -> dict:
         return float(vals.iloc[0]) if len(vals) else None
     lo = _limit("lower limit")
     hi = _limit("upper limit")
-    if lo is not None and lo < 0:      # switching times are >=0; -1 == no lower spec
+    if lo is not None and lo < 0 and not (vser.dropna() < 0).any():
+        # switching times are >=0; -1 == no lower spec. Only while the data cannot go negative: a measurement that CAN
+        # (a reference error of -0.77 Hz against a -0.3999 limit) has a real negative lower limit, and dropping it made a
+        # failing unit pass.
         lo = None
-    if hi is not None and hi < 0:
+    if hi is not None and hi < 0 and not (vser.dropna() < 0).any():
         hi = None
 
     # Flat / previously-Exported CSV (no Group column: condition dims and Serial
@@ -23034,8 +23037,9 @@ def _load_histogram_csv(csv_path: Path) -> dict:
             else:
                 out.append(round(float(x), 6))
         return out
-    lim_hi_row = _row_lims("upper limit", True)
-    lim_lo_row = _row_lims("lower limit", True)
+    _can_go_neg = bool((vser.dropna() < 0).any())      # a negative limit means "none" only for data that cannot be negative
+    lim_hi_row = _row_lims("upper limit", not _can_go_neg)
+    lim_lo_row = _row_lims("lower limit", not _can_go_neg)
     per_row = False
     for arr in (lim_hi_row, lim_lo_row):
         if arr is not None and len(set(arr)) > 1:

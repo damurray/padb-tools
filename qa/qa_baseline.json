@@ -16,6 +16,14 @@
       "passed": 22,
       "failed": 0
     },
+    "qa_loader_status": {
+      "passed": 15,
+      "failed": 0
+    },
+    "qa_loader_nox": {
+      "passed": 11,
+      "failed": 0
+    },
     "qa_plausibility": {
       "passed": 23,
       "failed": 0
