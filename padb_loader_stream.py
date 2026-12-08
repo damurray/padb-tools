@@ -247,6 +247,9 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
             "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_cand": x_cand, "x_max": x_max, "rng": rng, "steps": steps, "limit_nonnull": lim_nn}
 
 
+SETTING_LIST_MAX_ROWS = 4_000_000     # above this the listing does not look for settings (the conversion still does)
+
+
 def list_algorithms_duckdb(parquet, x_col=None):
     """The duckdb twin of ad.list_algorithms (any size, bounded memory)."""
     src = _Src(parquet)
@@ -264,6 +267,15 @@ def list_algorithms_duckdb(parquet, x_col=None):
         lim = [c for c in ("limit_upper", "limit_lower") if c in cols]
         sel += ["count(CASE WHEN %s THEN 1 END)" % src.present(c) for c in lim]
         rows = src.one("SELECT _datum, %s FROM src WHERE %s GROUP BY _datum" % (",".join(sel), valid))
+        setting = set()
+        if sum(int(r[1]) for r in rows) <= SETTING_LIST_MAX_ROWS:
+            seen, flagged = {}, {}
+            for (alg,) in src.one("SELECT DISTINCT CAST(algorithm AS VARCHAR) FROM src WHERE %s" % valid):
+                for (d,) in src.one("SELECT DISTINCT _datum FROM src WHERE %s AND CAST(algorithm AS VARCHAR) = ?" % valid, [alg]):
+                    seen[str(d)] = seen.get(str(d), 0) + 1
+                for d in _setting_datums(src, "TRUE", [], valid, "CAST(algorithm AS VARCHAR) = ?", [alg], lambda *a: None):
+                    flagged[d] = flagged.get(d, 0) + 1
+            setting = {d for d, n in flagged.items() if n == seen.get(d, -1)}
         out = []
         for r in sorted(rows, key=lambda r: str(r[0])):
             datum, n, base, units = str(r[0]), int(r[1]), str(r[2]), r[3]
@@ -276,9 +288,12 @@ def list_algorithms_duckdb(parquet, x_col=None):
                 n_steps = ad._step_summary(pd.Series(sv, dtype=object))[1]
             else:
                 n_steps = 1
+            un = str(units) if units is not None else ad._units_from_label(datum)
+            has_l = any(int(v) > 0 for v in lim_n)
+            kind, note = ad.classify_stream(datum, base, un, has_l, n_x, datum in setting)
             out.append({"algorithm": datum, "base": base, "n_steps": max(n_steps, 1), "rows": n,
-                        "units": str(units) if units is not None else ad._units_from_label(datum),
-                        "has_limits": any(int(v) > 0 for v in lim_n), "x_col": xc, "n_x": n_x, "wide": n_x > ad.WIDE_X})
+                        "units": un, "has_limits": has_l, "x_col": xc, "n_x": n_x, "wide": n_x > ad.WIDE_X,
+                        "kind": kind, "note": note})
         return out
     finally:
         src.close()

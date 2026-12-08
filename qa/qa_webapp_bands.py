@@ -196,6 +196,15 @@ def ui_tests(pa, pn, pr):
         page.locator("#jobBandsSave").click()
         page.wait_for_function("document.getElementById('jobBandsErr').textContent.length > 0")
         check("WB-UI: an invalid edit shows the error and writes nothing", f.read_text() == before and "name" in page.locator("#jobBandsErr").inner_text())
+        # the parquet panel: non-measurements are listed but NOT ticked
+        page.evaluate("""() => showParquetAnalytics({kind: 'padbloader', parquet_path: 'x.parquet', parquet_name: 'x.parquet', analytics: [
+            {algorithm: 'EVM (dB)', rows: 5, units: 'dB', has_limits: true, x_col: 'c_f', n_x: 40, wide: false, n_steps: 1, kind: 'measurement', note: ''},
+            {algorithm: 'Duration', rows: 5, units: '', has_limits: false, x_col: 'c_f', n_x: 0, wide: false, n_steps: 1, kind: 'timing', note: 'bookkeeping'},
+            {algorithm: 'Receiver Range (dBm)', rows: 5, units: 'dBm', has_limits: true, x_col: 'c_f', n_x: 40, wide: false, n_steps: 1, kind: 'setting', note: 'a setting'}]})""")
+        ticked = page.locator(".algoChk:checked").evaluate_all("els => els.map(e => e.dataset.algo)")
+        check("WB-UI: only the measurement is ticked by default (timing and setting rows are listed, unticked, with a tag)",
+              ticked == ["EVM (dB)"] and "[timing: not ticked]" in page.locator("#analyticsTable tbody").inner_text()
+              and "[setting: not ticked]" in page.locator("#analyticsTable tbody").inner_text(), ticked)
         check("WB-UI: no page errors", not errs, errs)
         page.close()
     finally:

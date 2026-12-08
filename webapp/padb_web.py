@@ -1050,7 +1050,8 @@ def _padbloader_analytics(parquet_path: Path, kind: str = "padbloader") -> list[
         algos = padb_loader_adapter.list_algorithms(str(parquet_path))
     return [{"algorithm": a["algorithm"], "rows": a["rows"], "units": a["units"],
              "has_limits": a["has_limits"], "x_col": a["x_col"], "n_x": a["n_x"],
-             "wide": a["wide"], "n_steps": a["n_steps"]} for a in algos]
+             "wide": a["wide"], "n_steps": a["n_steps"],
+             "kind": a.get("kind", "measurement"), "note": a.get("note", "")} for a in algos]
 
 
 WATCH_OUT_DIRNAME = "padbloader_watch"      # default watcher output folder: <Data folder>/padbloader_watch

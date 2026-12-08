@@ -355,8 +355,8 @@ function showParquetAnalytics(data) {
   for (const a of data.analytics) {
     const tr = document.createElement("tr");
     tr.innerHTML =
-      `<td><input type="checkbox" class="algoChk" data-algo="${esc(a.algorithm)}" checked></td>` +
-      `<td>${esc(a.algorithm)}</td><td>${a.rows.toLocaleString()}</td><td>${esc(a.units)}</td>` +
+      `<td><input type="checkbox" class="algoChk" data-algo="${esc(a.algorithm)}"${(a.kind && a.kind !== "measurement") ? "" : " checked"}></td>` +
+      `<td>${esc(a.algorithm)}${(a.kind && a.kind !== "measurement") ? ` <span class="muted" title="${esc(a.note || "")}">[${esc(a.kind)}: not ticked]</span>` : ""}</td><td>${a.rows.toLocaleString()}</td><td>${esc(a.units)}</td>` +
       `<td>${a.has_limits ? "yes" : "no"}</td><td>${esc(a.x_col)} (${a.n_x.toLocaleString()} values)</td>` +
       `<td>${a.wide ? "scatter + summary (wide sweep)" : "all"}</td>`;
     tbody.appendChild(tr);

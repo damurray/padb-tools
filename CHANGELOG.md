@@ -1,5 +1,9 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-08 (v4.1) - the web app no longer ticks bookkeeping and settings
+
+- **Why 43 jobs again:** the web app sends every ticked row as an explicit `algorithms` list, and the skip rules (Duration / TEST TIME / setting-like) only applied to an UNNAMED conversion, so the UI path bypassed them: 6 real jobs (still carrying Receiver Range) + 37 histogram-only `Duration` jobs. Fixed at the source of the choice: `list_algorithms` (pandas and DuckDB) now returns `kind` (`measurement` / `timing` / `setting`) and `note`; the Generate panel lists non-measurements UNTICKED with a `[timing: not ticked]` / `[setting: not ticked]` tag. Ticking one still converts it. The V2_TAP EVM file now defaults to EVM (dB) + Channel Power (dBm) = 6 jobs, built with scatter / box plot / reference / summary / stat_summary. Pinned by `qa_loader_xrank` XR-LISTKIND (33) and `qa_webapp_bands` WB-UI (25).
+
 ## 2026-12-08 (v4.1) - a result that is a SETTING is not converted as a measurement
 
 - Beside its sibling results, a result whose value is fully determined by the conditions (every unit and run at the same conditions has exactly the same value, on >= 99% of >= 3 repeated combinations) is a setting -- e.g. `Receiver Range (dBm)` = source power + an offset in the V2_TAP EVM file -- and is skipped, with a note (`setting_like_datums`, pandas and DuckDB twin). Name-independent; naming it with `--algorithm` keeps it. Real SG6311A multi-result files (harmonics + carrier/impurity power) convert byte-identically. The V2_TAP EVM file now gives 6 jobs with EVM (dB) + Channel Power (dBm). Pinned by `qa_loader_xrank` XR-SETTING (28, teeth).

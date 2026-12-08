@@ -188,6 +188,17 @@ def run_all():
         made_h, _l = conv(td / "s.parquet", td / "vh", "off")
         check("XR-VIEWER: a swept job sets export_parquet, a histogram-only job does not",
               job_of(made_s).get("export_parquet") is True and "export_parquet" not in job_of(made_h))
+        # XR-LISTKIND: the listing flags bookkeeping and settings so the web app can leave them unticked
+        for eng in ("pandas", "duckdb"):
+            kinds = {x["algorithm"]: x["kind"] for x in ad.list_algorithms(str(_MULTI[0]), engine=eng)}
+            check("XR-LISTKIND[%s]: EVM and Channel Power are measurements, Receiver Range is a setting" % eng,
+                  kinds == {"EVM (dB)": "measurement", "Channel Power (dBm)": "measurement", "Receiver Range (dBm)": "setting"}, kinds)
+        tfile = clock(td / "tk.parquet", "TEST TIME RESULTS", "TEST TIME RESULTS", "_Minutes")
+        for eng in ("pandas", "duckdb"):
+            k = [x["kind"] for x in ad.list_algorithms(str(tfile), engine=eng)]
+            check("XR-LISTKIND[%s]: a minutes-only TEST TIME stream is 'timing'" % eng, k == ["timing"], k)
+        dfile = clock(td / "dk.parquet", "Setup", "Duration", None)
+        check("XR-LISTKIND: a Duration stream is 'timing'", [x["kind"] for x in ad.list_algorithms(str(dfile), engine="pandas")] == ["timing"])
         # XR-LIST
         src = td / "r.parquet"
         a_, b_ = ad.list_algorithms(str(src), engine="pandas"), ad.list_algorithms(str(src), engine="duckdb")

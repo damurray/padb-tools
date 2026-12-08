@@ -125,6 +125,32 @@ def _setting_note(d, info):
             "-- a setting, not a measurement; skipped (name it with --algorithm to keep it)" % (d, info[0]))
 
 
+def classify_stream(datum, base, units, has_lim, n_x, is_setting):
+    """What a listed result stream is: 'measurement', 'timing' (bookkeeping: run time only) or 'setting' (fixed by the
+    conditions).  The web app lists non-measurements UNTICKED with the note; ticking one still converts it."""
+    F = {"has_lim": has_lim, "n_x": n_x, "dat_units": {datum: units}, "algo": datum, "base_algo": base}
+    if timing_only(F):
+        return "timing", "bookkeeping: it holds only a run time -- not ticked by default"
+    if is_setting:
+        return "setting", "a setting fixed by the conditions (same value for every unit) -- not ticked by default"
+    return "measurement", ""
+
+
+def _setting_datums_of(df):
+    """Datums that are settings in EVERY algorithm that holds them (and have siblings there): the listing's twin of the
+    conversion's per-algorithm check."""
+    if "value" not in df.columns or "algorithm" not in df.columns:
+        return set()
+    valid = df.dropna(subset=["value"])
+    seen, flagged = {}, {}
+    for _alg, ga in valid.groupby("algorithm"):
+        for d in ga["_datum"].unique():
+            seen[str(d)] = seen.get(str(d), 0) + 1
+        for d in setting_like_datums(ga):
+            flagged[d] = flagged.get(d, 0) + 1
+    return {d for d, n in flagged.items() if n == seen.get(d, -1)}
+
+
 X_RANK_MIN = 8        # a swept axis has at least this many distinct values
 X_RANK_RATIO = 2.0    # ...and clearly more than the next candidate, or the choice is left to the user
 
@@ -546,6 +572,7 @@ def list_algorithms(parquet, x_col=None, engine="auto"):
     want += [c for c in pf.schema_arrow.names if c.startswith("c_") and not SETTINGS_REF_RE.search(lab_.get(c, c))]
     want = list(dict.fromkeys(want))
     df = _with_datum(pf.read(columns=want).to_pandas())
+    setting = _setting_datums_of(df)
     out = []
     for algo, g in df.groupby("_datum", sort=True):
         g = g.dropna(subset=["value"]) if "value" in g.columns else g
@@ -556,11 +583,12 @@ def list_algorithms(parquet, x_col=None, engine="auto"):
         units = _datum_units(g, algo)
         has_lim = any(c in g.columns and g[c].notna().any() for c in ("limit_upper", "limit_lower"))
         n_steps = _step_summary(g["step"])[1] if "step" in g.columns else 1
+        kind, note = classify_stream(str(algo), str(g["algorithm"].iloc[0]), units, bool(has_lim), n_x, str(algo) in setting)
         out.append({"algorithm": str(algo), "base": str(g["algorithm"].iloc[0]),
                     "n_steps": max(n_steps, 1),
                     "rows": int(len(g)), "units": units,
                     "has_limits": bool(has_lim), "x_col": xc, "n_x": n_x,
-                    "wide": n_x > WIDE_X})
+                    "wide": n_x > WIDE_X, "kind": kind, "note": note})
     return out
 
 
