@@ -213,10 +213,28 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
     dat_units = {str(d): (str(u) if u is not None else ad._units_from_label(str(d))) for d, _n, _f, u in dat}
     main = sorted(dat, key=lambda r: (-r[1], r[2]))[0][0]
     x_max = {}
-    for c in dict.fromkeys(xs):
-        rows_ = src.one("SELECT _datum, max(CASE WHEN %s THEN CAST(%s AS DOUBLE) END) FROM src WHERE %s AND %s AND %s GROUP BY _datum"
-                        % (src.present(c), _id(c), where, valid, group_sql), params + gparams)
-        x_max[c] = {str(d): float(m) for d, m in rows_ if m is not None}
+    rng = {}
+    def _mm(c):
+        pr = "CASE WHEN %s THEN CAST(%s AS DOUBLE) END" % (src.present(c), _id(c))
+        return ["min(%s)" % pr, "max(%s)" % pr]
+    rcols = [("y", "value")] + [(k, c) for k, c in (("lu", "limit_upper"), ("ll", "limit_lower")) if c in cols]
+    xl = list(dict.fromkeys(xs))
+    sel_ = ["_datum"] + [e for _k, c in rcols for e in _mm(c)] + [e for c in xl for e in _mm(c)]
+    for row_ in src.one("SELECT %s FROM src WHERE %s AND %s AND %s GROUP BY _datum" % (", ".join(sel_), where, valid, group_sql),
+                        params + gparams):
+        it_ = iter(row_[1:])
+        ent = {"x": {}}
+        for k, _c in rcols:
+            lo_, hi_ = next(it_), next(it_)
+            ent[k] = (float(lo_), float(hi_)) if lo_ is not None and hi_ is not None else None
+        for c in xl:
+            lo_, hi_ = next(it_), next(it_)
+            ent["x"][c] = (float(lo_), float(hi_)) if lo_ is not None and hi_ is not None else None
+        for k in ("lu", "ll"):
+            ent.setdefault(k, None)
+        rng[str(row_[0])] = ent
+    for c in xl:
+        x_max[c] = {d: e["x"][c][1] for d, e in rng.items() if e["x"].get(c)}
     steps = None
     if "step" in cols:
         sv = [r[0] for r in src.one("SELECT DISTINCT step FROM src WHERE %s AND %s AND %s" % (where, valid, group_sql), params + gparams)]
@@ -227,7 +245,7 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
                    % (where, valid, group_sql), params + gparams)[0][0]
     return {"base_algo": str(base), "n_rows": int(n), "n_serials": int(n_serials), "device0": str(dev), "columns": cols,
             "dat_units": dat_units, "main": str(main), "units_first": (str(units_first) if units_first is not None else None),
-            "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_max": x_max, "steps": steps, "limit_nonnull": lim_nn}
+            "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_max": x_max, "rng": rng, "steps": steps, "limit_nonnull": lim_nn}
 
 
 def list_algorithms_duckdb(parquet, x_col=None):

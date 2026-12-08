@@ -179,6 +179,21 @@ def _nn_pd(s):
     return s.notna()
 
 
+def _ranges_from_df(g, xcols):
+    """{datum: {"x": {col: (min, max)}, "y": ..., "lu": ..., "ll": ...}} -- what padb_plausibility reviews."""
+    def mm(sr):
+        v = pd.to_numeric(sr, errors="coerce")
+        v = v[v.notna() & ~v.isin([float("inf"), float("-inf")])]
+        return (float(v.min()), float(v.max())) if len(v) else None
+    out = {}
+    for d, gd in g.groupby("_datum"):
+        out[str(d)] = {"y": mm(gd["value"]),
+                       "lu": mm(gd["limit_upper"]) if "limit_upper" in gd.columns else None,
+                       "ll": mm(gd["limit_lower"]) if "limit_lower" in gd.columns else None,
+                       "x": {c: mm(gd[c]) for c in xcols if c in gd.columns}}
+    return out
+
+
 def _primitives_from_df(g, df_all, x_col):
     """The few whole-group facts conversion needs, read from an in-memory group `g` (rows with a value).  The streaming
     path produces the same dict from DuckDB aggregates (padb_loader_stream), so everything built from it is shared."""
@@ -196,6 +211,7 @@ def _primitives_from_df(g, df_all, x_col):
     P["x_max"] = {c: {str(d): float(v) for d, v in pd.to_numeric(g[c], errors="coerce").groupby(g["_datum"]).max().items()
                       if pd.notna(v)}
                   for c in set(["c_frequency", "c_frequency_offset"] + ([x_col] if x_col else [])) if c in cols}
+    P["rng"] = _ranges_from_df(g, set(["c_frequency", "c_frequency_offset"] + ([x_col] if x_col else [])))
     P["steps"] = (list(g["step"].drop_duplicates()) if "step" in cols and g["step"].notna().any() else None)
     P["limit_nonnull"] = {c: int(g[c].notna().sum()) for c, _d in CARRY_COLS if c in cols}
     return P
@@ -230,6 +246,10 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
     if F["x_scale"]:
         log("  note: x column %s is labelled %s but result(s) %s hold Hz values; those are divided by 1e6"
             % (xc, xu, ", ".join(sorted(F["x_scale"]))))
+    import padb_plausibility
+    F["warnings"] = padb_plausibility.review(P.get("rng") or {}, dat_units, xc, xu, F["x_scale"])
+    for w in F["warnings"]:
+        log("  WARNING: " + w)
     F["val_header"] = ("%s (%s)" % (algo, F["units"])
                        if F["units"] and _units_from_label(algo) != F["units"] else algo)
     ccols = []
@@ -418,11 +438,16 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
         "x_label": F["x_header"],
         "x_unit": F["xu"],
     }
+    if F.get("warnings"):
+        job["_adapter_warnings"] = list(F["warnings"])          # comment key (a leading _ is ignored by the schema)
+        note_warn = "  [%d plausibility warning(s): see _adapter_warnings in the job]" % len(F["warnings"])
+    else:
+        note_warn = ""
     if F.get("has_unc"):
         # the stored limit already has the (rolled-up, M.U.+DEnv+GB) uncertainty taken off: the Statistical Summary must not
         # subtract M.U. / DEnv again.  "unknown" = apply none of its own; the live "Limit already includes" control can change it.
         job["uncertainty_includes"] = "unknown"
-    note_extra = ""
+    note_extra = note_warn
     if bad_steps:
         note_extra += ("  [WARNING: test step(s) %s name no temperature; the loader reads them "
                        "as Room]" % ", ".join(bad_steps))

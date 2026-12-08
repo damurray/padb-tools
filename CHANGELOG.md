@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-08 (v4.1) - plausibility checks in the padbloader adapter; Clear lock unlocks the data
+
+- **`padb_plausibility.py`** reviews each converted RESULT's ranges and WARNS (never changes a number, never stops a conversion): Y-UNITS (a dB-family value outside what the unit can mean, e.g. a dBm result at 1e9), X-UNITS (MHz-labelled x negative or still over 1 THz after the Hz rescale), X-SPREAD (results on one axis whose sweeps differ 1000x or more), LIMITS (a limit 60 dB or more from all of its result's data, or limits swapped). Both conversion paths build the same ranges (pandas groupby / DuckDB aggregates) and call the one function; warnings are logged, listed in the conversion note and written to the job as `_adapter_warnings` (a comment key). Real Harmonics / LevAcc / ClkSpurs data produce none. Pinned by `qa/qa_plausibility.py` (23: every rule fires and stays quiet, pandas == streaming, clean files silent, teeth).
+- **Clear lock now unlocks the data.** `PADB_lockClear` runs the view's own Reset (the "Show all data" call, recorded by the filter chip) after dropping the lock and its own Global-Filter keys; it never clears other Global-Filter items. Before, it kept the view's filters and only hinted to press Reset. `qa_regressions` pin updated.
+
 ## 2026-12-08 (v4.1) - padbloader results that store x in different units (Hz under an MHz label)
 
 - **Bug:** one padbloader algorithm can carry several results whose x is stored in different units under ONE label (harmonics: the dBc result is in MHz, its Carrier / Impurity Power dBm results hold Hz). Combined, the `Frequency (MHz)` column ran 8 .. 2e10, so Auto Zoom bands, the x-axis and band edges had the wrong units.
