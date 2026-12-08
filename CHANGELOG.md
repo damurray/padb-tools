@@ -1,5 +1,13 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-07 (v4.1) - viewer custom plots match the standard plots
+
+- **Branch `v4.1`** started from the released v4.0 (tag `v4.0-release`, the backward path).
+- A parquet-viewer custom plot is a real `padb_v2` build of a slice, but it was handed none of the job's settings and its own view list. Now: `padb_v2.generate_report` records the page-affecting job settings beside the results (`padb_viewer_job.json`) and the viewer merges them into every custom plot (`uncertainty_includes`, `spec_direction`, `spec_interp`, `result_default`, `room_values`, `y_lim`, `log_x`, `proportion`, `confidence`, ...). The key list is DERIVED from `padb_jobschema.SCHEMA` (plot-kind "analysis" keys minus a short stated exclusion list), so a new analysis key is carried by default. No file (older results) = nothing added.
+- **One view list** (`padb_viewsel.py`, imported by `padb_v2` and the viewer): the viewer was missing Reference, and treated data with ONE non-Room temperature as Room-only (the standard build gives it every view). `/api/meta` now serves the list; the job's `room_values` decide.
+- Known, not changed: `SCHEMA` defines `confidence` twice (plot and assess) and the later entry shadows the plot one; `confidence` is named explicitly in `padb_viewsel.VIEWER_JOB_EXTRA`.
+- Pinned by `qa/qa_viewer_job.py` (22; six deliberate breakages caught). Gate GREEN.
+
 ## 2026-12-07 (v4.0) - lock panel collapses; env_coverage says when it has no data; reference percentages readable
 
 - **Lock / Global Filter panel collapses** (shared `_LOCK_JS`, so every view and the reference view): an arrow folds it to one line, remembered for every view (`localStorage` `padb_v2_lock_collapsed`, default expanded). The collapsed line still shows Locked, the Global Filter count and INSPECT, because that status is what explains an empty plot. Pinned by `qa_regressions.test_lock_bar_collapse` and `qa_truth` TR-LOCKBAR (real browser).

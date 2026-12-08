@@ -60,6 +60,7 @@ Job JSON schema:
 """
 from __future__ import annotations
 
+import padb_viewsel as _viewsel
 import argparse
 import datetime
 import json
@@ -1601,6 +1602,24 @@ def _apply_size_tier(cfg: dict, df, views: list, explicit: bool, output_dir: Pat
         return views
 
 
+VIEWER_JOB_FILE = "padb_viewer_job.json"
+VIEWER_JOB_FILE = _viewsel.VIEWER_JOB_FILE      # the page-affecting settings, recorded beside the results (see padb_viewsel)
+VIEWER_JOB_KEYS = _viewsel.viewer_job_keys()
+
+
+def _write_viewer_job(cfg: dict, output_dir: Path) -> None:
+    """Record, beside the results, the page-affecting settings this build used (`padb_viewer_job.json`).
+    Never fails a build; skipped for worker processes and for the viewer's own band renders."""
+    if cfg.get("_worker_view") or cfg.get("_x_window"):
+        return
+    try:
+        rec = {k: cfg[k] for k in VIEWER_JOB_KEYS if cfg.get(k) not in (None, "")}
+        (output_dir / VIEWER_JOB_FILE).write_text(json.dumps(
+            {"version": 1, "settings": rec}, indent=2, default=str), encoding="utf-8")
+    except (OSError, TypeError, ValueError):
+        pass
+
+
 def _viewer_only(csv_path: Path, cfg: dict, output_dir: Path, message: str, prefix: str) -> list:
     """A dataset too big to build self-contained HTML pages from: build NO pages, only what the parquet viewer needs --
     the parquet itself beside an index.html that says so and opens the viewer (hard-linked, else copied), and a
@@ -1652,6 +1671,7 @@ def generate_report(
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     prefix = cfg.get("title_prefix", csv_path.stem)
+    _write_viewer_job(cfg, output_dir)
 
     # Big-data guard: building the pages needs ~10-20 KB of memory per row (measured), so a very large parquet is
     # refused HERE, with what to do instead, rather than thrashing the machine. Parallel workers are exempt (the
@@ -1802,10 +1822,10 @@ def generate_report(
             # summary plot for the room data"). env_coverage/distribution stay OFF -- they
             # compute deltas against Room and need non-Room data. room_only_full_views is
             # retained as an accepted no-op (these views are default now, not opt-in).
-            views = ["scatter", "boxplot", "reference", "summary", "stat_summary"]
+            views = _viewsel.views_for(True)
             print(f"    Room-only data detected -> default views: {views}", flush=True)
         else:
-            views = list(_VIEW_FN.keys())
+            views = _viewsel.views_for(False)
     if not _is_worker:
         views = _apply_size_tier(cfg, df, views, _explicit_views, output_dir)
     generated: list[Path] = []

@@ -255,6 +255,8 @@ CSV-driven value distribution for tests with **no numeric swept x** (switching s
 
 ## Large-dataset viewer (parquet + `padb_viewer.py`)
 
+- **Viewer custom plots == standard plots (2026-12-07, v4.1).** A band / custom view is a `padb_v2` build of a slice, so it must see the same settings and offer the same views as the standard build. `padb_v2.generate_report` writes `padb_viewer_job.json` beside the results; the viewer merges it into each custom plot's cfg. Keys come from `padb_jobschema.SCHEMA` (plot-kind "analysis" group) minus `padb_viewsel.VIEWER_JOB_EXCLUDE` -- add a new analysis key to SCHEMA and it is carried by default. The view list and the Room-only rule live in `padb_viewsel.py` (`views_for`, `is_room_only`); never hard-code a view list in the viewer. Pinned by `qa/qa_viewer_job.py`.
+
 Self-contained HTML embeds every point, so a giant analytic (wide phase-noise sweeps, big compares, millions of points) can exceed what a browser opens. **This is an encoding problem, not volume** — an 885 MB CSV → ~6 MB parquet (Group/Model columns dictionary+zstd-compress to almost nothing). `binary_encode`+`scatter_decimate` do **not** rescue the giants (a per-offset categorical boxplot over thousands of offsets is inherently huge — the size guard says use the scatter); ship the parquet + viewer.
 
 - **Parquet sidecar** — `_maybe_export_parquet` streams the **raw source CSV** (`_csv_to_parquet`, pyarrow zstd-9, `newlines_in_values=True` for embedded newlines) so the viewer sees the same columns the loader detects (incl. the `Site:` tag). Auto for compares/large data.

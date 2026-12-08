@@ -12,6 +12,10 @@
       "passed": 100,
       "failed": 0
     },
+    "qa_viewer_job": {
+      "passed": 22,
+      "failed": 0
+    },
     "qa_viewer_ui": {
       "passed": 215,
       "failed": 0

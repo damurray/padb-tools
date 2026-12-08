@@ -45,6 +45,7 @@ from flask import Flask, Response, jsonify, request
 import padb_bands
 import padb_brand
 import padb_limits
+import padb_viewsel as _viewsel
 from padb_core import Dataset as _CoreDataset, FilterSpec, FilterConfig, lockio
 from padb_core import filterconfig as _filterconfig
 from padb_core.columns import detect_columns as _detect_columns, qi as _qi
@@ -645,11 +646,10 @@ async function boot(){
   if(META.has_limits){ document.getElementById('limbox').style.display=''; }
   await loadState();   // restore the last filters/window/group-by for THIS dataset (Reset all clears it)
   // Band-view buttons render the full interactive view for the current x-range.
-  // scatter/boxplot/stat_summary/summary always; env_coverage/distribution only for
+  // the view list comes from the server (padb_viewsel); env_coverage/distribution only for
   // multi-temp data (they need a Room baseline + non-Room) -- matches the html build's
   // auto view-selection, which omits them for Room-only.
-  var vbtns=[['scatter','Scatter'],['boxplot','Boxplot'],['stat_summary','Stat Summary'],['summary','Summary']];
-  if(META.is_room_only===false){ vbtns.push(['env_coverage','Env Coverage'],['distribution','Distribution']); }
+  var vbtns=META.views||[];   // from padb_viewsel via /api/meta: the same views the standard build offers for this data
   var vb=document.getElementById('viewbtns');
   vbtns.forEach(function(v){ var b=document.createElement('button'); b.textContent=v[1];
     b.style.marginRight='6px'; b.onclick=function(){openView(v[0]);}; vb.appendChild(b); });
@@ -1421,7 +1421,13 @@ def plotlyjs():
 
 @app.route("/api/meta")
 def api_meta():
-    return jsonify(DS.meta())
+    m = DS.meta()
+    # The views offered, and whether the data is Room-only, come from the SAME rule the standard build uses (padb_viewsel), with the
+    # job's room_values from the build's recorded settings; a custom plot then exists exactly when the standard page would.
+    ro = _room_only()
+    m["is_room_only"] = ro
+    m["views"] = [[v, _viewsel.LABELS[v]] for v in _viewsel.views_for(ro)]
+    return jsonify(m)
 
 
 def _conds_arg():
@@ -1850,6 +1856,24 @@ def _apply_capture(text: str, cap: dict, snap_id: str) -> str:
     return text
 
 
+def _room_only() -> bool:
+    """Room-only by the standard build's rule (padb_viewsel.is_room_only over the data's test steps and the job's room_values)."""
+    rv = _viewer_job_settings(DS).get("room_values") or ["Room"]
+    return _viewsel.is_room_only(getattr(DS, "temps", []) or [], rv)
+
+
+def _viewer_job_settings(ds) -> dict:
+    """The page-affecting job settings the build recorded in `padb_viewer_job.json` beside the parquet ({} if absent/bad)."""
+    try:
+        doc = json.loads((Path(ds.path).parent / _viewsel.VIEWER_JOB_FILE).read_text(encoding="utf-8"))
+        s = doc.get("settings")
+        if not isinstance(s, dict):
+            return {}
+        return {k: s[k] for k in _viewsel.viewer_job_keys() if k in s and s[k] not in (None, "")}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
 def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
                       filt=None, force: bool = False) -> tuple[str, int]:
     """Render `view` (e.g. 'boxplot') for the frequency band [flo,fhi] via the
@@ -1873,7 +1897,8 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
         filt = None            # pandas engine: band views are unfiltered
     key = (view, round(flo, 6), round(fhi, 6), bool(full), bool(force),
            (filt.key() if isinstance(filt, FilterSpec) else json.dumps(filt, sort_keys=True, default=str)) if filt else "",
-           json.dumps(_limits_list(DS), sort_keys=True))
+           json.dumps(_limits_list(DS), sort_keys=True),
+           json.dumps(_viewer_job_settings(DS), sort_keys=True, default=str))
     cached = _band_cache.get(key)
     if cached and os.path.exists(cached[0]):
         return cached
@@ -1927,6 +1952,9 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     if _m.get("x_unit"):
         cfg["x_unit"] = _m["x_unit"]
     cfg["_x_window"] = [float(flo), float(fhi)]   # the plots open on the main plot's x range
+    # The job's page-affecting settings (uncertainty_includes, spec_direction, spec_interp, result_default, ...), recorded by the
+    # build beside the parquet, so this plot shows and computes what the standard page does. No file -> nothing added.
+    cfg.update(_viewer_job_settings(DS))
     # TWO band categories in a custom plot. Named bands = the MAIN page's bands, with the main page's own ranges (a band with no data
     # in this plot is greyed out); never the preset/auto starter padb_v2 would otherwise invent for a scratch folder. Auto Zoom Bands =
     # sub-ranges of the data THIS plot holds (to step into it); an offset axis gets none, as on the main page.
@@ -1951,7 +1979,7 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     cfg["results_dir"] = "viewer_band_" + hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:12]
     if view == "boxplot" and not full:
         cfg["box_drop_points"] = True   # lite: exact stats, no per-point overlay
-    if len(DS.sites) >= 2:
+    if len(DS.sites) >= 2 and cfg.get("primary_site") not in DS.sites:
         cfg["primary_site"] = DS.sites[0]
     if _limits_list(DS):
         cfg["limit_overrides"] = _limits_list(DS)   # data x-units; padb_v2 applies them before any view
@@ -2028,7 +2056,7 @@ def api_view():
         return Response("<pre>bad filter spec: %s</pre>" % exc, mimetype="text/html", status=400)
     flo, fhi = spec.lo, spec.hi
     full = request.args.get("full", "0") in ("1", "true", "True")
-    if view in ("env_coverage", "distribution") and getattr(DS, "is_room_only", False):
+    if view in _viewsel.NEEDS_ENV and _room_only():
         return Response(
             f"<pre>{view} needs multi-temperature data (a Room baseline + non-Room "
             f"readings) -- this dataset is Room-only, so it isn't available (same as the "
