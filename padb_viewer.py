@@ -931,6 +931,10 @@ function buildConds(){
   });
   h+='<div style="margin-top:4px"><a href="#" onclick="condReset();return false">Reset condition filters</a></div>';
   p.innerHTML=h;
+  // results in different units must not share one axis: open on the build's main result (a saved state or the tick boxes override)
+  if(META.result_default){ dims.forEach(function(d){
+    if(String(d.label||d.name).toLowerCase()!=='result' || (d.values||[]).map(String).indexOf(META.result_default)<0) return;
+    document.querySelectorAll('.condchk[data-dim="'+d.id+'"]').forEach(function(c){ c.checked=(c.value===META.result_default); }); }); }
   document.getElementById('condbtn').style.display='';
   buildCondRow();
 }
@@ -1427,6 +1431,8 @@ def api_meta():
     ro = _room_only()
     m["is_room_only"] = ro
     m["views"] = [[v, _viewsel.LABELS[v]] for v in _viewsel.views_for(ro)]
+    # several results in one file (EVM dB + Channel Power dBm): the build names the main one; the page opens on it
+    m["result_default"] = str(_viewer_job_settings(DS).get("result_default") or "")
     return jsonify(m)
 
 

@@ -356,7 +356,19 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
         F["rlabel"] = {d: _rlabel(d) for d in dat_units}
         F["runits"] = dict(dat_units)
         main = algo if algo in dat_units else P["main"]
+        if algo not in dat_units:
+            # a tie in row counts must not pick the main result by accident: the result named in the algorithm
+            # ("EVM (dB)" in "... EVM_8CC ...") is the test's own measurement; the others are side readings
+            _an = re.sub(r"[^a-z0-9]+", " ", (str(algo) + " " + str(P["base_algo"])).lower()).split()
+            _hit = [d for d in dat_units if (re.sub(r"[^a-z0-9]+", " ", d.lower()).split() or [""])[0] in _an]
+            if len(_hit) == 1:
+                main = _hit[0]
         F["result_default"] = _rlabel(main)
+        # The file attaches ONE limit to every result of an algorithm. It is the main result's limit, so it is carried only
+        # to results in the same units (an EVM limit in dB must not judge a Channel Power value in dBm).
+        def _eff(d):
+            return dat_units[d] or _units_from_label(d) or ""
+        F["limit_datums"] = [d for d in dat_units if not _eff(main) or not _eff(d) or _eff(d) == _eff(main)]
     units = P["units_first"] if P["units_first"] is not None else _units_from_label(algo)
     F["units"] = "" if multi else units
     xc = pick_x_name(P["columns"], P["x_distinct"], x_col, P.get("x_cand"))
@@ -483,8 +495,11 @@ def _build_output(g, F, use_runtime):
         # the PADB "Test Step" column: the loader turns it into Temperature, which is
         # what makes a multi-step (hot/cold) file offer the environmental views
         o["Test Step"] = _step_summary(g["step"])[0]
+    keep = None
+    if multi and F.get("limit_datums") is not None and len(F["limit_datums"]) < len(F["dat_units"]):
+        keep = g["_datum"].isin(F["limit_datums"]).to_numpy()
     for src, dst in F["limit_cols"]:
-        o[dst] = g[src]
+        o[dst] = g[src] if keep is None else g[src].where(keep)
     return o
 
 

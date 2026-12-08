@@ -207,6 +207,27 @@ def run_all():
               str(a_) + str(b_))
 
 
+def limit_units_check(td):
+    """XR-LIMUNITS: the file attaches one limit to every result of an algorithm; it is carried only to results in the
+    main result's units, and a tie in row counts picks the result named in the algorithm as main."""
+    src = make(td / "lu.parquet", {"c_frequency_ghz": [float(i) for i in range(1, 13)]},
+               labels={"c_frequency_ghz": "Frequency (GHz)"}, units={"c_frequency_ghz": "GHz"})
+    df = pq.read_table(str(src)).to_pandas()
+    df["algorithm"] = "Fetch Meas Level"
+    df["result"] = "Power (dBm)"        # sorts AFTER Level, equal counts
+    d2 = df.copy(); d2["result"] = "Level (dB)"; d2["units"] = "dB"; d2["value"] = d2["value"] - 5
+    both = pd.concat([df, d2], ignore_index=True)
+    tbl = pa.Table.from_pandas(both, preserve_index=False).replace_schema_metadata(pq.read_table(str(src)).schema.metadata)
+    pq.write_table(tbl, str(td / "lu2.parquet"))
+    for eng in ("off", "always"):
+        made, _l = conv(td / "lu2.parquet", td / ("lu_" + eng), eng)
+        j = job_of(made); t = pq.read_table(j["parquet_path"]).to_pandas()
+        res = t["Group"].str.extract(r"Result: (.*?)  ")[0]
+        lim = t["Upper Limit"].notna().groupby(res).sum().to_dict()
+        check("XR-LIMUNITS[%s]: main result = the one named in the algorithm" % eng, j.get("result_default") == "Level (dB)", str(j.get("result_default")))
+        check("XR-LIMUNITS[%s]: limit only on the main result's units" % eng, lim.get("Level (dB)", 0) > 0 and lim.get("Power (dBm)", 1) == 0, str(lim))
+
+
 def teeth():
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -240,5 +261,7 @@ def teeth():
 
 if __name__ == "__main__":
     run_all(); teeth()
+    with tempfile.TemporaryDirectory() as _d:
+        limit_units_check(Path(_d))
     print("\nqa_loader_xrank: %d passed, %d failed" % (len(_P), len(_F)))
     sys.exit(1 if _F else 0)
