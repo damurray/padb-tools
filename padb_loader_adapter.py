@@ -580,6 +580,9 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
     if F["multi"]:
         job["result_default"] = F["result_default"]
         job["description"] += " -- %d results (pick with the Result filter)" % len(F["dat_units"])
+    if job.get("views") != ["histogram"] and F["xc"] is not None:
+        # every sweep gets the parquet copy beside its report, so the index offers "Open in viewer" (band editor, custom plots)
+        job["export_parquet"] = True
     if publish_to is not None:
         # "{algo}" in publish_to expands to this algorithm's slug, so several
         # algorithms from one parquet never publish into the same folder

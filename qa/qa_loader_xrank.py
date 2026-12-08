@@ -150,6 +150,11 @@ def run_all():
         check("XR-TIME: a time measurement WITH a limit is still built", len(mt2) == 1)
         mt3, _l = conv(clock(td / "t3.parquet", "Run", "Run Time", "_Minutes", sweep=True), td / "t3", "off")
         check("XR-TIME: a minutes result with a swept x is still built", len(mt3) == 1)
+        # XR-VIEWER: a sweep job exports the parquet beside its report (viewer link); a histogram-only job does not
+        made_s, _l = conv(td / "a.parquet", td / "va", "off")
+        made_h, _l = conv(td / "s.parquet", td / "vh", "off")
+        check("XR-VIEWER: a swept job sets export_parquet, a histogram-only job does not",
+              job_of(made_s).get("export_parquet") is True and "export_parquet" not in job_of(made_h))
         # XR-LIST
         src = td / "r.parquet"
         a_, b_ = ad.list_algorithms(str(src), engine="pandas"), ad.list_algorithms(str(src), engine="duckdb")
