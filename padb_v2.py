@@ -251,6 +251,36 @@ def _csv_to_parquet(csv_path: Path, out_path: Path) -> tuple[int, float, float]:
     return rows, smb, dmb
 
 
+def _place_parquet(src: Path, dest: Path) -> str:
+    """Put `src` at `dest` (hard link, else copy) and return how: "already there" only when `dest` IS the source or an identical
+    copy (same size and modification time); a DIFFERENT file already at `dest` is a stale copy and is replaced. Before this a
+    leftover copy from an earlier run was kept forever, so the viewer opened old data (Group strings and all) after the source
+    had been regenerated."""
+    import shutil
+    try:
+        if dest.exists():
+            try:
+                if dest.samefile(src):
+                    return "already there"
+            except OSError:
+                pass
+            a, b = dest.stat(), src.stat()
+            if a.st_size == b.st_size and int(a.st_mtime) == int(b.st_mtime):
+                return "already there"
+            dest.unlink()
+            how = "refreshed (the copy there was stale) and "
+        else:
+            how = ""
+        try:
+            os.link(src, dest)
+            return how + "linked"
+        except OSError:
+            shutil.copy2(src, dest)
+            return how + "copied"
+    except OSError as exc:
+        return "NOT placed (%s)" % exc
+
+
 def _maybe_export_parquet(cfg: dict, csv_path: Path, output_dir: Path, df=None) -> None:
     """Write a compact parquet sidecar of the SOURCE csv next to the report, so
     padb_viewer.py can serve datasets too big to open as self-contained HTML.
@@ -275,12 +305,15 @@ def _maybe_export_parquet(cfg: dict, csv_path: Path, output_dir: Path, df=None) 
                                                         AUTO_BINARY_ENCODE_ROWS))
         try:
             dest = output_dir / csv_path.name
-            if (explicit is True or (explicit is None and big)) \
-                    and csv_path.resolve() != dest.resolve():
-                import shutil
-                shutil.copy2(str(csv_path), str(dest))
-                print(f"  NOTE: copied parquet source {csv_path.name} next to the report "
-                      f"for padb_viewer.py.", flush=True)
+            if csv_path.resolve() != dest.resolve():
+                if explicit is False:
+                    dest.unlink(missing_ok=True)      # opted out: no stale copy may keep the viewer link alive
+                elif explicit is True or big or dest.exists():
+                    # copy it (or REFRESH a copy an earlier run left: a viewer opened from this folder must show THIS data)
+                    how = _place_parquet(csv_path, dest)
+                    if how != "already there":
+                        print(f"  NOTE: parquet source {csv_path.name} {how} next to the report "
+                              f"for padb_viewer.py.", flush=True)
         except OSError as exc:  # pragma: no cover - never break a build
             _log_note(output_dir, f"parquet copy skipped for {csv_path.name}: {exc}")
         return
@@ -1627,17 +1660,7 @@ def _viewer_only(csv_path: Path, cfg: dict, output_dir: Path, message: str, pref
     restores the old behaviour (refuse, exit 3)."""
     import shutil
     dest = output_dir / csv_path.name
-    how = "already there"
-    try:
-        if not dest.exists():
-            try:
-                os.link(csv_path, dest)
-                how = "linked"
-            except OSError:
-                shutil.copy2(csv_path, dest)
-                how = "copied"
-    except OSError as exc:
-        how = "NOT placed (%s)" % exc
+    how = _place_parquet(csv_path, dest)
     cfg["_viewer_only_note"] = message
     print(f"  [VIEWER ONLY] too big for HTML pages -- no pages built; the parquet viewer is ready ({dest.name}: {how}). "
           f"Open {output_dir / 'index.html'} or run: py padb_viewer.py \"{output_dir}\"", flush=True)

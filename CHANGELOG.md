@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-07 (v4.1) - viewer parity: numbers proven equal, stale parquet copy refreshed, Site check follows the build
+
+- **Numeric parity pinned** (`qa/qa_viewer_parity.py`): the viewer's Statistical Summary for a slice equals the standard build's field by field (n, mean, s, quartiles, whiskers, Shapiro, tolerance intervals, spec, every unit's value). Checked by hand on the real SpectralMiniMoab Harmonics job too (5,720 frequency points, 0 differences; the check fails when a value is changed).
+- **Stale parquet copy fixed.** A parquet source is copied beside the report only for big data or `export_parquet:true`; a copy left by an EARLIER run was never refreshed or removed, so "Open in viewer" opened old data (real case: a Nov 20 copy with older Group strings and 5,632 instead of 5,720 points in one band). `padb_v2._place_parquet` now replaces a copy that differs from the source (same size and time = left alone), `export_parquet:false` removes it, and the too-big (viewer-only) path uses the same helper.
+- **Site check follows the build.** The viewer used to give every custom plot of two-site data a reference site (the first), so it showed a Site Population Check the standard page did not. When the build recorded its settings (`padb_viewer_job.json`) the viewer now trusts them (a site only if the job named one); results with no record keep the old default.
+- Gate GREEN; five deliberate breakages of the new code are caught.
+
 ## 2026-12-07 (v4.1) - viewer custom plots match the standard plots
 
 - **Branch `v4.1`** started from the released v4.0 (tag `v4.0-release`, the backward path).

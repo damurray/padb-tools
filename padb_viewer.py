@@ -1862,6 +1862,14 @@ def _room_only() -> bool:
     return _viewsel.is_room_only(getattr(DS, "temps", []) or [], rv)
 
 
+def _viewer_job_recorded(ds) -> bool:
+    """True when the build left a readable `padb_viewer_job.json` beside the parquet."""
+    try:
+        return isinstance(json.loads((Path(ds.path).parent / _viewsel.VIEWER_JOB_FILE).read_text(encoding="utf-8")).get("settings"), dict)
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
 def _viewer_job_settings(ds) -> dict:
     """The page-affecting job settings the build recorded in `padb_viewer_job.json` beside the parquet ({} if absent/bad)."""
     try:
@@ -1898,7 +1906,7 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     key = (view, round(flo, 6), round(fhi, 6), bool(full), bool(force),
            (filt.key() if isinstance(filt, FilterSpec) else json.dumps(filt, sort_keys=True, default=str)) if filt else "",
            json.dumps(_limits_list(DS), sort_keys=True),
-           json.dumps(_viewer_job_settings(DS), sort_keys=True, default=str))
+           json.dumps(_viewer_job_settings(DS), sort_keys=True, default=str), _viewer_job_recorded(DS))
     cached = _band_cache.get(key)
     if cached and os.path.exists(cached[0]):
         return cached
@@ -1979,7 +1987,10 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     cfg["results_dir"] = "viewer_band_" + hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:12]
     if view == "boxplot" and not full:
         cfg["box_drop_points"] = True   # lite: exact stats, no per-point overlay
-    if len(DS.sites) >= 2 and cfg.get("primary_site") not in DS.sites:
+    # The Site Population Check needs a reference site. A build that recorded its settings (padb_viewer_job.json) is the authority:
+    # it names one (a compare job) or none (the standard page then has no Site check, so neither does this plot). Only results with
+    # no record keep the old default of the first site.
+    if len(DS.sites) >= 2 and cfg.get("primary_site") not in DS.sites and not _viewer_job_recorded(DS):
         cfg["primary_site"] = DS.sites[0]
     if _limits_list(DS):
         cfg["limit_overrides"] = _limits_list(DS)   # data x-units; padb_v2 applies them before any view
