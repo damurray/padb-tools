@@ -168,6 +168,18 @@ def web(td):
     finally:
         ad.apply_setup = orig
     check("SU-WEB: a failed regeneration restores the job exactly", fail.status_code == 500 and Path(m["job_path"]).read_bytes() == before)
+    # SERVE: the web app adds the button when it serves a page of a job that records its source (the file on disk is untouched)
+    rd = data / json.load(open(m["job_path"]))["results_dir"]; rd.mkdir(parents=True, exist_ok=True)
+    pg = rd / "x_scatter.html"; body = b"<html><body><p>page</p></body></html>"; pg.write_bytes(body)
+    (rd / "index.html").write_bytes(body)
+    tok = "tok" + "a" * 13; W._RESULT_DIRS[tok] = str(rd)
+    r1 = c.get("/results/%s/x_scatter.html" % tok).data
+    check("SU-SERVE: page gets the button, original bytes untouched as the prefix",
+          r1.startswith(body) and b"Change x-axis / data setup" in r1 and Path(m["job_path"]).name.encode() in r1 and pg.read_bytes() == body)
+    check("SU-SERVE: index.html is served unchanged", c.get("/results/%s/index.html" % tok).data == body)
+    od = data / "plain_results"; od.mkdir(); (od / "p_scatter.html").write_bytes(body)
+    W._RESULT_DIRS["tokb" + "b" * 12] = str(od)
+    check("SU-SERVE: a folder with no padbloader-source job is served unchanged", c.get("/results/%s/p_scatter.html" % ("tokb" + "b" * 12)).data == body)
     # a job from before the setup existed -> a clear message, not a crash
     old = dict(json.load(open(m["job_path"]))); old.pop("padbloader_source")
     op = data / "old_v2_job.json"; op.write_text(json.dumps(old), encoding="utf-8")

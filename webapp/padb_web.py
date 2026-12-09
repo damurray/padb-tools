@@ -45,7 +45,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
-from flask import Flask, abort, jsonify, render_template, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, render_template, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 TOOLS_DIR = Path(__file__).resolve().parent.parent
@@ -936,11 +936,60 @@ def index():
     return render_template("index.html")
 
 
+# A page of a padbloader job gets a small "Change x-axis / data setup" button when it is served by the web app. It is added
+# AFTER the file's own bytes at serve time (the file on disk, and so every page's content, is untouched), and only for a results
+# folder that belongs to a job that records its padbloader source. The button opens the web app on that job's Data setup.
+_SETUP_BTN_SNIPPET = (
+    "\n<script>(function(){try{if(window.top!==window)return;var b=document.createElement('button');"
+    "b.textContent='Change x-axis / data setup';"
+    "b.title='Opens the web app on this job\\'s Data setup: pick the swept x-axis and which conditions are filters, then rebuild all the views';"
+    "b.style.cssText='position:fixed;right:8px;bottom:8px;z-index:9999;font:12px sans-serif;padding:4px 10px;opacity:.85;cursor:pointer';"
+    "b.onclick=function(){window.open('/?setup='+encodeURIComponent(%s),'_blank');};document.body.appendChild(b);}catch(e){}})();</script>\n"
+)
+SETUP_INJECT_MAX_BYTES = 150 * 1024 * 1024
+
+
+def _setup_job_for_dir(dir_path: str) -> str | None:
+    """Name of the plot job (in the Data folder) whose results folder is dir_path and that records its padbloader source."""
+    try:
+        want = Path(dir_path).resolve()
+        for q in sorted(DATA_DIR.glob("*_job.json")):
+            try:
+                c = json.loads(q.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if (isinstance(c, dict) and isinstance(c.get("padbloader_source"), dict) and c.get("results_dir")
+                    and (q.parent / c["results_dir"]).resolve() == want):
+                return q.name
+    except OSError:
+        return None
+    return None
+
+
 @app.route("/results/<token>/<path:filename>")
 def serve_result(token, filename):
     dir_path = _RESULT_DIRS.get(token)
     if not dir_path:
         abort(404)
+    if filename.lower().endswith(".html") and filename.lower() != "index.html":
+        full = (Path(dir_path) / filename)
+        try:
+            ok = full.is_file() and full.resolve().is_relative_to(Path(dir_path).resolve()) and full.stat().st_size <= SETUP_INJECT_MAX_BYTES
+        except OSError:
+            ok = False
+        job = _setup_job_for_dir(dir_path) if ok else None
+        if job:
+            snippet = (_SETUP_BTN_SNIPPET % json.dumps(job)).encode("utf-8")
+
+            def _gen():
+                with open(full, "rb") as fh:
+                    while True:
+                        chunk = fh.read(1 << 20)
+                        if not chunk:
+                            break
+                        yield chunk
+                yield snippet
+            return Response(_gen(), mimetype="text/html", headers={"Cache-Control": "no-cache"})
     return send_from_directory(dir_path, filename)
 
 

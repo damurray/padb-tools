@@ -607,3 +607,8 @@ Profiled a real 965k-row, 7,662-offset phase-noise build with py-spy; the time w
 - The choice is remembered in `padbloader_setup.json` (Data folder, `{algorithm: {x_col, result_default, drop_keys}}`) and applied by every later conversion of that algorithm (both engines, via `_facts_from_primitives(..., setup)`). No file / empty entry = exactly the detected output (pinned: identical data in both engines).
 - New job key `padbloader_source` {path, algorithm} (schema group `source`; jobs made before this have none -> Data setup says to regenerate once). `padb_loader_adapter.setup_options` / `apply_setup` / `load_setup` / `save_setup`; routes `GET/POST /api/job-setup`.
 - Pinned by `qa/qa_loader_setup.py` (38, with teeth). Restart `Start_web.bat` after updating.
+
+## 2026-12-08 (v4.1) -- "Change x-axis / data setup" on the plot pages; Result left to the page filter
+- A page of a padbloader job (a job that records `padbloader_source`) gets a small **Change x-axis / data setup** button when the web app SERVES it (appended after the file's own bytes at serve time; the file on disk, `index.html`, and every page of a job without a recorded source are served unchanged). It opens the web app on that job's Data setup (`/?setup=<job>`); Apply rebuilds all the job's views with the new x.
+- The Data setup editor no longer offers the Result: it is a filter on the page, and the build still picks the main result automatically so units never share an axis.
+- Pinned by `qa_loader_setup` SU-SERVE (41). Restart `Start_web.bat` after updating.

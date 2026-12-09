@@ -1782,7 +1782,15 @@ document.getElementById("saveRootBtn").addEventListener("click", async () => {
   } finally { btn.disabled = false; }
 });
 
-loadJobs();
+loadJobs().then(() => {
+  // opened from a plot page's "Change x-axis / data setup" button: /?setup=<job file name>
+  const want = new URLSearchParams(location.search).get("setup");
+  if (!want) return;
+  const j = allJobs.find(x => x.name === want);
+  if (j && typeof openJobSetup === "function") openJobSetup(j.path);
+  else alert("Data setup: job " + want + " was not found in the jobs table.");
+  history.replaceState(null, "", location.pathname);
+});
 loadSites();
 loadPublishConfig();
 
@@ -2153,7 +2161,8 @@ function _jsRead() {
   const x = document.querySelector('input[name="jsX"]:checked');
   const r = document.querySelector('input[name="jsRes"]:checked');
   const drop = [...document.querySelectorAll(".js-cond")].filter(c => !c.checked && !c.disabled).map(c => c.value);
-  return { x_col: x ? x.value : "", result_default: r ? r.value : "", drop_keys: drop };
+  // the result is a filter on the plot pages; the build keeps choosing the main one automatically (so units never mix on an axis)
+  return { x_col: x ? x.value : "", drop_keys: drop };
 }
 async function openJobSetup(path) {
   let res, data;
@@ -2172,7 +2181,7 @@ async function openJobSetup(path) {
     resBox.appendChild(_jsRadio("jsRes", r.label, r.default, r.label + "  (" + r.rows.toLocaleString() + " rows)",
       r.detected_default ? "[detected main result]" : ""));
   }
-  _js("jobSetupResWrap").style.display = data.results.length > 1 ? "" : "none";
+  _js("jobSetupResWrap").style.display = "none";
   const xBox = _js("jobSetupX"); xBox.innerHTML = "";
   if (data.no_x_detected) {
     const w = document.createElement("div"); w.style.color = "#a60";
