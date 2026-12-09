@@ -51,6 +51,16 @@ def _worktree(ref, dst):
     return dst
 
 
+def _normalise(raw, out):
+    """The only run-specific text in a page is the results folder, which the page embeds (storage key, band file path) in
+    raw, JSON-escaped (doubled / quadrupled backslashes) and forward-slash forms. Replace each with a placeholder so two builds
+    in different folders compare equal -- everything else stays byte for byte."""
+    o = str(out)
+    for form in {o, o.replace("\\", "\\\\"), o.replace("\\", "\\\\\\\\"), o.replace("\\", "/"), o.replace("\\", "\\/")}:
+        raw = raw.replace(form.encode("utf-8"), b"<RESULTS_DIR>")
+    return raw
+
+
 def _build_page_set(tree, job_name, out):
     """Build one plot job with `tree`'s code into `out`; return {page file name: sha256}."""
     jp = Path(CFG["data_dir"]) / job_name
@@ -67,7 +77,7 @@ def _build_page_set(tree, job_name, out):
         return None, r.stderr[-300:] + r.stdout[-300:]
     res = {}
     for f in sorted(Path(out).glob("*.html")):
-        res[f.name] = hashlib.sha256(f.read_bytes()).hexdigest()
+        res[f.name] = hashlib.sha256(_normalise(f.read_bytes(), out)).hexdigest()
     return res, ""
 
 

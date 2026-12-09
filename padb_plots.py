@@ -4895,7 +4895,21 @@ function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='bel
           layout.showlegend=(layout.showlegend===false)?false:true;
         }
       }catch(e){}
-      return orig.call(this,gd,data,layout,config);
+      var res=orig.call(this,gd,data,layout,config);
+      /* The room above is an ESTIMATE (entries x 175 px); long condition names wrap to more rows and the legend then rides over the x-axis
+         title and tick labels. Once drawn, read the legend's real height and, if it needs more, grow the bottom margin to fit (once per draw). */
+      try{
+        var el2=(typeof gd==='string')?document.getElementById(gd):gd;
+        if(el2&&(el2.id==='plot'||el2.id==='kde_plot')&&PADB_legendPos()==='below'&&!PADB_ownLegendControl()&&res&&res.then){
+          res.then(function(){ try{
+            var fl=el2._fullLayout, lh=fl&&fl.legend&&fl.legend._height;
+            if(!lh) return;
+            var need=Math.min(Math.round(0.6*(el2.clientHeight||500)), Math.ceil(lh)+50), have=(fl.margin&&fl.margin.b)||0;
+            if(need>have+4 && el2._padbLegFix!==need){ el2._padbLegFix=need; Plotly.relayout(el2,{'margin.b':need}); }
+          }catch(e){} });
+        }
+      }catch(e){}
+      return res;
     };
   });
 })();

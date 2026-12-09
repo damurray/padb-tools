@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-09 (v4.1) - legend below the plot no longer covers the x-axis; the Bulleit gate compares every page
+
+- **Legend Below:** the room under the plot was an estimate (entries x 175 px); long condition names wrap to more rows, so a busy legend rode over the x-axis title and tick labels (boxplot, harmonics). After each draw the shared wrapper (`_LEGEND_JS`) reads the legend's real height and grows the bottom margin to fit (capped at 60% of the plot; Plotly scrolls the rest). Only the 16 wrapper lines change in the pages that carry the shared JS (diffed old vs new on a real job). Pinned by `qa_truth` TR-LEGEND (323/0; fails 3 with the fix switched off). Existing pages need a rebuild: the JS is baked in at build time.
+- **Gate:** `qa/known_good.py` ignored "not deterministic" pages -- the only difference was the results-folder path each page embeds. It now replaces that path before hashing, so every page is compared (10/10 same, none ignored). Note: the gate compares against HEAD, so the legend change above shows as DIFFERENT on the shared-JS pages until it is committed.
+
 ## 2026-12-09 (v4.1) - step by condition, offset-frequency x, acquisition-order hints, Bulleit gate, scorecard, viewer styling
 
 - **Offset x name rule:** `offset_frequency` / `frequency_offset` (+ unit) is recognised as the swept x. **Order hints:** the adapter measures how often each condition changes between consecutive points (run_id, point_seq); the innermost loop ~1.0, an outer loop <= 0.15. A hint only -- it never decides x. Pandas and DuckDB twins agree (`qa_step_setup` ST-ORDER).

@@ -485,6 +485,17 @@ def check_browser(B, br):
           and leg1["b"] > (leg0["b"] or 0) and leg1["stored"] == "below" and leg2["o"] != "h" and leg2["stored"] == "right", (leg0, leg1, leg2))
     page.select_option("#padb_legend_sel", "below")
     page.wait_for_timeout(600)
+    # a BUSY legend (many long names) must not ride over the x-axis title / tick labels: the margin is grown to the legend's real height
+    busy = page.evaluate("""async () => { var gd = document.getElementById('plot'); var d = gd.data.slice(0, 2);
+        for (var i = 0; i < 14; i++) d.push({type:'scatter', x:[null], y:[null], mode:'markers', showlegend:true,
+            name:'Carrier Frequency: ' + (100+i) + ' MHz  Power Level: -' + i + ' dBm  Mode: Normal'});
+        var lay = JSON.parse(JSON.stringify(gd.layout)); lay.margin = {b:80, t:60, l:70, r:80};
+        await Plotly.react(gd, d, lay); await new Promise(function(r){ setTimeout(r, 1500); });
+        var lg = gd.querySelector('.legend'); if (!lg) return null;
+        var bot = 0; gd.querySelectorAll('.xtick text, .xtitle').forEach(function(e){ bot = Math.max(bot, e.getBoundingClientRect().bottom); });
+        return {legTop: lg.getBoundingClientRect().top, axisBottom: bot, legBottom: lg.getBoundingClientRect().bottom, plotBottom: gd.getBoundingClientRect().bottom}; }""")
+    check("TR-LEGEND[%s]: a busy legend below the plot does not overlap the x-axis labels and stays inside the plot area" % tag,
+          busy is not None and busy["legTop"] >= busy["axisBottom"] - 1 and busy["legBottom"] <= busy["plotBottom"] + 1, busy)
     page.goto(page.url)
     page.wait_for_function("() => document.getElementById('plot') && document.getElementById('plot').data", timeout=60000)
     page.wait_for_timeout(700)
