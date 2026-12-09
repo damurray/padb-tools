@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-09 (v4.1) - step by condition, offset-frequency x, acquisition-order hints, Bulleit gate, scorecard, viewer styling
+
+- **Offset x name rule:** `offset_frequency` / `frequency_offset` (+ unit) is recognised as the swept x. **Order hints:** the adapter measures how often each condition changes between consecutive points (run_id, point_seq); the innermost loop ~1.0, an outer loop <= 0.15. A hint only -- it never decides x. Pandas and DuckDB twins agree (`qa_step_setup` ST-ORDER).
+- **Step by condition:** swept jobs get `step_by_condition` + `step_default` (the outer-loop condition); the page offers Prev/Next through that condition's values on top of the current filter slice. Jobs without the keys build byte-identical pages.
+- **Bulleit gate:** `qa/known_good.py` builds 5 known-good plot jobs and 5 padbloader conversions with the previous commit and with this tree and compares them (10/10 same). **Scorecard:** `qa/scorecard.py record|show` appends per-commit test counts, gate result and complexity metrics to `qa/scorecard.jsonl`, per-metric verdicts, no composite number. **`qa/qa_step_setup.py`** (54): synthetic stepper / data-setup datasets with teeth.
+- **Viewer styling:** the parquet viewer page uses the same look as the custom views (Arial, grey rounded bars, bordered buttons).
+
 ## 2026-12-08 (v4.1) - the web app no longer ticks bookkeeping and settings
 
 - **Why 43 jobs again:** the web app sends every ticked row as an explicit `algorithms` list, and the skip rules (Duration / TEST TIME / setting-like) only applied to an UNNAMED conversion, so the UI path bypassed them: 6 real jobs (still carrying Receiver Range) + 37 histogram-only `Duration` jobs. Fixed at the source of the choice: `list_algorithms` (pandas and DuckDB) now returns `kind` (`measurement` / `timing` / `setting`) and `note`; the Generate panel lists non-measurements UNTICKED with a `[timing: not ticked]` / `[setting: not ticked]` tag. Ticking one still converts it. The V2_TAP EVM file now defaults to EVM (dB) + Channel Power (dBm) = 6 jobs, built with scatter / box plot / reference / summary / stat_summary. Pinned by `qa_loader_xrank` XR-LISTKIND (33) and `qa_webapp_bands` WB-UI (25).

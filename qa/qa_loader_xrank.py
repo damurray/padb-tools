@@ -228,6 +228,49 @@ def limit_units_check(td):
         check("XR-LIMUNITS[%s]: limit only on the main result's units" % eng, lim.get("Level (dB)", 0) > 0 and lim.get("Power (dBm)", 1) == 0, str(lim))
 
 
+def offset_name_check():
+    """XR-OFFS: an offset sweep written offset_frequency_<unit> is found by name (not out-ranked by a column with more values);
+    a plain frequency column still wins over it."""
+    cols = ["c_measured_power_dbm", "c_center_frequency_ghz", "c_offset_frequency_mhz", "c_vna_reference_power_dbm"]
+    dist = {"c_offset_frequency_mhz": 41}
+    cand = {"c_measured_power_dbm": 197, "c_center_frequency_ghz": 64, "c_offset_frequency_mhz": 41, "c_vna_reference_power_dbm": 34}
+    check("XR-OFFS: offset_frequency_mhz chosen over a column with more values", ad.pick_x_name(cols, dist, None, cand) == "c_offset_frequency_mhz")
+    cols2 = cols + ["c_frequency_ghz"]
+    check("XR-OFFS: a plain frequency column still wins when both exist",
+          ad.pick_x_name(cols2, {"c_offset_frequency_mhz": 41, "c_frequency_ghz": 31}, None, cand) == "c_frequency_ghz")
+    check("XR-OFFS: it is a swept-x candidate column", "c_offset_frequency_mhz" in ad.x_cols_of(cols))
+    orig = ad._X_OFFS_RE
+    ad._X_OFFS_RE = __import__("re").compile(r"^$")
+    try:
+        check("TEETH: offset rule removed -> XR-OFFS would fail", ad.pick_x_name(cols, dist, None, cand) != "c_offset_frequency_mhz")
+    finally:
+        ad._X_OFFS_RE = orig
+
+
+def order_check():
+    """XR-ORDER: the order evidence (how often a column changes between consecutive measurements of a run)."""
+    rows = []
+    for rid in (1, 2):
+        seq = 0
+        for outer in (10.0, 20.0, 30.0):
+            for inner in (1.0, 2.0, 3.0, 4.0):
+                seq += 1
+                rows.append({"run_id": rid, "point_seq": seq, "_datum": "R", "c_outer": outer, "c_inner": inner, "c_const": 5.0})
+    g = pd.DataFrame(rows).sample(frac=1.0, random_state=3)       # shuffled: it must sort by (run, point_seq) itself
+    ev = ad.order_evidence(g, ["c_outer", "c_inner", "c_const"])
+    check("XR-ORDER: the inner loop changes at every step", ev["c_inner"]["rate"] == 1.0 and "innermost" in ev["c_inner"]["tag"], str(ev))
+    check("XR-ORDER: the outer loop changes rarely", ev["c_outer"]["rate"] < 0.3 and "innermost" not in ev["c_outer"]["tag"], str(ev))
+    check("XR-ORDER: a constant column never changes", ev["c_const"]["rate"] == 0.0)
+    check("XR-ORDER: no acquisition order in the file -> no evidence", ad.order_evidence(g.drop(columns=["point_seq"]), ["c_inner"]) == {})
+    ad2 = ad.order_evidence
+    orig = ad.order_evidence
+    try:
+        ad.order_evidence = lambda g_, c_: {c: {"rate": 1.0, "tag": "x"} for c in c_}
+        check("TEETH: evidence not computed from the data -> XR-ORDER would fail", ad.order_evidence(g, ["c_outer"])["c_outer"]["rate"] != ev["c_outer"]["rate"])
+    finally:
+        ad.order_evidence = orig
+
+
 def teeth():
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -261,6 +304,7 @@ def teeth():
 
 if __name__ == "__main__":
     run_all(); teeth()
+    offset_name_check(); order_check()
     with tempfile.TemporaryDirectory() as _d:
         limit_units_check(Path(_d))
     print("\nqa_loader_xrank: %d passed, %d failed" % (len(_P), len(_F)))

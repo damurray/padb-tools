@@ -520,6 +520,20 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
  .dd-div{margin:4px 0;border:none;border-top:1px solid #eee}
  .dd-badge{font-size:11px;background:#0066cc;color:#fff;border-radius:10px;padding:1px 6px;margin-right:2px;display:none}
  .dd-badge.active{display:inline}
+ /* Same look as the custom (padb_v2) pages: Arial, grey rounded control bars, bordered buttons and inputs. */
+ html{overflow-y:scroll}
+ body{font-family:Arial,sans-serif;background:#fafafa;padding:8px 8px 0}
+ header{border-radius:6px 6px 0 0}
+ #bar,#condrow,#condpanel,#limedit,#fltedit,#segbar,#bandedit,#viewbar,#bandbar{background:#f0f2f5 !important;border:0 !important;border-radius:6px;margin-bottom:4px;padding:8px 14px !important;font-size:13px !important}
+ #limedit,#fltedit,#bandedit,#condpanel{background:#fff !important;border:1px solid #ddd !important}
+ #bar{gap:10px}
+ #bar label,#segbar,#viewbar,#bandbar{font-size:13px}
+ #viewwrap{border-top:0 !important;margin-top:4px}
+ button{font-family:inherit;font-size:13px;padding:3px 10px;border:1px solid #bbb;border-radius:3px;cursor:pointer;background:#fff}
+ button:hover{background:#e8e8e8}
+ select,input[type=number],input[type=text]{font-family:inherit;font-size:13px;padding:2px 4px;border:1px solid #bbb;border-radius:3px;background:#fff}
+ input[type=number]{width:72px}
+ #plot{height:calc(100vh - 110px)}
 </style></head><body>
 <header><img class="kslogo" alt="Keysight" src="__LOGO__"><span class="apptitle">PADB Viewer</span> <span id="ttl" style="font-weight:400;color:#555;font-size:13px"></span></header>
 <div id="bar">

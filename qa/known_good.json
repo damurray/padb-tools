@@ -1,0 +1,19 @@
+{
+  "_comment": "Datasets that must not change when the tool changes (the 'Bulleit gate'). Paths are on the development machine; a missing one is skipped and reported, never silently passed. 'jobs' = plot jobs whose built pages are compared byte for byte old-vs-new; 'parquets' = padbloader files whose conversion (data + job file) is compared old-vs-new. Keys the new code is ALLOWED to add to a job file are listed in 'allowed_new_job_keys'.",
+  "data_dir": "C:/temp/data",
+  "jobs": [
+    "Absolute_Phase_Noise_EP6_Spec_Setting_EP6_Closed_Loop_Phase_Noise_DCFM_at_Defined_Offsets_v2_job.json",
+    "Analog_Mod_Spec_Setting_External_Ext1_Exp_AM_Depth_Accuracy_v2_job.json",
+    "Analog_Mod_Spec_Setting_External_Normal_FM1_Accuracy_v2_job.json",
+    "VSWR_Return_Loss_v2_job.json",
+    "ClockSpurs_PADBToolTest_v2_job.json"
+  ],
+  "parquets": [
+    "C:/Users/damurray/Downloads/padbloader_20261125_101359.parquet",
+    "C:/Users/damurray/Downloads/padbloader_20261124_140927.parquet",
+    "C:/Users/damurray/Downloads/padbloader_20261130_135443.parquet",
+    "C:/Users/damurray/Downloads/padbloader_20261123_111800.parquet",
+    "C:/Users/damurray/Downloads/padbloader_20261202_101623.parquet"
+  ],
+  "allowed_new_job_keys": ["padbloader_source", "step_by_condition", "step_default"]
+}

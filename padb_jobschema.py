@@ -105,6 +105,8 @@ SCHEMA = {
     "guard_band": F(NUM, "plot", "analysis", "Guard band subtracted from the spec (stat_summary default).", lo=0),
     "hist_limit_hi": F(NUM, "plot", "analysis", "Upper spec for the histogram view when the CSV has none."),
     "hist_limit_lo": F(NUM, "plot", "analysis", "Lower spec for the histogram view when the CSV has none."),
+    "step_by_condition": F("bool", "plot", "analysis", "Add a 'Step by condition' bar to every view: pick a condition and step through its values with buttons (the filter, plot and tables follow). Set by the padbloader adapter."),
+    "step_default": F("str", "plot", "analysis", "The condition the 'Step by condition' bar starts on (the outer loop of a nested sweep). Set by the padbloader adapter."),
     "result_default": F("str", "plot", "analysis", "The result pre-selected for a multi-result padbloader dataset."),
     "pod_filter_expression": F("str", "plot", "analysis", "The pod's PADB filter expression, shown in the help panel."),
     "group_col_filter": F(("str", "list", "dict"), "plot", "analysis", "Restricts which Group columns the V1 heat-map uses."),

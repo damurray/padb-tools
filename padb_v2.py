@@ -375,6 +375,127 @@ def _inject_result_default(out_html: Path, cfg: dict) -> None:
     except OSError as exc:  # pragma: no cover - never break a build
         print(f"    note: could not inject result_default into {out_html.name}: {exc}", flush=True)
 
+# ---- Step by condition (job key `step_by_condition`) ---------------------------------------------------------------------
+# A small bar on every view of the page: tick "Step by condition", pick a condition (Center Frequency, Carrier Number, ...) and
+# step through its values with a button per value, Prev / Next, and All. Each step is applied through the view's OWN lock adapter
+# (the same label-matched, best-effort path as "Lock these filters"), so the plot, tables and filters stay coupled and nothing
+# is computed twice. Added to a page ONLY when the job asks for it (no key = the page is byte-identical to before).
+STEP_MAX_VALUES = 60
+_STEP_SKIP = re.compile(r"serial|unit id|dut id|s/n|datetime|test run|timestamp", re.I)
+
+
+def _step_dims(df: pd.DataFrame) -> dict:
+    """{condition label: [values in order]} of the Group conditions worth stepping through (2..STEP_MAX_VALUES values)."""
+    if "Group" not in df.columns:
+        return {}
+    vals: dict[str, set] = {}
+    for g in df["Group"].dropna().unique():
+        for k, v in _pp._parse_group_kv(str(g)).items():
+            if v not in (None, "") and not _STEP_SKIP.search(k):
+                vals.setdefault(k, set()).add(str(v))
+    out = {}
+    for k, vs in vals.items():
+        if 2 <= len(vs) <= STEP_MAX_VALUES:
+            def _key(x):
+                try:
+                    return (0, float(x), x)
+                except ValueError:
+                    return (1, 0.0, x)
+            out[k] = sorted(vs, key=_key)
+    return out
+
+
+_STEP_JS = r"""
+(function(){
+  var DIMS=%DIMS%, DEF_DIM=%DEFAULT%;
+  var KEY='padb_step:'+(typeof PADB_LOCK_KEY!=='undefined'?PADB_LOCK_KEY:location.pathname);
+  function st(){ try{return JSON.parse(localStorage.getItem(KEY)||'{}');}catch(e){return {};} }
+  function sv(o){ try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){} }
+  var names=Object.keys(DIMS); if(!names.length) return;
+  var bar=null, idx=-1;
+  function cur(){ var s=st(); return (s.on&&s.dim&&DIMS[s.dim])?s:null; }
+  /* The values to step through are the ones in the CURRENT slice: the dimension's values that are ticked in the view's own filter
+     when stepping starts (narrow the data first, then step through what is left). Captured once, so stepping never compounds. */
+  function baseOf(dim){
+    var reg=(typeof _padbLockReg!=='undefined')?_padbLockReg:null, d=null;
+    try{ d=((reg&&reg.read&&reg.read())||{}).dims; d=d&&d[dim]; }catch(e){}
+    var all=DIMS[dim], b=(d&&d.length)?all.filter(function(x){return d.indexOf(x)>=0;}):all.slice();
+    return b.length?b:all.slice();
+  }
+  function vals(s){ return (s.base&&s.base.length)?s.base:DIMS[s.dim]; }
+  function applyVal(dim,vals){
+    var reg=(typeof _padbLockReg!=='undefined')?_padbLockReg:null; if(!reg||!reg.apply) return false;
+    var o=(reg.read&&reg.read())||{}; o.v=1; o.dims=o.dims||{}; o.dims[dim]=vals;
+    var ok; _padbLockApplying=true; try{ reg.apply(o); }finally{ _padbLockApplying=false; }
+    var now=(reg.read&&reg.read())||{}, d=(now.dims||{})[dim];
+    if(vals.length===DIMS[dim].length) return true;                     /* every value of the dimension: nothing narrowed is the success */
+    return !!d&&d.length===vals.length&&d.every(function(x){return vals.indexOf(x)>=0;});
+  }
+  function go(i){
+    var s=cur(); if(!s) return; var vs=vals(s); if(i<0) i=0; if(i>=vs.length) i=vs.length-1; idx=i;
+    var ok=applyVal(s.dim,[vs[i]]); s.val=vs[i]; sv(s); draw(ok?'':'This view does not offer "'+s.dim+'" as a filter, so the step had no effect here.');
+  }
+  function all(){ var s=cur(); if(!s) return; applyVal(s.dim,vals(s).slice()); s.val=null; idx=-1; sv(s); draw(''); }
+  function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
+  function draw(msg){
+    if(!bar){
+      bar=document.createElement('div'); bar.id='padb_step_bar';
+      bar.style.cssText='margin:4px 8px;padding:4px 8px;border:1px solid #bbb;border-radius:4px;background:#f7f9fc;font:12px sans-serif;display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+      var anchor=document.getElementById('padb_lock_bar')||document.body.firstChild;
+      if(anchor&&anchor.parentNode) anchor.parentNode.insertBefore(bar,anchor.nextSibling); else document.body.appendChild(bar);
+    }
+    var s=st(), on=!!(s.on&&s.dim&&DIMS[s.dim]);
+    var h='<label title="Step through the values of one condition, one at a time, within the data you have selected now (the filter, plot and tables follow). Remembered in this browser for this page."><input type="checkbox" id="padb_step_on"'+(on?' checked':'')+'> <b>Step by condition</b></label>';
+    if(s.on){
+      h+=' <select id="padb_step_dim" title="Which condition to step through">'+names.map(function(n){ return '<option value="'+esc(n)+'"'+(n===s.dim?' selected':'')+'>'+esc(n)+' ('+DIMS[n].length+')</option>'; }).join('')+'</select>';
+      if(on){
+        var vs=vals(s);
+        h+=' <button type="button" id="padb_step_prev" title="Previous value">&lsaquo; Prev</button>';
+        vs.forEach(function(v,i){ var a=(s.val===v);
+          h+='<button type="button" class="padb_step_val" data-i="'+i+'" style="padding:1px 7px;border:1px solid '+(a?'#0066cc':'#aaa')+';border-radius:3px;background:'+(a?'#0066cc':'#fff')+';color:'+(a?'#fff':'#222')+';cursor:pointer">'+esc(v)+'</button>'; });
+        h+='<button type="button" id="padb_step_next" title="Next value">Next &rsaquo;</button> <button type="button" id="padb_step_all" title="Show all the values of the slice you started from (the filter you had when stepping began)">All</button>';
+      }
+    }
+    if(msg) h+=' <span style="color:#b26a00">'+esc(msg)+'</span>';
+    bar.innerHTML=h;
+    var c=document.getElementById('padb_step_on'); if(c) c.onchange=function(){ var o=st();
+      if(c.checked){ o.on=true; if(!o.dim) o.dim=(DEF_DIM&&DIMS[DEF_DIM])?DEF_DIM:names[0]; o.base=baseOf(o.dim); o.val=null; sv(o); idx=-1; draw(''); }
+      else { if(o.dim&&DIMS[o.dim]) applyVal(o.dim,vals(o).slice()); o.on=false; o.val=null; sv(o); idx=-1; draw(''); } };
+    var d=document.getElementById('padb_step_dim'); if(d) d.onchange=function(){ var o=st(); o.dim=d.value; o.val=null; o.base=baseOf(o.dim); sv(o); idx=-1; draw(''); };
+    var p=document.getElementById('padb_step_prev'); if(p) p.onclick=function(){ go(idx<0?0:idx-1); };
+    var n=document.getElementById('padb_step_next'); if(n) n.onclick=function(){ go(idx+1); };
+    var a=document.getElementById('padb_step_all'); if(a) a.onclick=all;
+    bar.querySelectorAll('.padb_step_val').forEach(function(b){ b.onclick=function(){ go(parseInt(b.getAttribute('data-i'),10)); }; });
+  }
+  function boot(tries){
+    if(typeof _padbLockReg==='undefined'||!_padbLockReg||!_padbLockReg.apply){ if(tries<200) setTimeout(function(){ boot(tries+1); },300); return; }
+    var s=st(); if(s.on&&s.dim&&DIMS[s.dim]&&s.val){ idx=DIMS[s.dim].indexOf(s.val); }
+    draw('');
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ boot(0); }); else boot(0);
+})();
+"""
+
+
+def _inject_step_by_condition(out_html: Path, cfg: dict, df: pd.DataFrame) -> None:
+    """Add the "Step by condition" bar to a built page when the job asks for it (`step_by_condition`). No-op otherwise, so a job
+    that does not set the key gets exactly the page it always got. Never fails a build."""
+    if not cfg.get("step_by_condition"):
+        return
+    try:
+        dims = _step_dims(df)
+        if not dims:
+            return
+        txt = out_html.read_text(encoding="utf-8")
+        i = txt.find("</head>")
+        if i < 0:
+            return
+        js = _STEP_JS.replace("%DIMS%", json.dumps(dims).replace("</", "<\\/")).replace(
+            "%DEFAULT%", json.dumps(str(cfg.get("step_default") or "")).replace("</", "<\\/"))
+        out_html.write_text(txt[:i] + "<script>" + js + "</script>\n" + txt[i:], encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 -- pragma: no cover, never break a build
+        print(f"    note: could not add the step-by-condition bar to {out_html.name}: {exc}", flush=True)
+
 
 def _warn_if_view_too_large(out_html: Path, view: str, cfg: dict, output_dir: Path) -> None:
     """Flag a generated view whose file is large enough that a browser may
@@ -1893,6 +2014,7 @@ def generate_report(
         try:
             fn(use_df, view_cfg, out_html)
             _inject_result_default(out_html, cfg)
+            _inject_step_by_condition(out_html, cfg, use_df)
             generated.append(out_html)
             gen_pairs.append((view, out_html))
             _warn_if_view_too_large(out_html, view, cfg, output_dir)

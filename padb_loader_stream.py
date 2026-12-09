@@ -242,9 +242,19 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
     dev = src.one("SELECT arg_min(device, file_row_number) FROM src WHERE %s" % all_where, all_params)[0][0]
     base = src.one("SELECT arg_min(CAST(algorithm AS VARCHAR), file_row_number) FROM src WHERE %s AND %s AND %s"
                    % (where, valid, group_sql), params + gparams)[0][0]
+    order = {}
+    if "run_id" in cols and "point_seq" in cols:
+        cand = [c for c in c_cols if c_stats[c][1] > 1 and not ad.SETTINGS_REF_RE.search(str(c))][:ad.ORDER_MAX_COLS]
+        for c in cand:
+            q = ("SELECT count(*) FILTER (WHERE rn > 1), count(*) FILTER (WHERE rn > 1 AND v IS DISTINCT FROM pv) FROM ("
+                 "SELECT run_id, %s AS v, lag(%s) OVER w AS pv, row_number() OVER w AS rn FROM src WHERE %s AND %s AND %s AND _datum = ? "
+                 "WINDOW w AS (PARTITION BY run_id ORDER BY point_seq)) t") % (_id(c), _id(c), where, valid, group_sql)
+            tot, ch = src.one(q, params + gparams + [str(main)])[0]
+            if tot and tot >= 3:
+                order[c] = round(float(ch) / float(tot), 3)
     return {"base_algo": str(base), "n_rows": int(n), "n_serials": int(n_serials), "device0": str(dev), "columns": cols,
             "dat_units": dat_units, "main": str(main), "units_first": (str(units_first) if units_first is not None else None),
-            "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_cand": x_cand, "x_max": x_max, "rng": rng, "steps": steps, "limit_nonnull": lim_nn}
+            "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_cand": x_cand, "x_max": x_max, "rng": rng, "steps": steps, "limit_nonnull": lim_nn, "order": order}
 
 
 SETTING_LIST_MAX_ROWS = 4_000_000     # above this the listing does not look for settings (the conversion still does)

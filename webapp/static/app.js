@@ -2189,7 +2189,8 @@ async function openJobSetup(path) {
     xBox.appendChild(w);
   }
   for (const x of data.x) {
-    xBox.appendChild(_jsRadio("jsX", x.col, x.used, x.label + "  (" + x.distinct + " values)", x.detected ? "[detected]" : ""));
+    xBox.appendChild(_jsRadio("jsX", x.col, x.used, x.label + "  (" + x.distinct + " values)",
+      (x.detected ? "[detected]  " : "") + (x.order ? "order of measurement: " + x.order.tag : "")));
   }
   const cBox = _js("jobSetupConds"); cBox.innerHTML = "";
   for (const c of data.conditions) {
@@ -2197,7 +2198,8 @@ async function openJobSetup(path) {
     const k = document.createElement("input"); k.type = "checkbox"; k.className = "js-cond"; k.value = c.col; k.checked = c.in_group;
     k.disabled = !!c.too_many;
     l.appendChild(k);
-    l.appendChild(document.createTextNode(" " + c.label + "  (" + c.distinct + " values)" + (c.too_many ? "  [too many values to be a filter]" : "")));
+    l.appendChild(document.createTextNode(" " + c.label + "  (" + c.distinct + " values)" + (c.too_many ? "  [too many values to be a filter]" : "")
+      + (c.order ? "  [" + c.order.tag + "]" : "")));
     cBox.appendChild(l);
   }
   _js("jobSetupErr").textContent = ""; _js("jobSetupOk").textContent = "";

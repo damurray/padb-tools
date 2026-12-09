@@ -63,12 +63,19 @@ WIDE_VIEWS = ["scatter", "summary"]
 _X_CANDIDATES = ("c_frequency_offset", "c_frequency")
 # a frequency sweep stored under a unit-suffixed name (c_frequency_ghz): used only when the standard names are absent
 _X_ALT_RE = re.compile(r"^c_frequency_(hz|khz|mhz|ghz)$")
+# an offset sweep written the other way round (IF flatness: c_offset_frequency_mhz); chosen only after the plain frequency names
+_X_OFFS_RE = re.compile(r"^c_(offset_frequency|frequency_offset)_(hz|khz|mhz|ghz)$")
+
+
+ORDER_MAX_COLS = 16
+STEP_OUTER_MAX = 0.15      # a condition that changes at most this often between consecutive measurements is an OUTER loop
+STEP_INNER_MIN = 0.5       # ... and the data has nested sweeps only when something else changes at least this often
 
 
 def x_cols_of(cols, x_col=None):
     """Every column that may be the swept x: the two standard names, any unit-suffixed frequency column, and the one the
     caller named (whatever it is called)."""
-    out = [c for c in _X_CANDIDATES if c in cols] + [c for c in cols if _X_ALT_RE.match(c)]
+    out = [c for c in _X_CANDIDATES if c in cols] + [c for c in cols if _X_ALT_RE.match(c)] + [c for c in cols if _X_OFFS_RE.match(c)]
     if x_col and x_col in cols and x_col not in out:
         out.append(x_col)
     return out
@@ -180,6 +187,9 @@ def pick_x_name(cols, distinct, x_col=None, cand=None):
         return "c_frequency"
     for c in cols:
         if _X_ALT_RE.match(c) and distinct.get(c, 0) > 1:
+            return c
+    for c in cols:
+        if _X_OFFS_RE.match(c) and distinct.get(c, 0) > 1:
             return c
     win, _ranked = rank_x(cand)
     return win or "c_frequency"
@@ -340,6 +350,8 @@ def _primitives_from_df(g, df_all, x_col):
     P["rng"] = _ranges_from_df(g, set(xs))
     P["steps"] = (list(g["step"].drop_duplicates()) if "step" in cols and g["step"].notna().any() else None)
     P["limit_nonnull"] = {c: int(g[c].notna().sum()) for c, _d in CARRY_COLS if c in cols}
+    P["order"] = {c: e["rate"] for c, e in order_evidence(
+        g, [c for c in P["c_stats"] if P["c_stats"][c][1] > 1 and not SETTINGS_REF_RE.search(str(c))][:ORDER_MAX_COLS]).items()}
     return P
 
 
@@ -368,6 +380,19 @@ def save_setup(jobs_dir, algo, st):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(d, fh, indent=2)
     os.replace(tmp, os.path.join(jobs_dir, SETUP_FILE))
+
+
+def _outer_loop_key(order, keys, xc):
+    """The Group label of the OUTER loop condition when the data has nested sweeps (one condition that changes rarely between
+    consecutive measurements while another changes at nearly every step), else None. Used only to preselect the condition in the
+    page's 'Step by condition' bar; it never changes the data."""
+    if not order:
+        return None
+    lab = {c: l for c, l in keys if c.startswith("c_")}
+    outer = sorted((r, c) for c, r in order.items() if c in lab and c != xc and r <= STEP_OUTER_MAX)
+    if not outer or not any(r >= STEP_INNER_MIN for r in order.values()):
+        return None
+    return lab[outer[0][1]]
 
 
 def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log, setup=None):
@@ -453,13 +478,14 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log, setu
         F["has_step"] = True
     else:
         F["n_steps"], F["bad_steps"], F["has_step"] = 1, [], False
+    F["step_default"] = _outer_loop_key(P.get("order"), F["keys"], xc)
     F["limit_cols"] = [(src, dst) for src, dst in CARRY_COLS if P["limit_nonnull"].get(src, 0) > 0]
     F["has_lim"] = any(s in LIMIT_SRC for s, _d in F["limit_cols"])           # "has limits" means the TEST limit, not spec / uncertainty
     F["has_unc"] = any(s.startswith("uncert") for s, _d in F["limit_cols"])
     F["n_x"] = int(P["x_distinct"].get(xc, (P.get("x_cand") or {}).get(xc, 0)))
     if xc is not None and not x_col:
         win, ranked = rank_x(P.get("x_cand"))
-        std = xc in ("c_frequency_offset", "c_frequency") or _X_ALT_RE.match(xc)
+        std = xc in ("c_frequency_offset", "c_frequency") or _X_ALT_RE.match(xc) or _X_OFFS_RE.match(xc)
         others = [(c, d) for c, d in ranked if c != xc]
         if std and others:
             log("  note: swept x = %s (%d values); other varying columns: %s" % (
@@ -615,7 +641,7 @@ def list_algorithms(parquet, x_col=None, engine="auto"):
         import padb_loader_stream
         return padb_loader_stream.list_algorithms_duckdb(parquet, x_col)
     want = [c for c in ("algorithm", "result", "value", "units", "limit_upper", "limit_lower",
-                        "c_frequency", "c_frequency_offset", "step") if c in names] + [c for c in names if _X_ALT_RE.match(c)]
+                        "c_frequency", "c_frequency_offset", "step") if c in names] + [c for c in names if _X_ALT_RE.match(c) or _X_OFFS_RE.match(c)]
     lab_, _u = _labels(pf.schema_arrow)
     want += [c for c in pf.schema_arrow.names if c.startswith("c_") and not SETTINGS_REF_RE.search(lab_.get(c, c))]
     want = list(dict.fromkeys(want))
@@ -689,6 +715,9 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
         job["result_default"] = F["result_default"]
         job["description"] += " -- %d results (pick with the Result filter)" % len(F["dat_units"])
     if job.get("views") != ["histogram"] and F["xc"] is not None:
+        job["step_by_condition"] = True                   # a bar to step through the values of one condition (Center Frequency ...)
+        if F.get("step_default"):
+            job["step_default"] = F["step_default"]        # the outer loop of a nested sweep: the condition the bar starts on
         # every sweep gets the parquet copy beside its report, so the index offers "Open in viewer" (band editor, custom plots)
         job["export_parquet"] = True
     if publish_to is not None:
@@ -702,6 +731,30 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
             "data_path": data_path, "job_path": jp, "wide": wide,
             "note": (("wide sweep (%d x values) -> views %s" % (F["n_x"], WIDE_VIEWS))
                      if wide and views is None else "") + note_extra}
+
+
+def order_evidence(g, cols):
+    """{column: (rate, tag)} -- how often each condition column changes from one measurement to the next, in the order the
+    points were taken (run_id, point_seq). The innermost loop changes at almost every step, an outer loop rarely. A HINT for the
+    person choosing the swept x (it cannot decide: a repeat index such as a carrier number is also the innermost loop); {} when
+    the file carries no acquisition order."""
+    if "run_id" not in g.columns or "point_seq" not in g.columns or g.empty:
+        return {}
+    d = g["_datum"].value_counts().index[0]            # one result stream, so interleaved results do not blur the order
+    h = g[g["_datum"] == d].sort_values(["run_id", "point_seq"], kind="stable")
+    same_run = (h["run_id"].to_numpy()[1:] == h["run_id"].to_numpy()[:-1])
+    n = int(same_run.sum())
+    out = {}
+    if n < 3:
+        return out
+    for c in cols:
+        v = h[c]
+        diff = (v.to_numpy()[1:] != v.to_numpy()[:-1]) & ~(v.isna().to_numpy()[1:] & v.isna().to_numpy()[:-1])
+        r = float((diff & same_run).sum()) / n
+        tag = ("changes at almost every step (innermost loop)" if r >= 0.9 else
+               "changes rarely (outer loop)" if r <= 0.15 else "changes every few steps (middle loop)")
+        out[c] = {"rate": round(r, 3), "tag": tag}
+    return out
 
 
 def setup_options(parquet, algorithm, jobs_dir):
@@ -730,9 +783,11 @@ def setup_options(parquet, algorithm, jobs_dir):
         results.append({"name": d, "label": lbl, "units": u, "rows": int(counts.get(d, 0)),
                         "detected_default": F0.get("result_default") == lbl, "default": Fs.get("result_default") == lbl})
     xs = []
-    for c, n in sorted((P.get("x_cand") or {}).items(), key=lambda t: -t[1]):
+    xcols = sorted((P.get("x_cand") or {}).items(), key=lambda t: -t[1])
+    ev = order_evidence(g, [c for c, _n in xcols if c in g.columns] + [c for c in P["columns"] if c.startswith("c_")])
+    for c, n in xcols:
         xs.append({"col": c, "label": lab.get(c, c), "distinct": int(n),
-                   "detected": F0["xc"] == c, "used": Fs["xc"] == c})
+                   "detected": F0["xc"] == c, "used": Fs["xc"] == c, "order": ev.get(c)})
     conds = []
     for c in P["columns"]:
         if not c.startswith("c_") or P["c_stats"].get(c, (0, 0))[0] == 0 or c == F0["xc"]:
@@ -741,7 +796,8 @@ def setup_options(parquet, algorithm, jobs_dir):
             continue
         n = P["c_stats"][c][1]
         conds.append({"col": c, "label": lab.get(c, c), "distinct": int(n), "too_many": n > MAX_COND_CARD,
-                      "in_group": any(k[0] == c for k in Fs["keys"]), "detected_in_group": any(k[0] == c for k in F0["keys"])})
+                      "in_group": any(k[0] == c for k in Fs["keys"]), "detected_in_group": any(k[0] == c for k in F0["keys"]),
+                      "order": ev.get(c)})
     return {"algorithm": algorithm, "results": results, "x": xs, "no_x_detected": F0["xc"] is None,
             "conditions": conds, "saved": saved, "device": F0["device0"]}
 

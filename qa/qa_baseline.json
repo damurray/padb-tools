@@ -21,7 +21,7 @@
       "failed": 0
     },
     "qa_loader_xrank": {
-      "passed": 37,
+      "passed": 46,
       "failed": 0
     },
     "qa_loader_status": {
@@ -270,6 +270,10 @@
     },
     "qa_loader_setup": {
       "passed": 41,
+      "failed": 0
+    },
+    "qa_step_setup": {
+      "passed": 54,
       "failed": 0
     }
   }
