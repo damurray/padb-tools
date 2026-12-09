@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-09 (v4.1) - Faster QA loop; CLAUDE.md trimmed
+
+- **`qa/qa_changed.py`:** runs only the suites the changed files can affect (rule map in the file; unmapped file -> run the full selfcheck), judged against the same baseline. `--list` shows the plan.
+- **`qa/known_good.py`:** the base-commit side of each page job is cached in `qa/.kg_cache/<commit>/` (key = commit, job file bytes, data size+mtime); `--no-cache`, `--only`.
+- **`CLAUDE.md` 132 KB -> 37 KB:** the long sections (views, job keys, tools, assessment, web app, viewer, QA) moved verbatim to `docs/dev/*.md` (checked: every original line is in one or the other); `CLAUDE.md` keeps the durable rules as digests plus pointers.
+
 ## 2026-12-09 (v4.1) - Parquet viewer: Site / Temperature dropdowns, x-window sliders, and the overview no longer draws just min/max per x
 
 - **Bug:** on a sweep with few distinct x (IF flatness: 11 x, ~560 points each) the overview kept only the min and max at each x -- "6,204 pts in view -> 22 drawn" -- so the cloud looked empty although the data (and the custom views) were all there.

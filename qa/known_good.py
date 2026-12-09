@@ -1,6 +1,6 @@
 """known_good -- the Bulleit gate: do datasets that already work still come out the same after a change?
 
-    py qa/known_good.py [--base REF] [--pages] [--parquets] [--json out.json]
+    py qa/known_good.py [--base REF] [--pages] [--parquets] [--json out.json] [--no-cache] [--only SUBSTR]
 
 Builds each dataset in `qa/known_good.json` with the BASE code (a git ref checked out in a temporary worktree; default HEAD, so
 uncommitted work is compared with the last commit) and with the code in this working tree, then compares:
@@ -10,6 +10,11 @@ uncommitted work is compared with the last commit) and with the code in this wor
                are listed in known_good.json and ignored)
 A dataset that is missing on this machine is SKIPPED and counted, never passed. Exit 0 = all compared datasets identical.
 The new code is frozen into a temporary copy first, so editing the tree during a long run cannot change what is being compared.
+
+SPEED: the BASE side of a page job is a function of (base commit, job file, data file) only, so its two builds (page hashes + the
+"not deterministic" set) are cached in qa/.kg_cache/<commit>/ and reused on the next run -- roughly half the time. The key holds the
+commit hash, the job file's bytes and the data file's size + mtime, so a new commit, an edited job or new data rebuilds it; `--no-cache`
+ignores the cache. Only the BASE side is cached; the working-tree build always runs.
 """
 import argparse
 import hashlib
@@ -25,6 +30,27 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 CFG = json.load(open(Path(__file__).resolve().parent / "known_good.json", encoding="utf-8"))
 PY = sys.executable
+
+
+CACHE = Path(__file__).resolve().parent / ".kg_cache"
+
+
+def _commit(ref):
+    r = _run(["git", "rev-parse", ref], HERE)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _cache_key(job_name):
+    """Everything the base build of one job depends on besides the base code itself: the job file and its data file."""
+    jp = Path(CFG["data_dir"]) / job_name
+    h = hashlib.sha256(jp.read_bytes())
+    j = json.load(open(jp, encoding="utf-8"))
+    for k in ("csv_path", "parquet_path"):
+        if j.get(k):
+            dp = Path(j[k]) if os.path.isabs(j[k]) else (jp.parent / j[k]).resolve()
+            st = dp.stat() if dp.exists() else None
+            h.update(("|%s|%s|%s" % (dp, st.st_size if st else -1, int(st.st_mtime) if st else -1)).encode())
+    return h.hexdigest()[:24]
 
 
 def _run(args, cwd, timeout=1800):
@@ -81,14 +107,26 @@ def _build_page_set(tree, job_name, out):
     return res, ""
 
 
-def pages(old_tree, new_tree, tmp):
+def pages(old_tree, new_tree, tmp, commit=None, use_cache=True, only=None):
     rows = []
     for name in CFG["jobs"]:
+        if only and only not in name:
+            continue
         if not (Path(CFG["data_dir"]) / name).exists():
             rows.append((name, "SKIP", "job file not on this machine")); continue
         t0 = time.time()
-        a1, e1 = _build_page_set(old_tree, name, tmp / ("o1_" + name[:30]))
-        a2, e2 = _build_page_set(old_tree, name, tmp / ("o2_" + name[:30]))
+        cf = None
+        if use_cache and commit:
+            cf = CACHE / commit / (name[:60] + "_" + _cache_key(name) + ".json")
+        cached = json.load(open(cf, encoding="utf-8")) if (cf and cf.exists()) else None
+        if cached:
+            a1, a2, e1 = cached["a1"], cached["a2"], ""
+        else:
+            a1, e1 = _build_page_set(old_tree, name, tmp / ("o1_" + name[:30]))
+            a2, e2 = _build_page_set(old_tree, name, tmp / ("o2_" + name[:30]))
+            if cf and a1 is not None:
+                cf.parent.mkdir(parents=True, exist_ok=True)
+                json.dump({"a1": a1, "a2": a2}, open(cf, "w", encoding="utf-8"))
         b, e3 = _build_page_set(new_tree, name, tmp / ("n_" + name[:30]))
         if a1 is None or b is None:
             rows.append((name, "ERROR", (e1 or e3)[-160:])); continue
@@ -97,7 +135,7 @@ def pages(old_tree, new_tree, tmp):
         if diff:
             rows.append((name, "DIFFERENT", "pages differ: " + ", ".join(sorted(diff))[:160]))
         else:
-            rows.append((name, "SAME", "%d page(s)%s, %.0fs" % (len(a1), (" (%d not deterministic, ignored)" % len(nondet)) if nondet else "", time.time() - t0)))
+            rows.append((name, "SAME", "%d page(s)%s, %.0fs%s" % (len(a1), (" (%d not deterministic, ignored)" % len(nondet)) if nondet else "", time.time() - t0, " (base from cache)" if cached else "")))
     return rows
 
 
@@ -150,6 +188,8 @@ def main(argv=None):
     ap.add_argument("--pages", action="store_true")
     ap.add_argument("--parquets", action="store_true")
     ap.add_argument("--json")
+    ap.add_argument("--no-cache", action="store_true", help="rebuild the base side instead of reusing qa/.kg_cache")
+    ap.add_argument("--only", help="only page jobs whose file name contains this text")
     a = ap.parse_args(argv)
     both = not (a.pages or a.parquets)
     tmp = Path(tempfile.mkdtemp(prefix="known_good_"))
@@ -159,7 +199,7 @@ def main(argv=None):
         _freeze(new.mkdir() or new)
         rows = []
         if a.pages or both:
-            rows += [("pages: " + n, s, d) for n, s, d in pages(old, new, tmp)]
+            rows += [("pages: " + n, s, d) for n, s, d in pages(old, new, tmp, _commit(a.base), not a.no_cache, a.only)]
         if a.parquets or both:
             rows += [("convert: " + n, s, d) for n, s, d in parquets(old, new, tmp)]
     finally:

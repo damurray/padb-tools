@@ -104,8 +104,13 @@
       <div id="generatedJobs"></div>
     </div>
   </section>
+  <section id="generate-placeholder">
+    <h2>2. Generate a job.json</h2>
+    <p class="hint">Drop a pod or a parquet in step 1 first &mdash; this step appears here once there is something to generate jobs from.</p>
+  </section>
 
-  <h2 id="compareAssessHeading" style="margin-top:1.5em">3. Data Compares and Assessments</h2>
+  <h2 id="compareAssessHeading" style="margin-top:1.5em;margin-bottom:.3em">3. Data Compares and Assessments</h2>
+  <div id="group3" style="margin-left:22px;padding-left:14px;border-left:3px solid #d5dde8">
   <section id="compare-section">
     <details id="compareDetails" data-chain-reads="dataset" data-chain-writes="" data-chain-note="Makes a compare job; run it from Jobs" title="Pairs two already-extracted CSVs into one job that tags each row by site -- e.g. comparing a newly-stood-up site's early DUTs against an established site's population.">
       <summary><h2>3a. Compare sites (two extracted files)</h2></summary>
@@ -182,6 +187,9 @@
         </div>
       </form>
     </details>
+  </section>
+
+  <section id="assess-tools-section">
     <details id="assessToolsDetails" data-chain-reads="assess" data-chain-writes="derived" data-chain-note="Only reads the assessment and writes new files beside it" title="Tools that work on an assessment you have already run: sign-off bundle, verify a bundle, test-point reduction on the cleaned data, cross-site yield, normality of margins, pre-test point set, rolled-up yield, yield sensitivity, early-warning margin. Each runs in the Running Jobs queue.">
       <summary><h2>3c. Assessment tools</h2></summary>
       <p class="hint">Pick an existing assessment job (Kind = Assessments), then run a tool. They only <b>read</b> the assessment and its results and write new files beside them; none changes a decision or approves anything. Refused while that assessment is queued or running.</p>
@@ -252,6 +260,7 @@
       <span id="toolHint" class="hint"></span>
     </details>
   </section>
+  </div>
 
   <section id="jobs-section" data-chain-reads="source,dataset" data-chain-writes="dataset,plots,assess,publish" data-chain-note="What a job writes depends on its Kind: run = extract + plots, plot = plots only, assessment = report. Publish only if ticked">
     <h2>4. Jobs</h2>

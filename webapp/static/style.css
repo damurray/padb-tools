@@ -230,11 +230,11 @@ pre {
   font-weight: 600;
 }
 
-#compareDetails summary {
+#compareDetails summary, #assessDetails summary, #assessToolsDetails summary {
   cursor: pointer;
   list-style-position: outside;
 }
-#compareDetails summary h2 {
+#compareDetails summary h2, #assessDetails summary h2, #assessToolsDetails summary h2 {
   display: inline;
   margin: 0;
 }
@@ -366,3 +366,7 @@ button.busy::after { content: ""; position: absolute; right: .55em; top: 50%; wi
 #chainStrip .chain-which { margin-left: 14px; font-weight: 600; color: #234; }
 #chainStrip .chain-note { font-size: 12px; color: #234; min-height: 16px; }
 .chain-tag { font-size: 12px; color: #345; background: #f1f6fb; border-left: 3px solid #1b5e9a; padding: 2px 8px; margin: 2px 0 6px; border-radius: 0 4px 4px 0; }
+
+/* Step 2 is hidden until a pod / parquet is dropped; this greyed stand-in keeps the numbering gapless and disappears with it. */
+#generate-placeholder { opacity: 0.55; }
+#generate-section:not(.hidden) + #generate-placeholder { display: none; }
