@@ -345,6 +345,14 @@ function showParquetAnalytics(data) {
   setKindUi("parquet");
   // a padb-tools table has ONE value column, so there is nothing to combine
   document.getElementById("combineResultsLabel").classList.toggle("hidden", data.kind === "padb");
+  // a padbloader file that carries several sites: offer the opt-in cross-site compare (off by default)
+  const sites = (data.sites || []);
+  const siteLab = document.getElementById("siteCompareLabel"), siteChk = document.getElementById("siteCompareChk"), siteSel = document.getElementById("siteCompareSel");
+  siteLab.classList.toggle("hidden", sites.length < 2);
+  siteChk.checked = false;
+  siteSel.innerHTML = sites.map(s => '<option value="' + s.replace(/"/g, "&quot;") + '">' + s.replace(/</g, "&lt;") + "</option>").join("");
+  siteSel.disabled = true;
+  siteChk.onchange = () => { siteSel.disabled = !siteChk.checked; };
   parquetRows = data.analytics;
   currentPodPath = data.parquet_path;
   document.getElementById("uploadPodName").textContent = data.parquet_name;
@@ -437,6 +445,8 @@ document.getElementById("generateForm").addEventListener("submit", async e => {
           parquet_path: currentPodPath,
           algorithms,
           combine_results: document.getElementById("combineResultsChk").checked,
+          primary_site: (document.getElementById("siteCompareChk").checked && !document.getElementById("siteCompareLabel").classList.contains("hidden"))
+            ? document.getElementById("siteCompareSel").value : "",
           views,
           module: document.getElementById("moduleInput").value,
           publish_to: document.getElementById("sharePathInput").value,

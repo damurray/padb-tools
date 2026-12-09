@@ -454,6 +454,20 @@ def main() -> None:
         check("engine parity: band slice row count", D.band_row_count(xmin, mid) == _ref.num_rows)
         check("engine parity: band slice CSV byte-identical to the pyarrow filter path",
               _rb.getvalue() == _db.getvalue(), f"{len(_rb.getvalue())} vs {len(_db.getvalue())}")
+    # FEW DISTINCT x: an IF-flatness sweep (11 x, ~560 points each) used to draw 22 of 6,204 points (min and max per x). The spare budget is now
+    # spent, the bucket extremes are still kept, and a dense sweep (many occupied buckets) is unchanged.
+    import numpy as _np
+    _rng = _np.random.default_rng(5)
+    _x = _np.repeat(_np.linspace(-599, 599, 11), 564); _y = _rng.normal(2.5, 0.4, _x.size)
+    _dx, _dy = V._decimate(_x, _y, -599, 599, 4000)
+    check("viewer decimation: 11 distinct x x 564 points (6,204 > 4,000) draws far more than the 22 min/max points and no more than the budget",
+          400 < len(_dx) <= 4000, len(_dx))
+    check("viewer decimation: ... and the overall min and max y are still drawn", float(min(_dy)) == float(_y.min()) and float(max(_dy)) == float(_y.max()))
+    _x2 = _np.linspace(0, 1000, 20000); _y2 = _rng.normal(0, 1, _x2.size)
+    _d2x, _d2y = V._decimate(_x2, _y2, 0, 1000, 4000)
+    check("viewer decimation: a dense sweep is still min/max per bucket (<= 4,000 points, extremes kept)",
+          len(_d2x) <= 4000 and float(min(_d2y)) == float(_y2.min()) and float(max(_d2y)) == float(_y2.max()), len(_d2x))
+
 
     print(f"\nqa_viewer: PASS={_PASS}  FAIL={_FAIL}")
     sys.exit(1 if _FAIL else 0)

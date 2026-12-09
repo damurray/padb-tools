@@ -28,6 +28,31 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 StrPath = Union[str, os.PathLike]
 
 
+def pid_exited(pid) -> bool:
+    """True when this process has already EXITED even though Windows still lists it. A terminated process stays in the process
+    table (tasklist / WMI) for as long as anything holds an open handle to it -- e.g. an R-Host.exe whose parent died; such a
+    "zombie" has HasExited=True, one thread and a ~350 KB working set, and no taskkill can remove it. Without this check the
+    orphan cleanup reported "still running after elevated kill" for a process that was in fact dead, listed it again every
+    time, and the exclusivity guard could count it as a running PADB-R.exe.
+    Fails SAFE: any doubt (not Windows, access denied, odd error) -> False (treated as alive), never claim an exit we cannot confirm."""
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.OpenProcess.restype = ctypes.c_void_p
+        h = k32.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return k32.GetLastError() == 87                   # ERROR_INVALID_PARAMETER = no such process; access denied = alive
+        try:
+            code = ctypes.c_ulong()
+            if not k32.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code)):
+                return False
+            return code.value != 259                          # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(h))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _running_pids(exe_name: str) -> list[str]:
     """PIDs of any currently-running process named exe_name (e.g. "PADB-R.exe"),
     system-wide -- not just children of this process tree. Uses `tasklist`
@@ -50,7 +75,7 @@ def _running_pids(exe_name: str) -> list[str]:
         if not line or line.startswith("INFO:"):
             continue
         fields = [f.strip('"') for f in line.split('","')]
-        if len(fields) >= 2 and fields[0].lower() == exe_name.lower():
+        if len(fields) >= 2 and fields[0].lower() == exe_name.lower() and not pid_exited(fields[1]):
             pids.append(fields[1])
     return pids
 
@@ -155,7 +180,7 @@ def _orphaned_host_pids(host_exe_name: str = "R-Host.exe", batch_exe_name: str =
         if not line.strip():
             continue
         pid, _, is_orphan = line.partition("\t")
-        if is_orphan.strip().lower() == "true":
+        if is_orphan.strip().lower() == "true" and not pid_exited(pid.strip()):
             orphans.append(pid.strip())
     return orphans
 

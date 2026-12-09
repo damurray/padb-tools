@@ -1279,7 +1279,8 @@ def upload_parquet():
         return jsonify(error=f"Could not read this parquet: {exc}"), 400
     if not analytics:
         return jsonify(error="No measurements found in this parquet"), 400
-    return jsonify(parquet_path=str(dest), parquet_name=dest.name, kind=kind, analytics=analytics)
+    sites = padb_loader_adapter.detect_sites(str(dest)) if kind == "padbloader" else []
+    return jsonify(parquet_path=str(dest), parquet_name=dest.name, kind=kind, analytics=analytics, sites=sites)
 
 
 _gen_tasks: dict[str, dict] = {}
@@ -1352,6 +1353,7 @@ def _generate_parquet_jobs_impl(body, progress=None):
     share = (body.get("publish_to") or "").strip()
     force = bool(body.get("force"))
     combine = bool(body.get("combine_results", True))
+    primary_site = (body.get("primary_site") or "").strip()
     views = body.get("views")
     if views is not None:
         if (not isinstance(views, list) or not views
@@ -1368,6 +1370,13 @@ def _generate_parquet_jobs_impl(body, progress=None):
         publish_to = ""      # local-only
     out_dir = DATA_DIR / f"{stem}_results"
     buf = io.StringIO()
+    if primary_site:
+        # validate BEFORE converting, so a wrong site name writes no job at all
+        _sites = padb_loader_adapter.detect_sites(str(pq_path))
+        if padb_loader_adapter.sniff_parquet(str(pq_path)) != "padbloader" or len(_sites) < 2 or primary_site not in _sites:
+            return jsonify(error="Cross-site compare not applied: primary site %r must be one of the sites of a padbloader file "
+                                 "that carries at least 2 (sites here: %s). Nothing was converted."
+                                 % (primary_site, ", ".join(_sites) or "none")), 400
 
     def _log(*a, **k):
         line = " ".join(str(x) for x in a)
@@ -1386,6 +1395,17 @@ def _generate_parquet_jobs_impl(body, progress=None):
                     publish_to=publish_to, force=force, combine_results=combine, views=views, log=_log)
     except (Exception, SystemExit) as exc:
         return jsonify(error=f"Adapter failed: {type(exc).__name__}: {exc}", stdout=buf.getvalue()), 500
+    site_note = ""
+    if primary_site:
+        # opt-in cross-site compare: the file's sites are already in the data; this only names the reference site
+        try:
+            if padb_loader_adapter.sniff_parquet(str(pq_path)) != "padbloader":
+                raise ValueError("a cross-site compare is only offered for a padbloader file")
+            n_changed = len(padb_loader_adapter.set_primary_site(str(pq_path), made, primary_site))
+            site_note = (f"cross-site compare: primary site {primary_site} written to {n_changed} job(s); "
+                         f"the Site Population Check is on in their pages\n")
+        except ValueError as exc:
+            return jsonify(error=f"Cross-site compare not applied: {exc}", stdout=buf.getvalue()), 400
     lines = []
     jobs = []
     for r in made:
@@ -1416,7 +1436,7 @@ def _generate_parquet_jobs_impl(body, progress=None):
                 pass
             jobs.append(entry)
         lines.append(f"  job: {r['job_path']}")
-    return jsonify(stdout=buf.getvalue() + "\n".join(lines) + "\n", stderr="", returncode=0, jobs=jobs)
+    return jsonify(stdout=buf.getvalue() + "\n".join(lines) + "\n" + site_note, stderr="", returncode=0, jobs=jobs)
 
 
 @app.route("/api/sites")
@@ -3224,8 +3244,9 @@ def _pid_running(pid):
     except Exception:
         return True
     # tasklist prints a CSV row (with the PID quoted) when found, or an
-    # "INFO: No tasks..." line when not.
-    return '"{}"'.format(pid) in cp.stdout
+    # "INFO: No tasks..." line when not. A row is not proof of life: a process that has EXITED stays listed while anything holds
+    # a handle to it (an R-Host.exe whose parent died) -- padb_batch.pid_exited tells the two apart.
+    return '"{}"'.format(pid) in cp.stdout and not padb_batch.pid_exited(pid)
 
 
 def _elevated_taskkill(pids):

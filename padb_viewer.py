@@ -472,16 +472,16 @@ def _decimate(x, y, flo, fhi, maxpts):
     span = (fhi - flo) or 1.0
     idx = np.clip(((x - flo) / span * nb).astype(int), 0, nb - 1)
     keep = np.zeros(n, dtype=bool)
-    order = np.argsort(idx, kind="stable")
-    idx_s = idx[order]
-    # boundaries of each bucket in the sorted-by-bucket order
-    starts = np.searchsorted(idx_s, np.arange(nb), side="left")
-    ends = np.searchsorted(idx_s, np.arange(nb), side="right")
-    for b in range(nb):
-        s, e = starts[b], ends[b]
-        if s == e:
-            continue
-        block = order[s:e]
+    # FEW DISTINCT x (an IF-flatness sweep: 11 x, ~560 points each) would keep only 2 points per x -- 22 of 6,204 drawn, the cloud hidden.
+    # Spend the spare budget: split each bucket into S stripes (row % S) and keep each stripe's min and max. The global min / max of a bucket are
+    # still kept (each is the extreme of its own stripe); with >= nb occupied buckets S = 1 and nothing changes.
+    occ = len(np.unique(idx))
+    stripes = max(1, nb // max(1, occ))
+    key = idx * stripes + (np.arange(n) % stripes)
+    order = np.argsort(key, kind="stable")
+    key_s = key[order]
+    cuts = np.flatnonzero(np.diff(key_s)) + 1
+    for block in np.split(order, cuts):
         yb = y[block]
         keep[block[yb.argmin()]] = True
         keep[block[yb.argmax()]] = True
@@ -540,8 +540,10 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
   <span><b id="xlbl">x</b> min <input type="number" id="flo" step="any"></span>
   <span>max <input type="number" id="fhi" step="any"></span>
   <span>max points <input type="number" id="maxpts" value="4000" step="500"></span>
-  <span class="sitebox" id="sites"></span>
-  <span class="sitebox" id="temps"></span>
+  <span class="dd-wrap" id="sitewrap" style="display:none"><button class="dd-btn" id="sitebtn" onclick="ddSimple('site',event)" title="Show only some sites -- in the plot AND in every band view. A dropdown: click outside it to close.">Site &#9662;</button>
+    <div class="dd-panel" id="ddp_site" onclick="event.stopPropagation()" style="min-width:200px;max-height:60vh"></div></span>
+  <span class="dd-wrap" id="tempwrap" style="display:none"><button class="dd-btn" id="tempbtn" onclick="ddSimple('temp',event)" title="Show only some test temperatures (from the Test Step column) -- in the plot AND in every band view. A dropdown: click outside it to close.">Temperature &#9662;</button>
+    <div class="dd-panel" id="ddp_temp" onclick="event.stopPropagation()" style="min-width:200px;max-height:60vh"></div></span>
   <span class="dd-wrap" id="serwrap" style="display:none"><button class="dd-btn" id="serbtn" onclick="toggleSer(event)"
     title="Show only some serial numbers (units) -- in the plot AND in every band view you open. A dropdown: click outside it to close.">Serial Number &#9662;</button>
   <div class="dd-panel" id="serpanel" onclick="event.stopPropagation()" style="min-width:300px;max-width:520px;max-height:60vh"></div></span>
@@ -639,22 +641,11 @@ async function boot(){
     if(sbx){ var ob=sbx.querySelector('option[value="band"]'); if(ob){ ob.disabled=true; ob.title='The band file names a condition axis ('+META.band_axis.axis+'): use the Bands buttons.'; }
       if(sbx.value==='band'&&META.has_limits) sbx.value='spec'; }
   }
-  const sb=document.getElementById('sites');
-  META.sites.forEach(s=>{
-    const id='site_'+s;
-    sb.insertAdjacentHTML('beforeend',
-      '<label><input type="checkbox" checked value="'+s+'" class="sitechk" onchange="update()"> '+s+'</label>');
-  });
+  buildSimpleDD('site',META.sites||[],'Site');
   // Temperature filter (only meaningful with >1 temp) -- read from the real Test Step
   // column in the parquet, so it's reliable.
-  if(META.temps && META.temps.length>1){
-    const tb=document.getElementById('temps');
-    tb.insertAdjacentHTML('beforeend','<b style="margin-left:8px">Temp:</b> ');
-    META.temps.forEach(function(tp){
-      tb.insertAdjacentHTML('beforeend',
-        '<label><input type="checkbox" checked value="'+tp+'" class="tempchk" onchange="update()"> '+tp+'</label>');
-    });
-  }
+  if(META.temps && META.temps.length>1) buildSimpleDD('temp',META.temps,'Temperature');
+  buildSliders();
   buildConds(); buildGrp(); buildSerials();
   if((META.all_dims||[]).length){ document.getElementById('fltbtn').style.display=''; }
   if(META.has_limits){ document.getElementById('limbox').style.display=''; }
@@ -1182,6 +1173,47 @@ function condAll(id,on){ document.querySelectorAll('.condchk[data-dim="'+id+'"]'
 function condReset(){ document.querySelectorAll('.condchk').forEach(function(c){c.checked=true;}); document.querySelectorAll('.serchk').forEach(function(c){c.checked=true;}); syncCondRow(); syncSer(); update(); }
 // ---- Serial Number filter: a dropdown like the Conditions ones; ticked = included; all ticked = no restriction ----
 var SER_NONE='__PADB_NO_SERIAL__';      // sent when every serial is unticked: no serial has this value, so no rows (as for conditions)
+function buildSimpleDD(kind,vals,label){
+  var w=document.getElementById(kind+'wrap'), p=document.getElementById('ddp_'+kind); if(!w||!p) return;
+  if(!vals.length){ w.style.display='none'; return; }
+  var h='<label class="dd-item"><input type="checkbox" class="ddall_'+kind+'" data-k="'+kind+'" checked onchange="ddSimpleAll(this.dataset.k,this.checked)"><b>Select&nbsp;all</b></label><hr class="dd-div">';
+  vals.forEach(function(v){ h+='<label class="dd-item"><input type="checkbox" checked value="'+_escA(v)+'" class="'+kind+'chk" data-k="'+kind+'" onchange="ddSimpleChanged(this.dataset.k)"> '+_escA(v)+'</label>'; });
+  p.innerHTML=h; w.style.display=''; w.setAttribute('data-label',label); ddBindClose(); ddSimpleSync(kind);
+}
+function ddSimpleSync(kind){
+  var all=[...document.querySelectorAll('.'+kind+'chk')], on=all.filter(function(c){return c.checked;}).length;
+  var b=document.getElementById(kind+'btn'), w=document.getElementById(kind+'wrap'); if(!b||!w) return;
+  b.innerHTML=w.getAttribute('data-label')+' ('+(on<all.length?on+' of ':'')+all.length+') &#9662;';
+  b.classList.toggle('narrowed', on<all.length);
+  var a=document.querySelector('.ddall_'+kind); if(a){ a.checked=(on===all.length); a.indeterminate=(on>0&&on<all.length); }
+}
+function ddSimpleChanged(kind){ ddSimpleSync(kind); update(); }
+function ddSimpleAll(kind,on){ document.querySelectorAll('.'+kind+'chk').forEach(function(c){ c.checked=on; }); ddSimpleSync(kind); update(); }
+function ddSimple(kind,ev){
+  if(ev) ev.stopPropagation(); ddBindClose();
+  var p=document.getElementById('ddp_'+kind), was=p.classList.contains('open');
+  document.querySelectorAll('.dd-panel.open').forEach(function(q){q.classList.remove('open');});
+  if(!was) p.classList.add('open');
+}
+/* x-window sliders: the number boxes stay the truth (many code paths set them); the sliders mirror them and write back on release */
+function buildSliders(){
+  var lo=Number(META.x_min), hi=Number(META.x_max); if(!(isFinite(lo)&&isFinite(hi)&&hi>lo)) return;
+  [['flo','flo_s'],['fhi','fhi_s']].forEach(function(pr){
+    var box=document.getElementById(pr[0]); if(!box||document.getElementById(pr[1])) return;
+    var r=document.createElement('input'); r.type='range'; r.id=pr[1]; r.min=lo; r.max=hi; r.step=(hi-lo)/2000; r.style.cssText='width:110px;vertical-align:middle';
+    r.title='Drag to move this end of the x window; releasing updates the plot.';
+    r.oninput=function(){ box.value=r.value; };
+    r.onchange=function(){ box.value=r.value; update(); };
+    box.parentNode.appendChild(r);
+  });
+  syncSliders();
+}
+function syncSliders(){
+  [['flo','flo_s'],['fhi','fhi_s']].forEach(function(pr){
+    var box=document.getElementById(pr[0]), r=document.getElementById(pr[1]); if(!box||!r) return;
+    var v=parseFloat(box.value); if(isFinite(v)) r.value=v;
+  });
+}
 function _escA(s){ return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 function buildSerials(){
   var w=document.getElementById('serwrap'), p=document.getElementById('serpanel'); if(!w||!p) return;
@@ -1354,6 +1386,7 @@ function openView(v){
   wrap.scrollIntoView({behavior:'smooth'});
 }
 async function update(){
+  try{ syncSliders(); ddSimpleSync('site'); ddSimpleSync('temp'); }catch(e){}
   const floN=parseFloat(document.getElementById('flo').value),
         fhiN=parseFloat(document.getElementById('fhi').value);
   const flo=isFinite(floN)?floN:META.x_min, fhi=isFinite(fhiN)?fhiN:META.x_max;

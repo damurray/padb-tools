@@ -9,7 +9,7 @@
       "failed": 4
     },
     "qa_viewer": {
-      "passed": 100,
+      "passed": 103,
       "failed": 0
     },
     "qa_viewer_job": {
@@ -145,7 +145,7 @@
       "failed": 0
     },
     "qa_truth": {
-      "passed": 320,
+      "passed": 324,
       "failed": 0
     },
     "qa_histogram": {
@@ -274,6 +274,14 @@
     },
     "qa_step_setup": {
       "passed": 54,
+      "failed": 0
+    },
+    "qa_site_compare": {
+      "passed": 40,
+      "failed": 0
+    },
+    "qa_zombie_pid": {
+      "passed": 10,
       "failed": 0
     }
   }

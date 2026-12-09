@@ -198,6 +198,25 @@ def _fmt(x: float) -> str:
     return ("%g" % x)
 
 
+def _merge_thin(edges, xs, min_pts: int = 2):
+    """Merge every band that holds fewer than `min_pts` distinct x values into its LOWER neighbour (the first band into the next one):
+    an even split of [min, max] knows nothing about where the data is, so on a sparse or filtered sweep it left a single point -- say
+    20 GHz -- alone in a band of its own (user report 2026-12-09). Band i owns lo <= x < hi; the top band keeps its upper edge. The two
+    ends (the true data min / max) never move. Port of PADB_autoBandsJS in padb_plots.py -- change both together (qa_truth TR-ZOOM)."""
+    edges = list(edges)
+    while len(edges) > 2:
+        n = len(edges) - 1
+        for i in range(n):
+            a, b = edges[i], edges[i + 1]
+            c = sum(1 for x in xs if x >= a and (x < b or (i == n - 1 and x <= b)))
+            if c < min_pts:
+                del edges[1 if i == 0 else i]
+                break
+        else:
+            break
+    return edges
+
+
 def auto_bands(freqs, x_unit: str, target: int = 4) -> list[dict]:
     """Derive an editable starter set of ~`target` bands from the actual swept x
     values. Log-spaced edges when the data spans >=2 decades (common for RF
@@ -226,6 +245,7 @@ def auto_bands(freqs, x_unit: str, target: int = 4) -> list[dict]:
             clean.append(e)
     if len(clean) < 2:
         clean = [lo, hi]
+    clean = _merge_thin(clean, xs)
     bands = []
     for i in range(len(clean) - 1):
         a, b = clean[i], clean[i + 1]

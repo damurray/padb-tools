@@ -276,7 +276,9 @@ class Dataset:
                       SELECT x, y, rid, gid, serial, temp,
                              LEAST({nb - 1}, GREATEST(0, CAST(floor((x - ?) / ? * {nb}) AS BIGINT))) AS bk
                       FROM pts WHERE {w} AND ({g}) = ?),
-                    m AS (SELECT arg_min(rid, y) AS r1, arg_max(rid, y) AS r2 FROM b GROUP BY bk)
+                    occ AS (SELECT count(DISTINCT bk) AS c FROM b),
+                    m AS (SELECT arg_min(rid, y) AS r1, arg_max(rid, y) AS r2 FROM b, occ
+                          GROUP BY bk, (rid % greatest(1, CAST({nb} // greatest(1, occ.c) AS BIGINT))))
                     SELECT x, y, gid, serial, temp FROM b
                     WHERE rid IN (SELECT r1 FROM m UNION SELECT r2 FROM m)
                     ORDER BY x, rid""", [flo, span] + args + [site])

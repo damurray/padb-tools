@@ -1,5 +1,33 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-09 (v4.1) - Parquet viewer: Site / Temperature dropdowns, x-window sliders, and the overview no longer draws just min/max per x
+
+- **Bug:** on a sweep with few distinct x (IF flatness: 11 x, ~560 points each) the overview kept only the min and max at each x -- "6,204 pts in view -> 22 drawn" -- so the cloud looked empty although the data (and the custom views) were all there.
+- **Fix:** the spare point budget is spent: each bucket is split into stripes (`row % S`, `S = buckets // occupied buckets`) and each stripe's min and max are kept, so the bucket extremes survive and a dense sweep (S = 1) is unchanged (`padb_viewer._decimate`, `padb_core.engine.query`; engines stay at parity).
+- **Controls:** Site and Temperature are collapsible dropdowns (count badge, Select all) like Serial / Group by, instead of always-open checkboxes; the x window has min / max sliders mirroring the number boxes (release = update). Same checkbox classes underneath, so saved state, filters and band views are untouched.
+- **QA:** `qa_viewer` 103 (decimation checks), `qa_viewer_ui` 215 (INV-ZOOM now uses a 10..320 window and expects the window to start at the band's first data point).
+
+## 2026-12-09 (v4.1) - Summary view: legend Below grows with the legend; one too tall to fit is taken off with a note
+
+- **Bug:** the summary view has its own legend control, so the shared Below logic stood down and its fixed 150 px margin let a busy legend ride over the x-axis.
+- **Fix:** the shared wrapper now also serves the summary's Below (container-anchored legend, margin and figure height grow to the legend's measured height, capped at 320 px). A legend beyond the cap (2,258 traces on IF flatness) cannot be scrolled by Plotly, so it is hidden with an on-page note pointing at Right / Inside. Pinned by `qa_truth` TR-LEGEND (summary; qa_truth 324). Other views keep their previous behaviour.
+
+## 2026-12-09 (v4.1) - Locked Filters bar says "applied" after Apply on a slow page
+
+- **Bug:** on a heavy page the user-triggered `update()` is deferred behind the "Updating plot" chip, so it ran after `PADB_lockApply` returned and flipped the bar back to "not applied" (Full range, then Apply: filter right, badge grey).
+- **Fix:** `PADB_lockApply` keeps its applying flag up until a pending deferred update has run, then redraws the applied badge. Pinned by `qa_truth` TR-LOCKBADGE (fails with the fix off). qa_truth 320.
+
+## 2026-12-09 (v4.1) - Auto Zoom Bands: no lone-point bands, window starts at the band's first point; web app panel group renamed
+
+- **Bug:** on sparse / filtered sweeps an even split left one point (e.g. 20 GHz) alone in the top band, and a stepped zoom band's x-axis began at the band edge even with no data near it.
+- **Fix:** a band holding fewer than 2 distinct x joins its lower neighbour (`padb_bands._merge_thin` and the page's `PADB_autoBandsJS`, kept equal); stepping into an Auto Zoom Band starts its window at the band's first data point (`PADB_bandSegs`, zoom only -- Named bands unchanged). Pinned by `qa_truth` TR-ZOOM (sparse sets + window-start check; 3 teeth failures when the trim is off, 51 when the merge is off). The synthetic dataset now yields 3 zoom bands instead of 4, so qa_truth's per-band checks changed names (323 -> 317 total).
+- **Web app:** panels 3a/3b/3c sit under a heading "3. Data Compares and Assessments"; 3a ("Compare sites (two extracted files)") points at the new opt-in **Treat sites as a compare** option for multi-site padbloader parquet (`--sites` / `--primary-site`, `qa_site_compare`).
+
+## 2026-12-09 (v4.1) - "Clean up orphaned PADB-R" no longer reports a dead process as still running
+
+- **Bug:** the button killed 2 processes and said "Killed 1 of 2 ... PID 43724: still running after elevated kill attempt". PID 43724 was an `R-Host.exe` with `HasExited=True`: Windows keeps an exited process in the process table (tasklist / WMI) while anything holds a handle to it (its parent had died), so "is it listed?" answered yes. The other process of the pair was in the same state.
+- **Fix:** `padb_batch.pid_exited(pid)` asks the OS (`GetExitCodeProcess`; fails safe to "alive" on any doubt). The web app's `_pid_running`, `_running_pids` (the PADB-R exclusivity guard -- a zombie PADB-R.exe could have blocked runs) and `_orphaned_host_pids` (so the dead process is not offered again) use it. Pinned by `qa_zombie_pid` (10; a `pid_exited` that always says "alive" brings the bug back and is caught). A zombie that stays LISTED only while a thread is stuck in teardown could not be recreated; the listing is simulated and the exited-state check is real.
+
 ## 2026-12-09 (v4.1) - legend below the plot no longer covers the x-axis; the Bulleit gate compares every page
 
 - **Legend Below:** the room under the plot was an estimate (entries x 175 px); long condition names wrap to more rows, so a busy legend rode over the x-axis title and tick labels (boxplot, harmonics). After each draw the shared wrapper (`_LEGEND_JS`) reads the legend's real height and grows the bottom margin to fit (capped at 60% of the plot; Plotly scrolls the rest). Only the 16 wrapper lines change in the pages that carry the shared JS (diffed old vs new on a real job). Pinned by `qa_truth` TR-LEGEND (323/0; fails 3 with the fix switched off). Existing pages need a rebuild: the JS is baked in at build time.

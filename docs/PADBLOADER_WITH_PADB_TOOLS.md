@@ -98,6 +98,38 @@ so units are never mixed on one axis until you tick another result.
    local) and press **Generate Plot Jobs**. With "Run the plots now" ticked, the jobs are queued
    and shown in *Running Jobs* with a live log.
 
+#### 5.1.1 Choosing the x-axis, result and conditions yourself (Data setup)
+
+padb-tools makes its best guess so you do not have to customise each time, but only you know what a
+file means. Tick a padbloader plot job in the Jobs table and press **Data setup** (beside Edit and
+Bands), or press **Change x-axis / data setup** at the bottom right of any plot page the web app
+serves for that job. You can:
+
+- pick the **swept x-axis** from the columns that could be one (each is tagged with how often it
+  changes between consecutive points -- see "How the x-axis is chosen" below),
+- untick **conditions** that should not be filters (the rest stay),
+- press **Apply** (it regenerates only that job's data and job file) and then **Rebuild plots now** to redraw the pages.
+
+The choice is **remembered** (`padbloader_setup.json` in the Data folder, per algorithm) and applied
+every time that file is converted again, until you change it. **Back to detected** forgets it. The
+**Result** is not part of the setup: it stays a filter on the plot page itself (the main result is
+pre-selected; units are never mixed). Plot pages from before this feature need re-generating (re-drop
+the parquet) to get the button.
+
+#### 5.1.2 Stepping through a condition
+
+Files with an inner and an outer swept loop (for example IF flatness: carrier frequency outside,
+offset inside; or EVM per carrier) get a **Step by condition** bar on every plot page: tick it, pick a
+condition, and **Prev / Next / a button per value** show one value at a time, with the filter, plot
+and tables following. It steps through the values left in the slice you have selected when you start
+(narrow the data first), and **All** returns to that slice. The condition preselected is the *outer*
+loop -- the one that changes least between consecutive points. Jobs from files without a swept x do
+not get the bar. The choice is remembered in the browser for that page.
+
+#### 5.1.3 Several sites in one file (opt-in compare)
+
+A padbloader file often carries more than one site (for example SR = `SOCO` and AMC2 = `AMC`). Their data is already in one dataset, with a `Site` filter, so **the plots pool the sites unless you filter on Site**. To compare them, tick **Treat sites as a compare** (shown only when the file has at least 2 sites; off by default) and choose the **reference site**. Each new job then gets `primary_site`, which switches on the **Site Population Check** (each other site's points against the reference site's fence) in the aggregate views. Nothing is merged and there is no extra build. Command line: `--sites` lists them, `--primary-site SITE` sets it. A job that already exists is not edited (use *force*); the option is refused if the file has one site, the site is not in the file, or the file labels the site column something other than `Site`.
+
 ### 5.2 Command line (v2.5)
 
 ```powershell
@@ -199,6 +231,17 @@ yet**; keep the settings file next to the data for reproducibility. Reading it a
   example a per-row ID) is kept out of the grouping - it would make tens of thousands of
   conditions.
 - **Limits** (`limit_upper` / `limit_lower`) drive the limit line and the Passing / Failing filter.
+  A padbloader file stores ONE limit per algorithm, so with several results in different units it
+  is attached **only to the main result's units** (a dBc limit is never drawn on a dBm result).
+- **How the x-axis is chosen:** an explicit choice (Data setup / `--x-col`) wins; otherwise
+  `c_frequency_offset`, then `c_frequency`, then `c_frequency_(unit)`, then `offset_frequency` /
+  `frequency_offset` (+ unit), then the numeric condition with at least 8 distinct values and at least
+  twice the runner-up's. If none is clear the data is shown as a histogram and the importer says the
+  x-axis is ambiguous -- choose it in Data setup. Acquisition order (run, point sequence) is used only
+  as a **hint**: the innermost loop changes at almost every point (about 1.0), an outer loop rarely
+  (0.15 or less). It never decides the x-axis on its own, because a repeat index can look like one.
+- **Settings and timing results** (a value fully determined by the conditions, or `Duration`) are
+  not ticked by default in the web app; ticking one still converts it.
 - **Test step** becomes the Temperature. A step such as `Room` or `85.0 Deg C` is understood;
   the temperature-comparison views (Distribution, Env Coverage) are offered only when the data
   has more than one test temperature. A step name that is not a temperature (for example "Hot")
@@ -218,6 +261,7 @@ yet**; keep the settings file next to the data for reproducibility. Reading it a
 | "Not a recognised parquet" | The file is neither a PadbLoader extract (needs `algorithm` and `value` columns) nor a padb-tools table. Re-export from PadbLoader as **Parquet**; do not use the CSV export. |
 | "No analyses were generated" | The filters left nothing usable (no numeric measurements, or the chosen algorithms are not in the file). Run `--list` to see what is there. |
 | Boxplot / summary build takes very long | A wide sweep (hundreds of x values). Keep `scatter` + `summary`, or narrow the x range; the heavy views are hours long on thousands of x. |
+| The x-axis is a condition I did not expect (or the plot is a histogram) | The file does not make the swept axis obvious. Open **Data setup** on the job, pick the x-axis (the tags show which column changes fastest), press Apply, then Rebuild plots now. |
 | Two units on one axis | You ticked several results of one algorithm. Use the **Result** filter to pick one, or `--split-results` for separate analyses. |
 | A scheduled file is half-written | You read it too early. Wait for the file size to stop changing and ignore `.staging-*` folders. |
 | Negative test temperatures look positive | **Known limitation:** the loader reads a step such as `-40.0 Deg C` as +40 C (the minus sign is dropped). Check the temperature labels of any negative step before relying on them; the measured values themselves are not changed. |

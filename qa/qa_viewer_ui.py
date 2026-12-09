@@ -770,7 +770,7 @@ def main() -> int:
         mb = json.loads(urllib.request.urlopen(base + "/api/meta").read())["bands"]
         zres = {}
         for vname in ("scatter", "stat_summary", "summary", "boxplot"):
-            bp.goto(base + "/view?view=%s&full=1&spec=%s" % (vname, urllib.parse.quote(json.dumps({"lo": 100, "hi": 320}))), timeout=600000)
+            bp.goto(base + "/view?view=%s&full=1&spec=%s" % (vname, urllib.parse.quote(json.dumps({"lo": 10, "hi": 320}))), timeout=600000)
             try:
                 bp.wait_for_selector("#plot .main-svg", timeout=60000)
             except Exception:  # noqa: BLE001
@@ -784,21 +784,21 @@ def main() -> int:
         zv = zres["scatter"]
         check("INV-ZOOM: every view carries the main page's Named bands with the MAIN ranges unchanged (not a preset/auto invention)",
               all(v["named"] == want_named for v in zres.values()) and len(want_named) >= 2, (want_named, {k: v["named"] for k, v in zres.items()}))
-        check("INV-ZOOM: Auto Zoom Bands are sub-ranges of THIS plot's data (inside the window 100..320, at least 2, and not the main bands)",
-              all(len(v["zoom"]) >= 2 and all(100 <= a and b <= 320 for a, b in v["zoom"]) and [[n[1], n[2]] for n in v["named"]] != v["zoom"] for v in zres.values()), {k: v["zoom"] for k, v in zres.items()})
+        check("INV-ZOOM: Auto Zoom Bands are sub-ranges of THIS plot's data (inside the window 10..320, at least 2, and not the main bands)",
+              all(len(v["zoom"]) >= 2 and all(10 <= a and b <= 320 for a, b in v["zoom"]) and [[n[1], n[2]] for n in v["named"]] != v["zoom"] for v in zres.values()), {k: v["zoom"] for k, v in zres.items()})
         check("INV-ZOOM: the Segment by dropdown offers BOTH 'Named bands' and 'Auto Zoom Bands (this plot only)', and the zoom row says it is this plot only and not the main page's bands",
               all(any(o.startswith("bands=Named") for o in v["opts"]) and any(o.startswith("zoom=Auto Zoom Bands") for o in v["opts"])
                   and "this plot only" in v["row"] and "not the main page" in v["row"] and v["nz"] == len(v["zoom"]) for v in zres.values()), zres)
         # clicking an auto zoom band steps the frequency window to exactly that sub-range (outward rounding) and shows it in the label
-        bp.goto(base + "/view?view=scatter&full=1&spec=" + urllib.parse.quote(json.dumps({"lo": 100, "hi": 320})), timeout=600000)
+        bp.goto(base + "/view?view=scatter&full=1&spec=" + urllib.parse.quote(json.dumps({"lo": 10, "hi": 320})), timeout=600000)
         bp.wait_for_selector("#plot .main-svg", timeout=180000)
         bp.wait_for_timeout(1500)
         zb = bp.evaluate("() => ZOOM_BANDS[1]")
         bp.click(".padb_zoom_btn >> nth=1")
         bp.wait_for_timeout(1200)
         zst = bp.evaluate("() => ({lo: +document.getElementById('freq_lo_txt').value, hi: +document.getElementById('freq_hi_txt').value, key: _segKey, rng: document.getElementById('plot')._fullLayout.xaxis.range.map(Number)})")
-        check("INV-ZOOM: clicking an Auto Zoom Band steps the window to that band (frequency boxes and plot axis both match it) under Segment by 'zoom'",
-              zst["key"] == "zoom" and zb["lo"] - 1.01 <= zst["lo"] <= zb["lo"] + 1e-3 and zb["lo"] < zst["hi"] <= zb["hi"] + 1e-3 and abs(zst["rng"][0] - zst["lo"]) < 1.01 and abs(zst["rng"][1] - zst["hi"]) < 1.01, (zb, zst))
+        check("INV-ZOOM: clicking an Auto Zoom Band steps the window to that band, starting at the band's first data point (frequency boxes and plot axis both match it) under Segment by 'zoom'",
+              zst["key"] == "zoom" and zb["lo"] - 1.01 <= zst["lo"] < zst["hi"] and round(zst["lo"], 3) in (10.0, 50.0, 100.0, 150.0, 200.0, 300.0) and zb["lo"] < zst["hi"] <= zb["hi"] + 1e-3 and abs(zst["rng"][0] - zst["lo"]) < 1.01 and abs(zst["rng"][1] - zst["hi"]) < 1.01, (zb, zst))
 
         # INV-DRILL: "Drill into this window" makes the plot's current x window the main page's window and rebuilds the custom plot for it; Back returns
         dp = browser.new_page()

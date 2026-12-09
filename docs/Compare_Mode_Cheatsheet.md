@@ -11,7 +11,7 @@ Each site needs its own scatter CSV already produced by the normal extract step 
 ```
 py C:\apps\padb\tools\webapp\padb_web.py
 ```
-- Open **"3. Compare two datasets"** — collapsed by default, click the header to expand.
+- Open **"3a. Compare sites (two extracted files)"** — collapsed by default, click the header to expand.
 - Pick a CSV for **Site A** and **Site B** (auto-discovered from every already-extracted CSV on disk), give each a short name (e.g. `SR` / `AMC2`), and pick the **Primary site** — the reference population for the Site Population Check.
 - Long CSV lists: use the **filter box** to narrow both dropdowns by name (same idea as the Jobs table's Name filter), and **Refresh CSVs** to re-scan disk without reloading the page (e.g. after a new extraction lands). The dropdowns and Description field are wide enough for long file names.
 - Click **Check compatibility** first (shows "Checking..." while it runs). It always warns (never blocks) on soft gaps — missing temperatures/ports, non-overlapping frequency ranges. It **blocks** on a genuine measurement-unit mismatch (e.g. dBc vs. dBm) *or* an x-axis unit/column mismatch (e.g. one site's CSV is carrier frequency in MHz, the other is offset frequency in Hz) — check **Override and proceed anyway** if you're sure that's what you actually want.

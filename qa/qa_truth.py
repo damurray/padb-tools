@@ -471,6 +471,20 @@ def check_browser(B, br):
     page.evaluate("() => { window.__chip = []; update(); }")                  # programmatic call: always synchronous, never a chip
     check("TR-BUSY[%s]: a programmatic update() is never deferred, whatever the last timing was" % tag,
           not page.evaluate("() => window.__chip.indexOf('block') >= 0"))
+    # TR-LOCKBADGE: on a SLOW page the Apply click's update() is deferred behind the chip and used to run after the apply finished, flipping
+    # the bar back to "not applied" although the filter was applied (user report 2026-12-09)
+    page.evaluate("() => { PADB_lockSet({v: 1, ts: 1, dims: {}, passfail: 'failing'}); }")
+    page.evaluate(_PF_JS, "all")
+    page.evaluate("() => { _padbUpdLast = 0; update(); }")
+    bar0 = page.evaluate("() => document.getElementById('padb_lock_bar').innerText.replace(/\\s+/g, ' ')")
+    page.evaluate("() => { _padbUpdLast = 1000; }")
+    page.click('#padb_lock_bar span:text-is("Apply")')
+    page.wait_for_timeout(900)
+    bar1 = page.evaluate("() => document.getElementById('padb_lock_bar').innerText.replace(/\\s+/g, ' ')")
+    on_fail = page.evaluate("() => document.querySelector('input[name=\"scat_flt\"]:checked').value")
+    check("TR-LOCKBADGE[%s]: Apply on a slow (deferred-update) page leaves the bar saying applied, not 'not applied'" % tag,
+          "not applied" in bar0 and on_fail == "failing" and "applied" in bar1 and "not applied" not in bar1, (ascii(bar0[:120]), ascii(bar1[:120]), on_fail))
+    page.evaluate("() => { PADB_lockClear(); _padbUpdLast = 0; }")
     page.evaluate(_PF_JS, "all")
     # TR-LEGEND: Right (default) / Below the plot -- remembered, horizontal under the plot, bottom margin grown, and back again
     leg0 = page.evaluate("() => { var gd = document.getElementById('plot'); return {o: (gd.layout.legend || {}).orientation || 'v', b: (gd.layout.margin || {}).b, sel: document.getElementById('padb_legend_sel') ? document.getElementById('padb_legend_sel').value : null}; }")
@@ -546,6 +560,32 @@ def check_browser(B, br):
     check("TR-ZOOM[%s]: a standard page offers 'Auto Zoom Bands' beside Named bands, and its in-page bands == padb_bands.auto_bands over the data's x (%d bands: %s)"
           % (tag, len(exp_z), [(round(e["lo"], 6), round(e["hi"], 6)) for e in exp_z]),
           "zoom" in opts and "bands" in opts and same_bands(got_z, exp_z) and len(exp_z) >= 3, (opts, got_z, exp_z))
+    # SPARSE / filtered sweeps: an even split used to leave ONE point (20 GHz) alone in a band; a band with < 2 distinct x joins its lower
+    # neighbour, in the Python split and in the page's port alike (user report 2026-12-09)
+    sparse = [[1, 2, 3, 5, 8, 13, 21, 55, 120, 500, 20000], [0.009, 0.05, 0.3, 2, 9, 40, 300, 2500, 19999.99, 20000],
+              [10, 11, 12, 13, 14, 15, 16, 17, 18, 100], [1, 2, 3, 4, 5, 6, 7, 8, 1000, 2000, 5000]]
+    ok_sp, det_sp = True, []
+    for sx in sparse:
+        pyb = padb_bands.auto_bands(sx, tag, 4)
+        jsb = page.evaluate("(a) => PADB_autoBandsJS(a, %s, 4).map(b => [b.lo, b.hi, b.name])" % json.dumps(tag), sx)
+        cnt = [sum(1 for x in sx if x >= b["lo"] and (x < b["hi"] or b is pyb[-1] and x <= b["hi"])) for b in pyb]
+        good = same_bands(jsb, pyb) and all(c >= 2 for c in cnt) and pyb[0]["lo"] == min(sx) and pyb[-1]["hi"] == max(sx)
+        ok_sp = ok_sp and good
+        det_sp.append((sx[:3], cnt, [(b["lo"], b["hi"]) for b in pyb], [(g[0], g[1]) for g in jsb]))
+    check("TR-ZOOM[%s]: on sparse / filtered x no Auto Zoom Band holds a single point (it joins its lower neighbour), page == Python, ends kept" % tag,
+          ok_sp, str(det_sp)[:400])
+    # LOWER-EDGE TRIM (zoom bands only): the stepped window starts at the band's FIRST data point, named bands keep their edge
+    seg_chk = page.evaluate("""() => {
+        var xs = FREQ_VALS, out = [];
+        PADB_bandSegs('zoom').forEach(function(s, k){
+          var b = ZOOM_BANDS.filter(function(z){ return z.name === s.name; })[0];
+          var inb = xs.filter(function(x){ return x >= b.lo && x <= b.hi; });
+          out.push([s.lo, Math.min.apply(null, inb), b.lo]);
+        });
+        return out; }""")
+    check("TR-ZOOM[%s]: stepping into an Auto Zoom Band starts its window at the band's first data point (no empty run below it)" % tag,
+          len(seg_chk) >= 3 and all(abs(a - b) <= 1e-9 * max(1, abs(b)) for a, b, _c in seg_chk)
+          and any(b > c for _a, b, c in seg_chk), seg_chk)
     nbtn = page.evaluate("() => document.querySelectorAll('.padb_zoom_btn').length")
     check("TR-ZOOM[%s]: one button per Auto Zoom Band, labelled as this plot only" % tag,
           nbtn == len(exp_z) and "this plot only" in page.evaluate("() => document.getElementById('padb_zoom_btns').textContent"), nbtn)
@@ -855,6 +895,34 @@ def check_unc_browser(B, br):
     check("TR-UNC[%s]: the scatter CSV / table code names the stored uncertainty too" % tag,
           sc.evaluate("() => typeof saveCSV === 'function' && saveCSV.toString().indexOf('M.U.+DEnv+GB as stored') > 0 && updateScatterTable.toString().indexOf('M.U.+DEnv+GB as stored') > 0"))
     sc.close()
+    # TR-LEGEND on the SUMMARY view (it has its own Inside/Right/Below/Hidden control): Below must make room for a busy legend, not ride over the x-axis
+    sm = [p for p in B["res"].glob("*_summary.html") if not p.name.endswith("_stat_summary.html")]
+    if sm:
+        sp = br.new_page()
+        sp.goto(sm[0].as_uri())
+        sp.wait_for_function("() => document.getElementById('plot') && document.getElementById('plot').data && document.getElementById('sum_legend_pos')", timeout=60000)
+        sp.wait_for_timeout(600)
+        sp.evaluate("() => { document.getElementById('sum_legend_pos').value = 'below'; update(); }")
+        sp.wait_for_timeout(900)
+        sbusy = sp.evaluate("""async () => { var gd = document.getElementById('plot'); var d = gd.data.slice(0, 2);
+            for (var i = 0; i < 400; i++) d.push({type:'scatter', x:[null], y:[null], mode:'markers', showlegend:true,
+                name:'Carrier Frequency: ' + (100+i) + ' MHz  Power Level: -' + i + ' dBm  Mode: Normal'});
+            await Plotly.react(gd, d, gd.layout); await new Promise(function(r){ setTimeout(r, 1500); });
+            var nt = document.getElementById('padb_leg_note');
+            return {hidden: gd.layout.showlegend === false, note: !!(nt && nt.style.display === 'block' && /Legend hidden/.test(nt.textContent)), mb: gd.layout.margin.b}; }""")
+        smid = sp.evaluate("""async () => { var gd = document.getElementById('plot'); var d = gd.data.slice(0, 2);
+            for (var i = 0; i < 12; i++) d.push({type:'scatter', x:[null], y:[null], mode:'markers', showlegend:true,
+                name:'Carrier Frequency: ' + (100+i) + ' MHz  Power Level: -' + i + ' dBm  Mode: Normal'});
+            var lay = JSON.parse(JSON.stringify(gd.layout)); lay.showlegend = true; lay.height = 580; lay.margin = {l:60, r:30, t:60, b:60};
+            await Plotly.react(gd, d, lay); await new Promise(function(r){ setTimeout(r, 1500); });
+            var lg = gd.querySelector('.legend'); if (!lg) return null;
+            var bot = 0; gd.querySelectorAll('.xtick text, .xtitle').forEach(function(e){ bot = Math.max(bot, e.getBoundingClientRect().bottom); });
+            return {legTop: lg.getBoundingClientRect().top, axisBottom: bot, legBottom: lg.getBoundingClientRect().bottom, plotBottom: gd.getBoundingClientRect().bottom}; }""")
+        check("TR-LEGEND[%s]: summary view, a busy legend Below grows the figure and does not overlap the x-axis labels" % tag,
+              smid is not None and smid["legTop"] >= smid["axisBottom"] - 1 and smid["legBottom"] <= smid["plotBottom"] + 1, smid)
+        check("TR-LEGEND[%s]: summary view, a legend too tall to fit Below (400 entries) is taken off with a note, not drawn over the plot" % tag,
+              sbusy is not None and sbusy.get("hidden") is True and sbusy.get("note"), sbusy)
+        sp.close()
     pg = br.new_page()
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.goto([p for p in B["res"].glob("*_stat_summary.html")][0].as_uri())

@@ -35,6 +35,8 @@ Double-click `webapp\Start_web.bat`, then open http://127.0.0.1:5000. It frees p
   2. Choose which plots to generate. Every applicable view starts ticked.
   3. Click **Generate Plot Jobs**. Leave "Run the plots now" ticked to queue them straight away.
 
+  4. If a plot is not what you expect (wrong x-axis, a condition that should not be a filter), tick its row and press **Data setup**, choose, **Apply**, then **Rebuild plots now**. The choice is remembered. Details: `PADBLOADER_WITH_PADB_TOOLS.md` section 5.1.1.
+
 ## 4. Generate a job (panel 2, pods only)
 
 Pick **Interactive** (the default, full plot set) or **Simple** (native PADB PNG/PDF only). Give a **Folder name** or a **Share path**. Publishing is off unless you give one. Click **Generate Job**. The jobs appear in the Jobs table.
@@ -51,13 +53,16 @@ See `Interactive_Plots_User_Guide.md`. In short:
 
 - Filters and **Segment by** narrow the data. Plot, tables and filters always show the same population.
 - Pass/fail is judged against each point's own limit.
+- Padbloader data with an inner and an outer loop gets a **Step by condition** bar: one value of a condition at a time (the outer loop is preselected), within the slice you have selected.
+- Plot pages opened from the web app have a **Change x-axis / data setup** button (bottom right) that opens Data setup for that job.
 - A page too big for a browser gets the parquet viewer instead, via the **Open in viewer** button on the index.
 
 ## 7. Optional next steps
 
 | Want to | Use |
 |---|---|
-| Compare two sites or datasets | Panel 3, **Compare two datasets** |
+| Compare two sites from two extracted files | Panel 3a, **Compare sites (two extracted files)** |
+| Compare the sites already inside one padbloader parquet | Tick **Treat sites as a compare** in panel 1 when you drop it |
 | Judge a spec: yield, capability, drift, suggested limits | Panel 3b, **Spec assessment** (`Spec_Assessment_Guide.md`) |
 | Sign-off bundle, cleaned data, normality, pre-test points, rolled-up yield | Panel 3c, **Assessment tools** |
 | Watch PadbLoader's scheduled files automatically | **PadbLoader watcher** panel |

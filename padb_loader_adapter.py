@@ -818,6 +818,55 @@ def apply_setup(jobs_dir, parquet, algorithm, st, out_dir, publish_to=None, view
                    slice_={"algorithms": [algorithm]})
 
 
+def detect_sites(parquet):
+    """The distinct sites a padbloader file carries (its `r_site` run attribute, the value the pages show as `Site:`), sorted.
+    [] when the column is absent or the file cannot be read -- never raises (it only offers a choice)."""
+    try:
+        import duckdb
+        con = duckdb.connect()
+        try:
+            cols = [r[0] for r in con.execute("describe select * from read_parquet(?)", [str(parquet)]).fetchall()]
+            if "r_site" not in cols:
+                return []
+            # the pages' Site check keys on a Group key named exactly "Site"; the key is the file's own label for r_site
+            # (padbloader labels it "Site"). Any other label would make primary_site match nothing, so do not offer it.
+            import pyarrow.parquet as _pq
+            md = _pq.read_schema(str(parquet)).metadata or {}
+            if (md.get(b"label.r_site") or b"").decode("utf-8", "replace").strip() != "Site":
+                return []
+            rows = con.execute("select distinct r_site from read_parquet(?) where r_site is not null", [str(parquet)]).fetchall()
+        finally:
+            con.close()
+        return sorted({str(r[0]).strip() for r in rows if str(r[0]).strip()})
+    except Exception:  # noqa: BLE001 -- advice only
+        return []
+
+
+def set_primary_site(parquet, made, site):
+    """Opt-in cross-site compare for a file that already carries several sites in one dataset: write `primary_site` (the reference
+    population of the Site Population Check) into the job files just made. Needs >= 2 sites in the file and `site` among them
+    (ValueError otherwise, nothing written). A job file that was kept (status 'exists') is NOT edited. Returns the job paths changed.
+    No data is merged or rebuilt: the Site dimension is already in every row's Group."""
+    sites = detect_sites(parquet)
+    if len(sites) < 2:
+        raise ValueError("this file carries %d site(s); a cross-site compare needs at least 2" % len(sites))
+    if site not in sites:
+        raise ValueError("primary site %r is not in this file (sites: %s)" % (site, ", ".join(sites)))
+    changed = []
+    for r in made:
+        if r.get("status") == "exists" or not os.path.exists(r["job_path"]):
+            continue
+        with open(r["job_path"], encoding="utf-8") as fh:
+            job = json.load(fh)
+        job["primary_site"] = site
+        tmp = r["job_path"] + ".tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(job, fh, indent=2)
+        os.replace(tmp, r["job_path"])
+        changed.append(r["job_path"])
+    return changed
+
+
 def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
             publish_to=None, use_runtime=True, algorithms=None, fmt="parquet",
             force=False, log=print, combine_results=True, views=None, stream="auto", slice_=None):
@@ -1093,6 +1142,10 @@ def main():
     ap.add_argument("--list", action="store_true", help="list the algorithms and exit")
     ap.add_argument("--stream", choices=("auto", "always", "off"), default="auto",
                     help="auto (default): convert in memory when the file fits, else stream it a slice of rows at a time")
+    ap.add_argument("--primary-site", default=None, metavar="SITE",
+                    help="opt-in cross-site compare: the file's sites are already in one dataset; this names the reference site "
+                         "(writes primary_site into each new job, which switches on the Site Population Check). See --sites.")
+    ap.add_argument("--sites", action="store_true", help="list the sites in the file and exit")
     ap.add_argument("--server", default=None, help="convert only rows whose server contains one of these (comma list), e.g. SR")
     ap.add_argument("--serials", default=None, help="convert only these serials: a count N (the first N, sorted) or a comma list")
     ap.add_argument("--steps", default=None, help="convert only these test steps (comma list), e.g. Room,55.0 Deg C")
@@ -1109,6 +1162,12 @@ def main():
         ap.error("not a recognised parquet (neither padbloader long format nor PADB scatter columns)")
     if kind == "padb":
         return _cli_padb(a)       # padb-tools' own parquet: no conversion, job points at it in place
+    if a.sites:
+        s = detect_sites(a.parquet)
+        print("sites: %s" % (", ".join(s) if s else "(none found)"))
+        return 0
+    if a.primary_site and kind == "padbloader" and len(detect_sites(a.parquet)) < 2:
+        ap.error("--primary-site needs a file with at least 2 sites (this one has %d)" % len(detect_sites(a.parquet)))
     if a.list:
         for r in list_algorithms(a.parquet, a.x_col):
             print("%s: %d rows, units=%s, limits=%s, x=%s (%d values%s)" % (
@@ -1141,6 +1200,11 @@ def main():
                    not a.no_run_datetime, None, a.format, a.force, combine_results=not a.split_results,
                    views=[v.strip() for v in a.views.split(",") if v.strip()] if a.views else None,
                    stream=a.stream, slice_=sl or None)
+    if a.primary_site:
+        try:
+            set_primary_site(a.parquet, made, a.primary_site)
+        except ValueError as exc:
+            ap.error(str(exc))
     for r in made:
         if r["status"] == "exists":
             print("%s: skipped -- %s" % (r["algorithm"], r["note"]))

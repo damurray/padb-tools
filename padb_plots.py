@@ -4286,7 +4286,16 @@ function PADB_lockSave(){ if(!_padbLockReg){return;} var o=_padbLockReg.read()||
 var _padbLockApplying=false;
 function PADB_lockApply(){ var o=PADB_lockGet(); if(!o||!_padbLockReg) return null;
   _padbLockApplying=true; var rep; try{ rep=_padbLockReg.apply(o)||{}; }finally{ _padbLockApplying=false; }
-  rep.applied2=true; PADB_lockRenderBar(rep); return rep; }
+  rep.applied2=true; PADB_lockRenderBar(rep);
+  /* A slow page defers the user-triggered update() behind the "Updating plot" chip (_BUSYUPD_JS), so it runs AFTER this function and its
+     PADB_lockMarkUnapplied would flip the badge back to "not applied" (reported 2026-12-09: Full range, then Apply, bar stayed grey).
+     Keep the apply flag up until that deferred run has finished, then show the applied badge again. */
+  if(typeof _padbUpdDeferring!=='undefined'&&_padbUpdDeferring){
+    _padbLockApplying=true; var _n=0;
+    (function wait(){ if(_padbUpdDeferring&&_n++<600){ requestAnimationFrame(wait); return; }
+      _padbLockApplying=false; PADB_lockRenderBar(rep); })();
+  }
+  return rep; }
 /* The "applied N" badge is stale once the view's filters change away from the lock -- most
    visibly after Reset / "Show all data", which discards the filters but leaves the lock
    SAVED (David 2026-09-28: bar kept saying "applied 2" after Show-all). update() calls this
@@ -4650,6 +4659,18 @@ function PADB_autoBandsJS(xs,unit,target){
   var e2=[lo]; for(i=1;i<edges.length-1;i++) e2.push(PADB_roundSig(edges[i],2)); e2.push(hi);
   var clean=[e2[0]]; for(i=1;i<e2.length;i++){ if(e2[i]>clean[clean.length-1]) clean.push(e2[i]); }
   if(clean.length<2) clean=[lo,hi];
+  /* merge a band holding fewer than 2 distinct x into its LOWER neighbour (the first into the next): an even split knows nothing about where
+     the data is, so a sparse / filtered sweep left one point (say 20 GHz) alone in a band. Port of padb_bands._merge_thin. */
+  while(clean.length>2){
+    var nb=clean.length-1, hit=-1, bi, k;
+    for(bi=0;bi<nb&&hit<0;bi++){
+      var c=0, a0=clean[bi], b0=clean[bi+1];
+      for(k=0;k<xs.length;k++){ var xv=xs[k]; if(xv>=a0&&(xv<b0||(bi===nb-1&&xv<=b0))) c++; }
+      if(c<2) hit=bi;
+    }
+    if(hit<0) break;
+    clean.splice(hit===0?1:hit,1);
+  }
   var u=unit?(' '+unit):'', out=[];
   for(i=0;i<clean.length-1;i++) out.push({name:'Band '+(i+1)+' ('+PADB_fmtEdge(clean[i])+'-'+PADB_fmtEdge(clean[i+1])+u+')',lo:clean[i],hi:clean[i+1]});
   return out;
@@ -4696,10 +4717,12 @@ function PADB_bandSegs(key){
     var blo=Number(b.lo), bhi=Number(b.hi), closed=(bhi===topHi);
     var lo=Math.max(blo,xmin), hi=Math.min(bhi,xmax);
     if(xs){
-      var last=-Infinity, any=false;
-      for(var i=0;i<xs.length;i++){ var x=xs[i]; if(x>=blo&&(closed?x<=bhi:x<bhi)){ any=true; if(x>last) last=x; } }
+      var last=-Infinity, first=Infinity, any=false;
+      for(var i=0;i<xs.length;i++){ var x=xs[i]; if(x>=blo&&(closed?x<=bhi:x<bhi)){ any=true; if(x>last) last=x; if(x<first) first=x; } }
       if(!any) return;
       if(!closed) hi=Math.min(hi,last);
+      /* Auto Zoom Bands only: the window also STARTS at the band's first data point (no empty run before it). Named bands keep their edge. */
+      if(key==='zoom') lo=Math.max(lo,first);
     }
     if(!(isFinite(lo)&&isFinite(hi)&&hi>=lo)) return;
     out.push({lo:lo,hi:hi,name:String(b.name||''),hiValue:null,loValue:null});
@@ -4875,6 +4898,9 @@ var PADB_LEG_KEY='padb_legend_pos';
    says Below). The shared choice stays remembered for the views that use it. */
 function PADB_ownLegendControl(){ return !!document.getElementById('sum_legend_pos'); }
 function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='below'?'below':'right'; }catch(e){ return 'right'; } }
+/* 'below' for the page's CURRENT choice: the summary view's own dropdown, else the shared remembered one. */
+function PADB_legendBelow(){ var o=document.getElementById('sum_legend_pos'); return o?(o.value==='below'):(PADB_legendPos()==='below'); }
+var PADB_LEG_MAXPX=320;  /* a legend taller than this (thousands of traces) is capped; the rest is reached by scrolling it */
 (function(){
   if(typeof Plotly==='undefined'||Plotly._padbLeg) return; Plotly._padbLeg=true;
   ['newPlot','react'].forEach(function(fn){
@@ -4882,15 +4908,18 @@ function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='bel
     Plotly[fn]=function(gd,data,layout,config){
       try{
         var el=(typeof gd==='string')?document.getElementById(gd):gd;
-        if(el&&(el.id==='plot'||el.id==='kde_plot')&&PADB_legendPos()==='below'&&!PADB_ownLegendControl()){
+        if(el&&(el.id==='plot'||el.id==='kde_plot')&&PADB_legendBelow()){
           layout=layout||{};
+          var _own=PADB_ownLegendControl(), _h0=layout.height||null, _b0=(layout.margin&&layout.margin.b)||0;
           var n=0; (data||[]).forEach(function(tr){ if(tr&&tr.showlegend!==false&&tr.name) n++; });
           var w=Math.max(300,el.clientWidth||900), rows=Math.max(1,Math.ceil(n*175/w));
-          var legH=Math.min(Math.round(0.45*(el.clientHeight||500)), rows*20+16);
+          var legH=Math.min(_own?PADB_LEG_MAXPX:Math.round(0.45*(el.clientHeight||500)), rows*20+16);
           layout.legend=Object.assign({},layout.legend||{},{orientation:'h',xref:'container',yref:'container',x:0,y:0,xanchor:'left',yanchor:'bottom',
             font:Object.assign({size:11},(layout.legend||{}).font||{})});
           layout.margin=Object.assign({},layout.margin||{});
           layout.margin.b=Math.max(layout.margin.b||0,legH+50);
+          /* the summary view's fixed-height figure: add the extra legend room to the figure so the plot area keeps its size */
+          if(_own&&_h0) layout.height=_h0+Math.max(0,layout.margin.b-_b0);
           layout.margin.r=Math.min(layout.margin.r||80,60);
           layout.showlegend=(layout.showlegend===false)?false:true;
         }
@@ -4900,12 +4929,24 @@ function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='bel
          title and tick labels. Once drawn, read the legend's real height and, if it needs more, grow the bottom margin to fit (once per draw). */
       try{
         var el2=(typeof gd==='string')?document.getElementById(gd):gd;
-        if(el2&&(el2.id==='plot'||el2.id==='kde_plot')&&PADB_legendPos()==='below'&&!PADB_ownLegendControl()&&res&&res.then){
+        if(el2&&(el2.id==='plot'||el2.id==='kde_plot')&&PADB_legendBelow()&&res&&res.then){
           res.then(function(){ try{
             var fl=el2._fullLayout, lh=fl&&fl.legend&&fl.legend._height;
             if(!lh) return;
-            var need=Math.min(Math.round(0.6*(el2.clientHeight||500)), Math.ceil(lh)+50), have=(fl.margin&&fl.margin.b)||0;
-            if(need>have+4 && el2._padbLegFix!==need){ el2._padbLegFix=need; Plotly.relayout(el2,{'margin.b':need}); }
+            var own=PADB_ownLegendControl();
+            var nt=document.getElementById('padb_leg_note'); if(nt) nt.style.display='none';
+            if(own&&Math.ceil(lh)>PADB_LEG_MAXPX+20){
+              /* Plotly cannot scroll a horizontal legend inside a fixed band: a legend this tall (thousands of traces) would run over the
+                 x-axis and the plot. Say so and take it off, rather than draw it on top of the data; Right / Inside still list it. */
+              if(!nt){ nt=document.createElement('div'); nt.id='padb_leg_note'; nt.style.cssText='font:12px system-ui,Segoe UI,sans-serif;color:#a60;padding:2px 10px';
+                el2.parentNode.insertBefore(nt,el2.nextSibling); }
+              nt.textContent='Legend hidden: its '+(el2.data||[]).filter(function(t){return t&&t.showlegend!==false&&t.name;}).length+' entries do not fit below the plot. Choose Right of plot or Inside plot to see it, or narrow the filters.';
+              nt.style.display='block';
+              el2._padbLegFix=null; Plotly.relayout(el2,{showlegend:false,'margin.b':60,height:(fl.height||520)-((fl.margin&&fl.margin.b)||60)+60});
+              return;
+            }
+            var need=Math.min(own?PADB_LEG_MAXPX+50:Math.round(0.6*(el2.clientHeight||500)), Math.ceil(lh)+50), have=(fl.margin&&fl.margin.b)||0;
+            if(need>have+4 && el2._padbLegFix!==need){ el2._padbLegFix=need; var up={'margin.b':need}; if(own) up.height=(fl.height||520)+(need-have); Plotly.relayout(el2,up); }
           }catch(e){} });
         }
       }catch(e){}
