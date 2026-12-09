@@ -1086,6 +1086,16 @@ function buildJobRow(job, groupId, visible) {
     bandsBtn.style.display = "none";
     bandsBtn.className = "bands-job-btn";
     nameCell.insertBefore(bandsBtn, nameCell.firstChild);
+    if (job.has_setup) {
+      const setupBtn = document.createElement("button");
+      setupBtn.textContent = "Data setup";
+      setupBtn.title = "Choose the result (datum), the swept x-axis and which conditions are filters for this padbloader job, then regenerate it. Your choice is remembered.";
+      setupBtn.addEventListener("click", () => openJobSetup(job.path));
+      setupBtn.style.marginRight = "6px";
+      setupBtn.style.display = "none";
+      setupBtn.className = "setup-job-btn";
+      nameCell.insertBefore(setupBtn, nameCell.firstChild);
+    }
   }
   nameCell.insertBefore(editBtn, nameCell.firstChild);
   return tr;
@@ -1176,6 +1186,8 @@ function syncEditButtons() {
     if (btn) btn.style.display = cb && cb.checked ? "" : "none";
     const bbtn = tr.querySelector(".bands-job-btn");
     if (bbtn) bbtn.style.display = cb && cb.checked ? "" : "none";
+    const sbtn = tr.querySelector(".setup-job-btn");
+    if (sbtn) sbtn.style.display = cb && cb.checked ? "" : "none";
   }
 }
 
@@ -2119,6 +2131,98 @@ _jb("jobBandsRebuild").addEventListener("click", async () => {
   const data = await res.json();
   if (!res.ok) { _jb("jobBandsErr").textContent = "Rebuild failed: " + (data.error || res.status); return; }
   _jb("jobBandsModal").style.display = "none";
+  for (const jobId of data.job_ids) startPolling(jobId);
+  if (data.job_ids.length) scrollJobStatusIntoView(data.job_ids[0]);
+});
+
+
+// ---- Data setup (padbloader plot jobs): result / swept x / conditions, applied by regenerating that one job ----
+let jobSetupPath = null;
+const _js = (id) => document.getElementById(id);
+function _jsRadio(name, value, checked, text, note) {
+  const l = document.createElement("label");
+  l.style.display = "block";
+  const r = document.createElement("input");
+  r.type = "radio"; r.name = name; r.value = value; r.checked = !!checked;
+  l.appendChild(r);
+  l.appendChild(document.createTextNode(" " + text));
+  if (note) { const n = document.createElement("span"); n.style.color = "#666"; n.textContent = "  " + note; l.appendChild(n); }
+  return l;
+}
+function _jsRead() {
+  const x = document.querySelector('input[name="jsX"]:checked');
+  const r = document.querySelector('input[name="jsRes"]:checked');
+  const drop = [...document.querySelectorAll(".js-cond")].filter(c => !c.checked && !c.disabled).map(c => c.value);
+  return { x_col: x ? x.value : "", result_default: r ? r.value : "", drop_keys: drop };
+}
+async function openJobSetup(path) {
+  let res, data;
+  try {
+    res = await fetch("/api/job-setup?path=" + encodeURIComponent(path));
+    data = await res.json();
+  } catch (e) {
+    alert("Cannot open Data setup: the webapp server did not answer. If you just updated the tool, restart the webapp (Start_web.bat).");
+    return;
+  }
+  if (!res.ok) { alert("Data setup: " + data.error); return; }
+  jobSetupPath = data.path;
+  _js("jobSetupTitle").textContent = "Data setup -- " + data.algorithm;
+  const resBox = _js("jobSetupResults"); resBox.innerHTML = "";
+  for (const r of data.results) {
+    resBox.appendChild(_jsRadio("jsRes", r.label, r.default, r.label + "  (" + r.rows.toLocaleString() + " rows)",
+      r.detected_default ? "[detected main result]" : ""));
+  }
+  _js("jobSetupResWrap").style.display = data.results.length > 1 ? "" : "none";
+  const xBox = _js("jobSetupX"); xBox.innerHTML = "";
+  if (data.no_x_detected) {
+    const w = document.createElement("div"); w.style.color = "#a60";
+    w.textContent = "No clear swept x was detected, so this job is a histogram. Pick the real x axis below if there is one.";
+    xBox.appendChild(w);
+  }
+  for (const x of data.x) {
+    xBox.appendChild(_jsRadio("jsX", x.col, x.used, x.label + "  (" + x.distinct + " values)", x.detected ? "[detected]" : ""));
+  }
+  const cBox = _js("jobSetupConds"); cBox.innerHTML = "";
+  for (const c of data.conditions) {
+    const l = document.createElement("label"); l.style.display = "block";
+    const k = document.createElement("input"); k.type = "checkbox"; k.className = "js-cond"; k.value = c.col; k.checked = c.in_group;
+    k.disabled = !!c.too_many;
+    l.appendChild(k);
+    l.appendChild(document.createTextNode(" " + c.label + "  (" + c.distinct + " values)" + (c.too_many ? "  [too many values to be a filter]" : "")));
+    cBox.appendChild(l);
+  }
+  _js("jobSetupErr").textContent = ""; _js("jobSetupOk").textContent = "";
+  _js("jobSetupRebuild").style.display = "none";
+  let note = "Source: " + data.source + ". ";
+  if (Object.keys(data.saved || {}).length) note += "A saved setup is in effect. ";
+  if (data.shared_with && data.shared_with.length) note += "Other job(s) share this results folder (" + data.shared_with.slice(0, 3).join(", ") + "). ";
+  if (data.active) note += "This job is queued/running -- Apply is blocked until it finishes. ";
+  note += "Apply regenerates only this job's data file and job file (a .bak copy of the job is kept) and remembers your choice for later conversions; then rebuild the plots.";
+  _js("jobSetupNote").textContent = note;
+  _js("jobSetupModal").style.display = "";
+}
+async function _jsApply(setup) {
+  _js("jobSetupErr").textContent = ""; _js("jobSetupOk").textContent = "Working ...";
+  const res = await fetch("/api/job-setup", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: jobSetupPath, setup: setup }),
+  });
+  const data = await res.json();
+  if (!res.ok) { _js("jobSetupOk").textContent = ""; _js("jobSetupErr").textContent = data.error || ("HTTP " + res.status); return; }
+  _js("jobSetupOk").textContent = "Applied and remembered. Rebuild the plots to see it.";
+  _js("jobSetupRebuild").style.display = "";
+}
+_js("jobSetupClose").addEventListener("click", () => { _js("jobSetupModal").style.display = "none"; });
+_js("jobSetupApply").addEventListener("click", () => _jsApply(_jsRead()));
+_js("jobSetupReset").addEventListener("click", () => _jsApply({}));
+_js("jobSetupRebuild").addEventListener("click", async () => {
+  const res = await fetch("/api/execute-job", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths: [jobSetupPath], dry_run: false, publish: false }),
+  });
+  const data = await res.json();
+  if (!res.ok) { _js("jobSetupErr").textContent = "Rebuild failed: " + (data.error || res.status); return; }
+  _js("jobSetupModal").style.display = "none";
   for (const jobId of data.job_ids) startPolling(jobId);
   if (data.job_ids.length) scrollJobStatusIntoView(data.job_ids[0]);
 });

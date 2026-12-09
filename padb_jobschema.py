@@ -64,6 +64,7 @@ SCHEMA = {
     "csv_path": F("str", "plot", "source", "The PADB scatter CSV to plot."),
     "parquet_path": F("str", "plot", "source", "A parquet with the same columns as the CSV (or a padb-tools sidecar)."),
     "analytic": F("str", "plot", "source", "Analytic name (used to name outputs and match CSVs)."),
+    "padbloader_source": F("dict", "plot", "source", "{path, algorithm} of the padbloader parquet this job was converted from (the Data setup panel regenerates from it).", item_types=("str",)),
     "compare_csv": F("dict", "plot", "source", "{site name: csv path} -- a cross-site comparison.", item_types=("str",)),
     "primary_site": F("str", "plot", "source", "The reference site of a cross-site comparison."),
     "env_coverage_csv": F("str", "plot", "source", "A Type=60 environmental CSV for the env_coverage view."),

@@ -387,6 +387,7 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
     src = _Src(parquet, tmp_dir=os.path.join(out_dir, ".duckdb_tmp"))
     writers = {}
     made = []
+    setup_all = ad.load_setup(jobs_dir)
     try:
         sl, serial_list, step_raw = _resolve_slice(src, algorithms, algo_filter, slice_)
         where, params = _filters(src, algorithms, algo_filter, sl, serial_list, step_raw)
@@ -417,8 +418,11 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
                              "data_path": None, "job_path": jp, "wide": None,
                              "note": "job file exists (use force/--force to overwrite)"})
                 continue
-            P = _primitives(src, gsql, gparams, where, params, x_col, where, params)
-            F = ad._facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log)
+            _st = setup_all.get(str(algo)) or None
+            _xe = x_col or (_st or {}).get("x_col")
+            P = _primitives(src, gsql, gparams, where, params, _xe, where, params)
+            F = ad._facts_from_primitives(P, algo, combine_results, _xe, lab, unit, log, _st)
+            F["_src"] = os.path.abspath(parquet)
             if ad.timing_only(F) and not algorithms and not algo_filter:
                 log("  skipped %s: it holds only its own run time (Duration), not a measurement" % algo)
                 continue

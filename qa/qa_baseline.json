@@ -267,6 +267,10 @@
     "qa_jobs_table": {
       "passed": 62,
       "failed": 0
+    },
+    "qa_loader_setup": {
+      "passed": 38,
+      "failed": 0
     }
   }
 }

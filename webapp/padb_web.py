@@ -2031,6 +2031,7 @@ def list_jobs():
             "pod": cfg.get("pod", ""),
             "kind": kind,
             "is_compare": bool(cfg.get("compare_csv")),
+            "has_setup": isinstance(cfg.get("padbloader_source"), dict),
             "index_path": index_path,
             "index_url": _result_url(index_path),
             "last_run": last_run,
@@ -2399,6 +2400,96 @@ def save_job_bands():
     os.replace(tmp, target)
     return jsonify(ok=True, file=str(target), backup=str(backup) if backup else None, bands=clean,
                    shared_with=_jobs_sharing_results(p, d))
+
+
+# ---- Data setup: choose the result (datum), the swept x column and which conditions are in the Group for a padbloader job,
+# then regenerate that ONE job from its source parquet.  The choice is remembered (padbloader_setup.json in the Data folder)
+# and applied on every later conversion of that algorithm; "Back to detected" forgets it.  Nothing is saved/changed unless
+# the person presses Apply, so the detected defaults keep working untouched.
+def _job_setup_ctx(raw: str):
+    p = _editable_job_path(raw)
+    if p is None:
+        return None, None, None, "not an editable job file"
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, None, None, "the job file could not be read"
+    src = cfg.get("padbloader_source") if isinstance(cfg, dict) else None
+    if _job_kind(cfg) != "plot" or not isinstance(src, dict) or not src.get("path") or not src.get("algorithm"):
+        return None, None, None, ("this job does not record its padbloader source (it was made before the Data setup existed): "
+                                  "drop the parquet on the web app and Generate Plot Jobs once, then Setup is available")
+    if not Path(src["path"]).is_file():
+        return None, None, None, "the source parquet is no longer there: " + str(src["path"])
+    return p, cfg, src, None
+
+
+@app.route("/api/job-setup")
+def get_job_setup():
+    p, cfg, src, err = _job_setup_ctx(request.args.get("path", ""))
+    if err:
+        return jsonify(error=err), 400
+    try:
+        opts = padb_loader_adapter.setup_options(src["path"], src["algorithm"], str(DATA_DIR))
+    except Exception as e:  # noqa: BLE001 -- shown to the person
+        return jsonify(error=str(e)), 400
+    shared = _jobs_sharing_results(p, (p.parent / cfg["results_dir"]).resolve()) if cfg.get("results_dir") else []
+    return jsonify(ok=True, path=str(p), source=src["path"], active=_job_is_active(p), shared_with=shared, **opts)
+
+
+@app.route("/api/job-setup", methods=["POST"])
+def save_job_setup():
+    body = request.get_json(force=True) or {}
+    p, cfg, src, err = _job_setup_ctx(body.get("path", ""))
+    if err:
+        return jsonify(error=err), 400
+    if _job_is_active(p):
+        return jsonify(error="This job is queued or running -- wait for it to finish before applying."), 409
+    st = body.get("setup")
+    if st is not None and not isinstance(st, dict):
+        return jsonify(error="setup must be an object"), 400
+    st = st or {}
+    try:
+        opts = padb_loader_adapter.setup_options(src["path"], src["algorithm"], str(DATA_DIR))
+    except Exception as e:  # noqa: BLE001
+        return jsonify(error=str(e)), 400
+    xs = {x["col"] for x in opts["x"]}
+    rs = {r["label"] for r in opts["results"]} | {r["name"] for r in opts["results"]}
+    cs = {c["col"] for c in opts["conditions"]}
+    if st.get("x_col") and st["x_col"] not in xs:
+        return jsonify(error="x_col %r is not a swept-x candidate of this algorithm" % st["x_col"]), 400
+    if st.get("result_default") and st["result_default"] not in rs:
+        return jsonify(error="unknown result %r" % st["result_default"]), 400
+    bad = [k for k in (st.get("drop_keys") or []) if k not in cs]
+    if bad:
+        return jsonify(error="unknown condition(s): " + ", ".join(map(str, bad))), 400
+    if st.get("result_default"):                       # the setup stores the datum name; the label is only for display
+        st["result_default"] = next((r["name"] for r in opts["results"] if st["result_default"] in (r["label"], r["name"])),
+                                    st["result_default"])
+    # a timestamped copy of the job first, then regenerate only this algorithm (exact name) in place
+    stamp = datetime.now()
+    backup = p.with_name(p.name + ".bak_" + stamp.strftime("%Y%m%d_%H%M%S"))
+    while backup.exists():
+        stamp = stamp + timedelta(seconds=1)
+        backup = p.with_name(p.name + ".bak_" + stamp.strftime("%Y%m%d_%H%M%S"))
+    shutil.copy2(p, backup)
+    _prune_job_backups(p)
+    data_path = cfg.get("parquet_path") or cfg.get("csv_path") or ""
+    out_dir = str(Path(data_path).parent.parent) if data_path else str(DATA_DIR / (Path(src["path"]).stem + "_results"))
+    views = cfg.get("views")
+    if not views or views == ["histogram"]:
+        views = None                                   # let the new x decide (swept -> the usual views, none -> histogram)
+    lines: list[str] = []
+    try:
+        made = padb_loader_adapter.apply_setup(str(DATA_DIR), src["path"], src["algorithm"], st, out_dir,
+                                               publish_to=cfg.get("publish_to"), views=views, log=lines.append)
+    except Exception as e:  # noqa: BLE001
+        shutil.copy2(backup, p)                       # put the job back exactly as it was
+        return jsonify(error="regeneration failed (the job was restored): %s" % e), 500
+    mine = [m for m in made if m.get("job_path") and Path(m["job_path"]).resolve() == p.resolve()]
+    if not mine:
+        shutil.copy2(backup, p)
+        return jsonify(error="regeneration did not produce this job (restored); log: " + " | ".join(map(str, lines))[-400:]), 500
+    return jsonify(ok=True, backup=str(backup), setup=st, log=[str(x) for x in lines][-12:])
 
 
 MAX_JOB_BACKUPS = 20  # per job; oldest are deleted after each save

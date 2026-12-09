@@ -601,3 +601,9 @@ Profiled a real 965k-row, 7,662-offset phase-noise build with py-spy; the time w
 - Parquet viewer: `/api/meta` returns `result_default` (from `padb_viewer_job.json`) and the page opens with only that Result ticked (results in different units were pooled on one axis).
 - Greyed-out band buttons: hover now points to the web app Bands editor.
 - Pinned by `qa_loader_xrank` XR-LIMUNITS (37).
+
+## 2026-12-08 (v4.1) -- Data setup: choose result / swept x / conditions, remembered
+- Web app: a ticked padbloader plot job shows **Data setup** (beside Bands): pick the result the plots open on, the swept x column (the detected one is marked) and which conditions are filters/Group; **Apply** regenerates ONLY that algorithm's data + job file (a `.bak` of the job is kept; a failed regeneration restores it byte for byte), then **Rebuild plots now**. **Back to detected** forgets it.
+- The choice is remembered in `padbloader_setup.json` (Data folder, `{algorithm: {x_col, result_default, drop_keys}}`) and applied by every later conversion of that algorithm (both engines, via `_facts_from_primitives(..., setup)`). No file / empty entry = exactly the detected output (pinned: identical data in both engines).
+- New job key `padbloader_source` {path, algorithm} (schema group `source`; jobs made before this have none -> Data setup says to regenerate once). `padb_loader_adapter.setup_options` / `apply_setup` / `load_setup` / `save_setup`; routes `GET/POST /api/job-setup`.
+- Pinned by `qa/qa_loader_setup.py` (38, with teeth). Restart `Start_web.bat` after updating.

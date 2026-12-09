@@ -466,6 +466,31 @@
   </div>
 </div>
 
+<div id="jobSetupModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000">
+  <div style="background:#fff;margin:6vh auto;width:min(760px,94vw);border-radius:6px;padding:14px;max-height:88vh;display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b id="jobSetupTitle">Data setup</b>
+      <button id="jobSetupClose" title="Close without applying">&times;</button>
+    </div>
+    <div id="jobSetupNote" style="font-size:12px;color:#a60;margin:6px 0"></div>
+    <div style="overflow:auto;flex:1;min-height:20vh;font-size:13px">
+      <div id="jobSetupResWrap"><b>Result (datum) the plots open on</b> -- the other results stay in the data and can be ticked in the Result filter
+        <div id="jobSetupResults" style="margin:4px 0 10px 8px"></div></div>
+      <div><b>Swept x-axis</b>
+        <div id="jobSetupX" style="margin:4px 0 10px 8px"></div></div>
+      <div><b>Conditions offered as filters / Group by</b> (untick to leave one out)
+        <div id="jobSetupConds" style="margin:4px 0 10px 8px"></div></div>
+    </div>
+    <div id="jobSetupErr" style="color:#b00;font-size:12px;margin:6px 0"></div>
+    <div id="jobSetupOk" style="color:#060;font-size:12px;margin:2px 0"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button id="jobSetupReset" title="Forget the saved choice and go back to what was detected">Back to detected</button>
+      <button id="jobSetupApply" title="Save this choice (remembered for this algorithm) and regenerate this job's data and job file">Apply</button>
+      <button id="jobSetupRebuild" style="display:none" title="Queues this plot job so the HTML pages are rebuilt (no extraction)">Rebuild plots now</button>
+    </div>
+  </div>
+</div>
+
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 <script src="{{ url_for('static', filename='chain.js') }}"></script>
 </body>

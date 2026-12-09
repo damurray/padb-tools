@@ -343,7 +343,34 @@ def _primitives_from_df(g, df_all, x_col):
     return P
 
 
-def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
+SETUP_FILE = "padbloader_setup.json"
+
+
+def load_setup(jobs_dir):
+    """{algorithm: {x_col, result_default, drop_keys}} -- the user's saved data setup (empty = every default as detected)."""
+    try:
+        with open(os.path.join(jobs_dir, SETUP_FILE), encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_setup(jobs_dir, algo, st):
+    """Remember `st` for `algo` (None / {} forgets it, back to the detected defaults). Atomic write."""
+    d = load_setup(jobs_dir)
+    if st:
+        d[str(algo)] = st
+    else:
+        d.pop(str(algo), None)
+    os.makedirs(jobs_dir, exist_ok=True)
+    tmp = os.path.join(jobs_dir, SETUP_FILE + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, indent=2)
+    os.replace(tmp, os.path.join(jobs_dir, SETUP_FILE))
+
+
+def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log, setup=None):
     """Everything the output builder and the job writer need, from the primitives (shared by both paths)."""
     dat_units = P["dat_units"]
     multi = combine_results and len(dat_units) > 1
@@ -363,6 +390,9 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
             _hit = [d for d in dat_units if (re.sub(r"[^a-z0-9]+", " ", d.lower()).split() or [""])[0] in _an]
             if len(_hit) == 1:
                 main = _hit[0]
+        _sd = (setup or {}).get("result_default")
+        if _sd in dat_units:
+            main = _sd                             # the user's choice, saved from the Data setup panel
         F["result_default"] = _rlabel(main)
         # The file attaches ONE limit to every result of an algorithm. It is the main result's limit, so it is carried only
         # to results in the same units (an EVM limit in dB must not judge a Channel Power value in dBm).
@@ -407,6 +437,9 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log):
             continue
         if SETTINGS_REF_RE.search(lab.get(c, c)):
             log("  note: %s dropped from Group (a reference to a settings object, not a setting value)" % c)
+            continue
+        if c in ((setup or {}).get("drop_keys") or ()):
+            log("  note: %s left out of Group (your data setup)" % c)
             continue
         if P["c_stats"][c][1] > MAX_COND_CARD:
             log("  note: %s dropped from Group (%d distinct values > %d)" % (c, P["c_stats"][c][1], MAX_COND_CARD))
@@ -650,6 +683,8 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
     if F.get("x_range"):
         job["description"] += " [x %s..%s]" % (_fmt(F["x_range"][0]), _fmt(F["x_range"][1]))
         job["index_title"] += " [x %s..%s]" % (_fmt(F["x_range"][0]), _fmt(F["x_range"][1]))
+    if F.get("_src"):
+        job["padbloader_source"] = {"path": F["_src"], "algorithm": algo}   # the Data setup panel regenerates from here
     if F["multi"]:
         job["result_default"] = F["result_default"]
         job["description"] += " -- %d results (pick with the Result filter)" % len(F["dat_units"])
@@ -667,6 +702,64 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
             "data_path": data_path, "job_path": jp, "wide": wide,
             "note": (("wide sweep (%d x values) -> views %s" % (F["n_x"], WIDE_VIEWS))
                      if wide and views is None else "") + note_extra}
+
+
+def setup_options(parquet, algorithm, jobs_dir):
+    """What the Data setup panel offers for one algorithm of a padbloader parquet: its results (units, rows, which one is the
+    main/default), the candidate swept x columns (distinct values, which one is used) and the conditions (distinct values,
+    whether each is in the Group) -- each with the detected default and the user's saved choice. Reads only that algorithm."""
+    import padb_sizeguard
+    if not padb_sizeguard.assess(parquet, "convert")["ok"]:
+        raise ValueError("this file is too large for the interactive setup; use the command line (--x-col, --algorithm)")
+    pf = pq.ParquetFile(parquet)
+    lab, unit = _labels(pf.schema_arrow)
+    df = pq.read_table(parquet, filters=[("algorithm", "=", algorithm)]).to_pandas()
+    if df.empty:
+        raise ValueError("no rows for %s" % algorithm)
+    df = _with_datum(df)
+    g = df.dropna(subset=["value"]).copy()
+    saved = load_setup(jobs_dir).get(algorithm) or {}
+    P = _primitives_from_df(g, df, None)
+    log = lambda *_a, **_k: None
+    F0 = _facts_from_primitives(P, algorithm, True, None, lab, unit, log, None)       # the detected defaults
+    Fs = _facts_from_primitives(P, algorithm, True, saved.get("x_col"), lab, unit, log, saved)
+    counts = g["_datum"].value_counts().to_dict()
+    results = []
+    for d, u in P["dat_units"].items():
+        lbl = (F0.get("rlabel") or {}).get(d, d)
+        results.append({"name": d, "label": lbl, "units": u, "rows": int(counts.get(d, 0)),
+                        "detected_default": F0.get("result_default") == lbl, "default": Fs.get("result_default") == lbl})
+    xs = []
+    for c, n in sorted((P.get("x_cand") or {}).items(), key=lambda t: -t[1]):
+        xs.append({"col": c, "label": lab.get(c, c), "distinct": int(n),
+                   "detected": F0["xc"] == c, "used": Fs["xc"] == c})
+    conds = []
+    for c in P["columns"]:
+        if not c.startswith("c_") or P["c_stats"].get(c, (0, 0))[0] == 0 or c == F0["xc"]:
+            continue
+        if SETTINGS_REF_RE.search(lab.get(c, c)):
+            continue
+        n = P["c_stats"][c][1]
+        conds.append({"col": c, "label": lab.get(c, c), "distinct": int(n), "too_many": n > MAX_COND_CARD,
+                      "in_group": any(k[0] == c for k in Fs["keys"]), "detected_in_group": any(k[0] == c for k in F0["keys"])})
+    return {"algorithm": algorithm, "results": results, "x": xs, "no_x_detected": F0["xc"] is None,
+            "conditions": conds, "saved": saved, "device": F0["device0"]}
+
+
+def apply_setup(jobs_dir, parquet, algorithm, st, out_dir, publish_to=None, views=None, log=print):
+    """Save `st` ({x_col, result_default, drop_keys}; empty = forget) for the algorithm and regenerate ITS job with it. Only
+    that algorithm is converted (exact name), so no sibling job or result folder is touched."""
+    clean = {}
+    if st:
+        if st.get("x_col"):
+            clean["x_col"] = str(st["x_col"])
+        if st.get("result_default"):
+            clean["result_default"] = str(st["result_default"])
+        if st.get("drop_keys"):
+            clean["drop_keys"] = sorted(str(k) for k in st["drop_keys"])
+    save_setup(jobs_dir, algorithm, clean)
+    return convert(parquet, out_dir, jobs_dir, publish_to=publish_to, views=views, force=True, log=log,
+                   slice_={"algorithms": [algorithm]})
 
 
 def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
@@ -737,6 +830,7 @@ def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
     os.makedirs(data_dir, exist_ok=True)
     os.makedirs(jobs_dir, exist_ok=True)
     made = []
+    _setup_all = load_setup(jobs_dir)
     _groups = list(df.groupby("algorithm" if combine_results else "_datum", sort=True))
     for _gi, (algo, g) in enumerate(_groups, 1):
         g = g.dropna(subset=["value"]).copy()
@@ -759,8 +853,11 @@ def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
                          "data_path": None, "job_path": jp, "wide": None,
                          "note": "job file exists (use force/--force to overwrite)"})
             continue
-        P = _primitives_from_df(g, df, x_col)
-        F = _facts_from_primitives(P, str(algo), combine_results, x_col, lab, unit, log)
+        _st = _setup_all.get(str(algo)) or None
+        _xe = x_col or (_st or {}).get("x_col")
+        P = _primitives_from_df(g, df, _xe)
+        F = _facts_from_primitives(P, str(algo), combine_results, _xe, lab, unit, log, _st)
+        F["_src"] = os.path.abspath(parquet)
         if timing_only(F) and not algorithms and not algo_filter:
             log("  skipped %s: it holds only its own run time (Duration), not a measurement" % algo)
             continue
