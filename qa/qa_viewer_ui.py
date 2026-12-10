@@ -543,6 +543,21 @@ def main() -> int:
         _hi3 = _fx3[_fx3 >= 320.0]
         check("INV-PERSIST: Next continues from the restored band (-> High, its real window)", w3 == [float(_hi3.min()), float(_hi3.max())], w3)
 
+        # toolbar Reset clears the FILTERS and keeps the x window; Full range opens the window and keeps the filters
+        page.evaluate("(() => { var c=document.querySelector('.condchk'); if(c){ c.checked=false; } flo.value=100; fhi.value=200; update(); })()")
+        page.wait_for_timeout(1200)
+        page.evaluate("resetFilters()")
+        page.wait_for_timeout(1500)
+        rf = page.evaluate("({unchecked: document.querySelectorAll('.condchk:not(:checked)').length, win:[parseFloat(flo.value), parseFloat(fhi.value)]})")
+        check("INV-RESETFILT: toolbar Reset re-ticks every filter and keeps the x window", rf["unchecked"] == 0 and rf["win"] == [100.0, 200.0], rf)
+        page.evaluate("(() => { var c=document.querySelector('.condchk'); if(c){ c.checked=false; } update(); })()")
+        page.wait_for_timeout(800)
+        page.evaluate("resetView()")
+        page.wait_for_timeout(1500)
+        rv = page.evaluate("({unchecked: document.querySelectorAll('.condchk:not(:checked)').length, win:[parseFloat(flo.value), parseFloat(fhi.value)]})")
+        check("INV-RESETFILT: Full range opens the x window and keeps the filters", rv["unchecked"] >= 1 and rv["win"][0] < 100 and rv["win"][1] > 200, rv)
+        page.evaluate("resetFilters()")
+        page.wait_for_timeout(800)
         # Reset all clears it
         with page.expect_navigation():
             page.click("text=Reset all")
@@ -810,7 +825,8 @@ def main() -> int:
         w0 = dp.evaluate("() => [document.getElementById('flo').value, document.getElementById('fhi').value]")
         dp.evaluate("() => document.getElementById('vframe').contentWindow.Plotly.relayout('plot', {'xaxis.range': [160, 250]})")
         dp.wait_for_timeout(900)
-        dp.click("#drillbtn")
+        dp.frame_locator("#vframe").locator("#padb_zoom_resplit").click()
+        dp_hid = dp.evaluate("() => document.getElementById('drillbtn').style.display")
         dp.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0 && document.getElementById('vtitle').textContent.indexOf('160') >= 0", timeout=300000)
         dp.wait_for_timeout(1200)
         w1 = dp.evaluate("() => ({flo: +document.getElementById('flo').value, fhi: +document.getElementById('fhi').value, back: document.getElementById('drillback').style.display, "
@@ -823,6 +839,7 @@ def main() -> int:
         check("INV-DRILL: Drill sets the main window to the zoomed plot's [160, 250], rebuilds the custom plot for it (its strip names that window and its axis opens on it), and shows Back",
               abs(w1["flo"] - 160) < 1e-6 and abs(w1["fhi"] - 250) < 1e-6 and w1["back"] != "none" and "window 160 to 250" in w1["strip"]
               and abs(w1["x"][0] - 160) < 1e-6 and abs(w1["x"][1] - 250) < 1e-6, (w0, w1))
+        check("INV-DRILL: the viewer's own Drill button is hidden (the plot's Re-split replaces it)", dp_hid == "none", dp_hid)
         check("INV-DRILL: Back returns the main window to what it was before the drill and hides Back", w2 == w0, (w0, w2))
         dp.close()
 

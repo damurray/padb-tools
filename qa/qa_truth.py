@@ -510,6 +510,17 @@ def check_browser(B, br):
         return {legTop: lg.getBoundingClientRect().top, axisBottom: bot, legBottom: lg.getBoundingClientRect().bottom, plotBottom: gd.getBoundingClientRect().bottom}; }""")
     check("TR-LEGEND[%s]: a busy legend below the plot does not overlap the x-axis labels and stays inside the plot area" % tag,
           busy is not None and busy["legTop"] >= busy["axisBottom"] - 1 and busy["legBottom"] <= busy["plotBottom"] + 1, busy)
+    # a TALL legend (95 groups, e.g. Group by Test Run Datetime) must be shown whole: the figure grows, the legend ends inside it
+    tall = page.evaluate("""async () => { var gd = document.getElementById('plot'); var d = gd.data.slice(0, 2);
+        for (var i = 0; i < 95; i++) d.push({type:'scatter', x:[null], y:[null], mode:'markers', showlegend:true,
+            name:'Test Run Datetime: 2026-11-2' + (i % 10) + ' 12:' + (10 + i % 50) + ':00  Serial: SN' + (1000 + i)});
+        var lay = JSON.parse(JSON.stringify(gd.layout)); lay.height = 520; lay.margin = {b:80, t:60, l:70, r:80};
+        await Plotly.react(gd, d, lay); await new Promise(function(r){ setTimeout(r, 1800); });
+        var lg = gd.querySelector('.legend .bg'); if (!lg) return null;
+        var bot = 0; gd.querySelectorAll('.xtick text, .xtitle').forEach(function(e){ bot = Math.max(bot, e.getBoundingClientRect().bottom); });
+        return {legTop: lg.getBoundingClientRect().top, axisBottom: bot, legBottom: lg.getBoundingClientRect().bottom, plotBottom: gd.getBoundingClientRect().bottom, h: gd._fullLayout.height}; }""")
+    check("TR-LEGEND[%s]: a tall legend (95 entries) below the plot is shown whole -- the figure grows, nothing is cut off at the bottom" % tag,
+          tall is not None and tall["legTop"] >= tall["axisBottom"] - 1 and tall["legBottom"] <= tall["plotBottom"] + 1 and tall["h"] > 520, tall)
     page.goto(page.url)
     page.wait_for_function("() => document.getElementById('plot') && document.getElementById('plot').data", timeout=60000)
     page.wait_for_timeout(700)

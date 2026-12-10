@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-09 (v4.1) - Viewer custom plots match the HTML pages: one set of zoom controls; Reset vs Full range; tall legends Below
+
+- **Zoom controls:** inside the viewer's custom plot the page's own **Re-split from what is shown** and **Full range** buttons now act on the viewer's window (Re-split = drill into the window shown, rebuilt from the full data; Full range = main window back to every x). The viewer's separate "Drill into this window" button is hidden when the plot carries them (it stays for plots without a zoom bar). Standalone pages are unchanged.
+- **Viewer toolbar:** **Reset** now clears the filters (conditions, serials, sites, temperatures, Show pass/fail) and keeps the x window; **Full range** (Segment step bar) only opens the x window and keeps the filters. Both used to run the same x-window reset.
+- **Legend Below:** a tall legend (95 groups) used to be capped at 60% of the figure height, squashing or cutting off the plot. The figure now grows to fit it whole; only a legend over 640 px (thousands of traces) is hidden with the on-page note. Rebuild a page to get this.
+- QA: `qa_truth` 327 (tall-legend check), `qa_viewer_ui` 218 (INV-RESETFILT x2, INV-DRILL uses the page's Re-split and checks the wrapper button is hidden).
+
 ## 2026-12-09 (v4.1) - Faster QA loop; CLAUDE.md trimmed
 
 - **`qa/qa_changed.py`:** runs only the suites the changed files can affect (rule map in the file; unmapped file -> run the full selfcheck), judged against the same baseline. `--list` shows the plan.

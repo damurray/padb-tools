@@ -4813,6 +4813,7 @@ function PADB_zoomButtons(){
   /* A second row, only when the viewer gave this plot Auto Zoom Bands: sub-ranges of THIS plot's own data. Clearly labelled as such --
      they are not the main page's Named bands (the row above). Same stepper, so window / plot / tables stay coupled. */
   var _inpage=PADB_zoomEligible();
+  var _P=null; try{ var _pp=window.parent; if(_pp&&_pp!==window&&typeof _pp.drillInto==='function'&&_pp.document.getElementById('vframe')) _P=_pp; }catch(e){}
   if(!PADB_hasZoomBands()&&!_inpage) return;
   var sel=document.getElementById('segKeySel'); if(!sel) return;
   var host=document.getElementById('padb_zoom_btns');
@@ -4833,7 +4834,7 @@ function PADB_zoomButtons(){
        'style="margin-right:3px;padding:1px 8px;border:1px solid '+(on?'#0a7a4a':'#aaa')+';border-radius:3px;background:'+(on?'#0a7a4a':'#fff')+';color:'+(on?'#fff':(ok?'#222':'#aaa'))+';cursor:'+(ok?'pointer':'not-allowed')+'">'+
        (typeof PADB_fmtRange==='function'?PADB_fmtRange(b.lo,b.hi):nm).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>';
   });
-  if(_inpage){
+  if(_inpage||_P){
     h+=' <button type="button" id="padb_zoom_resplit" title="Split the x range now shown into new Auto Zoom Bands (step into a band, then press this to drill further)" style="margin-left:6px;padding:1px 8px;border:1px solid #0a7a4a;border-radius:3px;background:#fff;color:#0a7a4a;cursor:pointer">Re-split from what is shown</button>'
       +' <button type="button" id="padb_zoom_full" title="Back to every x the filters allow, split afresh" style="padding:1px 8px;border:1px solid #888;border-radius:3px;background:#fff;color:#444;cursor:pointer">Full range</button>';
   }
@@ -4841,8 +4842,13 @@ function PADB_zoomButtons(){
   host.querySelectorAll('.padb_zoom_btn').forEach(function(btn){
     btn.onclick=function(){ PADB_pickBand(btn.getAttribute('data-band'),'zoom'); };
   });
-  var _rs=document.getElementById('padb_zoom_resplit'); if(_rs) _rs.onclick=function(){ PADB_zoomResplit(false); };
-  var _fu=document.getElementById('padb_zoom_full'); if(_fu) _fu.onclick=function(){ PADB_zoomResplit(true); };
+  /* Inside the viewer's custom-plot frame the same two buttons act on the VIEWER's window: Re-split drills into the window shown (the plot is
+     rebuilt from the full data for it, so its statistics describe only that window), Full range opens the window back to every x. The viewer's
+     own Drill button is hidden then, so there is one set of zoom controls, labelled and placed as on the standalone page. */
+  if(_P){ try{ _P.document.getElementById('drillbtn').style.display='none'; }catch(e){} }
+  var _rs=document.getElementById('padb_zoom_resplit'); if(_rs) _rs.onclick=function(){
+    if(_P){ _P.drillInto().then(function(ok){ if(!ok) PADB_zoomResplit(false); }); } else PADB_zoomResplit(false); };
+  var _fu=document.getElementById('padb_zoom_full'); if(_fu) _fu.onclick=function(){ if(_P) _P.drillReset(); else PADB_zoomResplit(true); };
 }
 function PADB_pickBand(name,key){
   key=key||'bands';
@@ -4900,7 +4906,7 @@ function PADB_ownLegendControl(){ return !!document.getElementById('sum_legend_p
 function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='below'?'below':'right'; }catch(e){ return 'right'; } }
 /* 'below' for the page's CURRENT choice: the summary view's own dropdown, else the shared remembered one. */
 function PADB_legendBelow(){ var o=document.getElementById('sum_legend_pos'); return o?(o.value==='below'):(PADB_legendPos()==='below'); }
-var PADB_LEG_MAXPX=320;  /* a legend taller than this (thousands of traces) is capped; the rest is reached by scrolling it */
+var PADB_LEG_MAXPX=320, PADB_LEG_HIDEPX=640;  /* a legend taller than this (thousands of traces) is capped; the rest is reached by scrolling it */
 (function(){
   if(typeof Plotly==='undefined'||Plotly._padbLeg) return; Plotly._padbLeg=true;
   ['newPlot','react'].forEach(function(fn){
@@ -4935,7 +4941,7 @@ var PADB_LEG_MAXPX=320;  /* a legend taller than this (thousands of traces) is c
             if(!lh) return;
             var own=PADB_ownLegendControl();
             var nt=document.getElementById('padb_leg_note'); if(nt) nt.style.display='none';
-            if(own&&Math.ceil(lh)>PADB_LEG_MAXPX+20){
+            if(Math.ceil(lh)>PADB_LEG_HIDEPX){
               /* Plotly cannot scroll a horizontal legend inside a fixed band: a legend this tall (thousands of traces) would run over the
                  x-axis and the plot. Say so and take it off, rather than draw it on top of the data; Right / Inside still list it. */
               if(!nt){ nt=document.createElement('div'); nt.id='padb_leg_note'; nt.style.cssText='font:12px system-ui,Segoe UI,sans-serif;color:#a60;padding:2px 10px';
@@ -4945,8 +4951,10 @@ var PADB_LEG_MAXPX=320;  /* a legend taller than this (thousands of traces) is c
               el2._padbLegFix=null; Plotly.relayout(el2,{showlegend:false,'margin.b':60,height:(fl.height||520)-((fl.margin&&fl.margin.b)||60)+60});
               return;
             }
-            var need=Math.min(own?PADB_LEG_MAXPX+50:Math.round(0.6*(el2.clientHeight||500)), Math.ceil(lh)+50), have=(fl.margin&&fl.margin.b)||0;
-            if(need>have+4 && el2._padbLegFix!==need){ el2._padbLegFix=need; var up={'margin.b':need}; if(own) up.height=(fl.height||520)+(need-have); Plotly.relayout(el2,up); }
+            /* Grow the FIGURE as well as the bottom margin, so a tall legend is shown whole instead of being cut off at the bottom edge
+               (95 groups = 373 px against a 520 px plot used to run off the figure). */
+            var need=Math.ceil(lh)+50, have=(fl.margin&&fl.margin.b)||0;
+            if(need>have+4 && el2._padbLegFix!==need){ el2._padbLegFix=need; Plotly.relayout(el2,{'margin.b':need,height:(fl.height||520)+(need-have)}); }
           }catch(e){} });
         }
       }catch(e){}

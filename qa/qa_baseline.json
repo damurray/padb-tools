@@ -45,7 +45,7 @@
       "failed": 0
     },
     "qa_viewer_ui": {
-      "passed": 215,
+      "passed": 218,
       "failed": 0
     },
     "qa_limits_views": {
@@ -145,7 +145,7 @@
       "failed": 0
     },
     "qa_truth": {
-      "passed": 324,
+      "passed": 327,
       "failed": 0
     },
     "qa_histogram": {

@@ -55,6 +55,26 @@ def _norm(r):
     return out
 
 
+def _same_or_richer(a, b):
+    """a (the live engine) equals the v2.5 oracle b, OR differs only by the one INTENDED change since v2.5 (2026-12-09): a sweep with few
+    distinct x spends its spare point budget in stripes, so a returns MORE points per trace -- never fewer, never different ones: every VALUE
+    the oracle kept (each bucket's min and max, so the extremes; compared by value because equal values at different x are a tie the two
+    engines may break differently) must still be in a, with the same totals and trace sizes."""
+    na, nb = _norm(a), _norm(b)
+    if na == nb:
+        return True
+    if na["n_total"] != nb["n_total"]:
+        return False
+    if [(t["site"], t["n"]) for t in na["traces"]] != [(t["site"], t["n"]) for t in nb["traces"]]:
+        return False
+    for ta, tb in zip(na["traces"], nb["traces"]):
+        pa = set(ta["y"])
+        pb = set(tb["y"])
+        if not pb <= pa or len(ta["x"]) < len(tb["x"]):
+            return False
+    return True
+
+
 CORPUS = [
     "AlcState: TRUE  OA State: 0  SpurType: Close-in 10KHz high",
     "Frequency (MHz):  10  Port: RF1",                       # PADB value padding
@@ -223,7 +243,7 @@ def main() -> int:
             a = core.query(sp, cap, by)
             b = old.scatter(lo, hi, sp.sites, cap, sp.temps or None, sp.pf,
                             {str(k): v for k, v in sp.conds.items()} or None, by)
-            if _norm(a) != _norm(b):
+            if not _same_or_richer(a, b):
                 ok_q, bad = False, (sp.to_dict(), by, cap, a["n_total"], b["n_total"], a["n_returned"], b["n_returned"])
                 break
         check("CORE-QUERY[%s]: Dataset.query == the viewer's scatter() (traces, hover groups, totals), 60 random cases" % label,

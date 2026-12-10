@@ -563,7 +563,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
     <label><input type="radio" name="pf" value="pass" onchange="update()">Passing</label>
     <label><input type="radio" name="pf" value="fail" onchange="update()">Failing</label></span>
   <button onclick="update()">Update</button>
-  <button onclick="resetView()" title="Return to the full x-range (filters kept)">Reset</button>
+  <button onclick="resetFilters()" title="Clear every filter: conditions, serials, sites, temperatures and Show (pass/fail) go back to everything. The x window and Group by are kept -- use Full range (Segment step bar) for the x window.">Reset</button>
   <button onclick="exportFilter()" title="Save the current filter (conditions, sites, temperatures, window, pass/fail) as a file the HTML pages can import (their lock bar -> Import), or another viewer.">Export filter</button>
   <button onclick="document.getElementById('filein').click()" title="Apply a filter file exported from an HTML page's lock bar or from another viewer. Conditions or values that do not exist in this dataset are skipped (and listed).">Import filter</button>
   <input type="file" id="filein" accept=".json,application/json" style="display:none" onchange="importFilter(this.files[0]);this.value=''">
@@ -582,7 +582,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
   </select>
   <button onclick="_segStep(-1)">&#9664;&nbsp;Prev</button>
   <button onclick="_segStep(1)">Next&nbsp;&#9654;</button>
-  <button onclick="resetView()" title="Return to the full x-range">Full range</button>
+  <button onclick="resetView()" title="Open the x window to the full range (filters kept)">Full range</button>
   <button onclick="toggleBandEdit()" title="Add / rename / re-range the named bands live. Saved to the band file shared with the HTML builds.">Edit bands</button>
   <span id="seginfo" style="color:#888"></span>
 </div>
@@ -605,7 +605,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
     <button id="savebtn" onclick="saveView()" style="float:right;margin-right:8px"
       title="Save this band view as ONE html file (plotting library included) beside the parquet, so it opens from a share with no server. It is a snapshot of what you see now: the main page's window and filters, plus the settings you changed inside the plot (its filters, zoomed x range, table view), so a colleague opens it where you stopped.">Save view</button>
     <button id="drillbtn" onclick="drillInto()" style="float:right;margin-right:8px"
-      title="Drill into this plot's current x window: the main page's window becomes what you have zoomed to in this plot, and this plot is rebuilt from the main data for just that window (so its filters, bands and statistics describe only it). Use Back to return to the previous window.">Drill into this window</button>
+      title="Drill into this plot's current x window: the main page's window becomes what you have zoomed to in this plot, and this plot is rebuilt from the main data for just that window (so its filters, bands and statistics describe only it). Use Back to return to the previous window.">Re-split from what is shown</button>
     <button id="drillback" onclick="drillBack()" style="float:right;margin-right:8px;display:none"
       title="Return to the window before the last drill.">Back (previous window)</button>
     <span id="savemsg" style="float:right;margin-right:10px;color:#060"></span>
@@ -1170,6 +1170,12 @@ function toggleGrp(ev){
 function selectedBy(){ return [...document.querySelectorAll('.grpchk:checked')].map(function(c){return c.value;}); }
 function toggleConds(){ var p=document.getElementById('condpanel'); p.style.display=(p.style.display==='none')?'block':'none'; }
 function condAll(id,on){ document.querySelectorAll('.condchk[data-dim="'+id+'"]').forEach(function(c){c.checked=on;}); syncCondRow(); update(); }
+function resetFilters(){
+  ['cond','ser','site','temp'].forEach(function(k){ document.querySelectorAll('.'+k+'chk').forEach(function(c){ c.checked=true; }); });
+  var r=document.querySelector('input[name="pf"][value="all"]'); if(r) r.checked=true;
+  try{ syncCondRow(); syncSer(); ddSimpleSync('site'); ddSimpleSync('temp'); }catch(e){}
+  update();
+}
 function condReset(){ document.querySelectorAll('.condchk').forEach(function(c){c.checked=true;}); document.querySelectorAll('.serchk').forEach(function(c){c.checked=true;}); syncCondRow(); syncSer(); update(); }
 // ---- Serial Number filter: a dropdown like the Conditions ones; ticked = included; all ticked = no restriction ----
 var SER_NONE='__PADB_NO_SERIAL__';      // sent when every serial is unticked: no serial has this value, so no rows (as for conditions)
@@ -1327,13 +1333,21 @@ async function drillInto(){
     if(a&&b&&a.value!==''&&b.value!==''){ lo=+a.value; hi=+b.value; } }
   var flo=parseFloat(document.getElementById('flo').value), fhi=parseFloat(document.getElementById('fhi').value);
   if(isFinite(flo)&&isFinite(fhi)&&lo!==null){ lo=Math.max(lo,flo); hi=Math.min(hi,fhi); }
-  if(lo===null||hi===null||!(hi>lo)){ m.style.color='#c00'; m.textContent='nothing to drill into: this plot has no x window yet'; return; }
+  if(lo===null||hi===null||!(hi>lo)){ m.style.color='#c00'; m.textContent='nothing to drill into: this plot has no x window yet'; return false; }
   if(isFinite(flo)&&isFinite(fhi)&&Math.abs(lo-flo)<1e-12*Math.max(1,Math.abs(flo))&&Math.abs(hi-fhi)<1e-12*Math.max(1,Math.abs(fhi))){
-    m.style.color='#666'; m.textContent='already showing the whole window: zoom the plot first, then drill'; return; }
+    m.style.color='#666'; m.textContent='already showing the whole window: zoom the plot first, then drill'; return false; }
   _drillStack.push([document.getElementById('flo').value,document.getElementById('fhi').value]);
   document.getElementById('drillback').style.display='';
   document.getElementById('flo').value=lo; document.getElementById('fhi').value=hi;
   m.style.color='#060'; m.textContent='drilled into '+fmtRange(lo,hi);
+  await update(); if(_curView) openView(_curView);
+  return true;
+}
+// Full range from inside the custom plot: the main window back to every x, the plot rebuilt for it (filters kept)
+async function drillReset(){
+  _drillStack.length=0; document.getElementById('drillback').style.display='none';
+  document.getElementById('flo').value=META.x_min; document.getElementById('fhi').value=META.x_max;
+  var m=document.getElementById('savemsg'); m.style.color='#060'; m.textContent='full range';
   await update(); if(_curView) openView(_curView);
 }
 async function drillBack(){
@@ -1367,6 +1381,7 @@ async function saveView(){
   }catch(e){ m.style.color='#c00'; m.textContent='not saved: '+e; }
 }
 function openView(v){
+  var _db=document.getElementById('drillbtn'); if(_db) _db.style.display='';   // the plot hides it again when it carries its own Re-split
   _curView=v;   // remember which band view is open so a band change (zoom/Update) can refresh it
   const flo=document.getElementById('flo').value, fhi=document.getElementById('fhi').value;
   const full=document.getElementById('fullrender').checked?1:0;

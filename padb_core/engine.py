@@ -273,12 +273,12 @@ class Dataset:
             else:
                 rows = self._all(f"""
                     WITH b AS (
-                      SELECT x, y, rid, gid, serial, temp,
+                      SELECT x, y, rid, gid, serial, temp, (row_number() OVER (ORDER BY rid) - 1) AS rn,
                              LEAST({nb - 1}, GREATEST(0, CAST(floor((x - ?) / ? * {nb}) AS BIGINT))) AS bk
                       FROM pts WHERE {w} AND ({g}) = ?),
                     occ AS (SELECT count(DISTINCT bk) AS c FROM b),
-                    m AS (SELECT arg_min(rid, y) AS r1, arg_max(rid, y) AS r2 FROM b, occ
-                          GROUP BY bk, (rid % greatest(1, CAST({nb} // greatest(1, occ.c) AS BIGINT))))
+                    m AS (SELECT arg_min(rid, [y, rid]) AS r1, arg_max(rid, [y, -rid]) AS r2 FROM b, occ
+                          GROUP BY bk, (rn % greatest(1, CAST({nb} // greatest(1, occ.c) AS BIGINT))))
                     SELECT x, y, gid, serial, temp FROM b
                     WHERE rid IN (SELECT r1 FROM m UNION SELECT r2 FROM m)
                     ORDER BY x, rid""", [flo, span] + args + [site])

@@ -4069,8 +4069,9 @@ def test_summary_has_one_legend_dropdown() -> None:
     check("legend: a page that owns its legend control gets no shared selector",
           "function PADB_ownLegendControl(){ return !!document.getElementById('sum_legend_pos'); }" in js
           and "||PADB_ownLegendControl()) return;" in js)
-    check("legend: the shared Plotly wrapper stands down on such a page",
-          "&&PADB_legendPos()==='below'&&!PADB_ownLegendControl()" in js)
+    check("legend: the shared Plotly wrapper follows the page's OWN control there (summary's sum_legend_pos), not the shared remembered one",
+          "function PADB_legendBelow(){ var o=document.getElementById('sum_legend_pos'); return o?(o.value==='below'):(PADB_legendPos()==='below'); }" in js
+          and "&&PADB_legendBelow()" in js and "&&PADB_legendPos()==='below'&&!PADB_ownLegendControl()" not in js)
     import inspect
     src = inspect.getsource(pp)
     check("legend: the summary builder still has its own control (sum_legend_pos) -- the guard keys on it",
