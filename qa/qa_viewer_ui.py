@@ -843,6 +843,40 @@ def main() -> int:
         check("INV-DRILL: Back returns the main window to what it was before the drill and hides Back", w2 == w0, (w0, w2))
         dp.close()
 
+        # INV-ZOOMUNI: every custom view with a zoom bar carries the page's Re-split / Full range (the viewer's Drill button hidden), and both act on the
+        # viewer window -- the same controls and labels as the standalone HTML pages (audit 2026-12-10: scatter, boxplot, stat_summary, summary)
+        up = browser.new_page()
+        up.goto(base + "/", timeout=60000)
+        up.wait_for_selector("#plot .main-svg", timeout=120000)
+        for vname in ("scatter", "boxplot", "stat_summary", "summary"):
+            up.evaluate("v => openView(v)", vname)
+            up.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0", timeout=300000)
+            up.wait_for_timeout(1500)
+            fr = up.frames[-1]
+            w0 = up.evaluate("() => [document.getElementById('flo').value, document.getElementById('fhi').value]")
+            xt = fr.evaluate("() => (document.getElementById('plot')._fullLayout.xaxis || {}).type")
+            if xt in ("linear", "log"):
+                fr.evaluate("(t) => Plotly.relayout('plot', {'xaxis.range': t === 'log' ? [Math.log10(50), Math.log10(350)] : [50, 350]})", xt)
+            else:
+                fr.evaluate("() => { var a = document.getElementById('box_freq_lo'), b = document.getElementById('box_freq_hi'); a.value = 50; b.value = 350; update(); }")
+            up.wait_for_timeout(900)
+            has = fr.evaluate("() => !!document.getElementById('padb_zoom_resplit') && !!document.getElementById('padb_zoom_full')")
+            hid = up.evaluate("() => document.getElementById('drillbtn').style.display")
+            fr.evaluate("() => document.getElementById('padb_zoom_resplit').click()")
+            up.wait_for_function("(w) => document.getElementById('flo').value !== w[0] && document.getElementById('vstatus').textContent.indexOf('rendered') === 0", arg=w0, timeout=300000)
+            up.wait_for_timeout(1200)
+            w1 = up.evaluate("() => [+document.getElementById('flo').value, +document.getElementById('fhi').value]")
+            up.wait_for_function("() => { try { return !!document.getElementById('vframe').contentDocument.getElementById('padb_zoom_full'); } catch (e) { return false; } }", timeout=300000)
+            up.wait_for_timeout(800)
+            up.evaluate("() => document.getElementById('vframe').contentDocument.getElementById('padb_zoom_full').click()")
+            up.wait_for_function("(w) => document.getElementById('flo').value === w[0]", arg=w0, timeout=300000)
+            up.wait_for_timeout(2500)
+            up.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0", timeout=300000)
+            w2 = up.evaluate("() => [document.getElementById('flo').value, document.getElementById('fhi').value]")
+            check("INV-ZOOMUNI[%s]: page Re-split / Full range present, viewer Drill hidden, Re-split drills to the window shown (%s), Full range restores %s" % (vname, w1, w0),
+                  has and hid == "none" and abs(w1[0] - 50) < 1.5 and abs(w1[1] - 350) < 1.5 and w2 == w0, (has, hid, w0, w1, w2))
+        up.close()
+
         # INV-XSTATE: a box plot reopened after ANOTHER band was tweaked must not inherit that band's remembered frequency range
         # (reported: one empty category, "no data"). Visit band B, tweak band A so its remembered range is B's last box, visit B again.
         def box_cats(win):

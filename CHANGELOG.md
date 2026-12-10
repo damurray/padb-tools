@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-10 (v4.1) - Zoom controls audit across the viewer's custom views; boxplot "Clear everything" is now "Reset"
+
+- **Audit (scatter, boxplot, stat_summary, summary in the viewer):** each carries the page's own Re-split / Full range, the viewer's Drill button is hidden, and both act on the viewer window. Reference has no x axis and no zoom bar, so the viewer's Drill button stays there. Pinned by `qa_viewer_ui` INV-ZOOMUNI (222).
+- **Boxplot:** the **Clear everything** button is now **Reset** (same action as Reset on every other view: this view's filters and controls, not the Global Filter); the banners that named it say Reset.
+
 ## 2026-12-09 (v4.1) - Viewer custom plots match the HTML pages: one set of zoom controls; Reset vs Full range; tall legends Below
 
 - **Zoom controls:** inside the viewer's custom plot the page's own **Re-split from what is shown** and **Full range** buttons now act on the viewer's window (Re-split = drill into the window shown, rebuilt from the full data; Full range = main window back to every x). The viewer's separate "Drill into this window" button is hidden when the plot carries them (it stays for plots without a zoom bar). Standalone pages are unchanged.

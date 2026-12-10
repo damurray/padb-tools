@@ -1122,10 +1122,10 @@ def test_box_control_groups() -> None:
     """Below-plot boxplot controls are organized into three labeled groups
     (2026-09-22, David-approved): Analysis (Statistics Table / Outlier / Delta /
     Site Population Check / Workflow), Global Filter (all GF set/clear/export/import
-    / Copy PADB Filter / GF Mode), and View (Autoscale Y / Clear everything). Teeth:
+    / Copy PADB Filter / GF Mode), and View (Autoscale Y / Reset). Teeth:
     the three uppercase group labels must render in order, Site Population Check must
     sit inside Analysis (before the Global Filter label), GF controls inside Global
-    Filter, and Autoscale Y + Clear everything inside View."""
+    Filter, and Autoscale Y + Reset inside View."""
     import csv as _csv
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "b.csv"
@@ -1154,7 +1154,7 @@ def test_box_control_groups() -> None:
               iG < iSetGf < iV and iG < iGfMode < iV)
         iAuto = h.find('onclick="autoscaleY()"')
         iClrEvery = h.find('onclick="clearEverything()"')
-        check("box control groups: Autoscale Y + Clear everything sit inside View",
+        check("box control groups: Autoscale Y + Reset sit inside View",
               iV < iAuto and iV < iClrEvery)
 
 
@@ -2417,7 +2417,7 @@ def test_lock_folds_sync_population() -> None:
 def test_gf_inspect_hidden_by_filters_warning() -> None:
     """When GF Inspect (focus) mode is on but the view's OWN filters (e.g. a deselected Test
     Event Status) hide ALL the GF-flagged data, the boxplot Inspect banner warns that the
-    filters are hiding it + points at Clear everything -- instead of Inspect looking empty
+    filters are hiding it + points at Reset -- instead of Inspect looking empty
     for no reason (David 2026-09-28: Inspect showed nothing with Status=F deselected).
     Detected via _boxPerPointPoints (in focus mode it returns the visible GF-matched set)
     being empty while _gfAnyMatch. TEETH: the empty-check + the hiding-all banner text."""

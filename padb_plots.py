@@ -17651,8 +17651,8 @@ function _updateBoxGfStatus(){
       var _gfHiddenAll=false;
       try{ if(_gfAnyMatch){ _gfHiddenAll=(_boxPerPointPoints(getSelectedConds(),getYFilter(),getSelectedBoxSerials(),getSelectedTemps()).length===0); } }catch(e){}
       banner.innerHTML=_gfHiddenAll
-        ? '&#9888; INSPECT MODE &mdash; the Global Filter has flagged data, but your current filters (e.g. a deselected <b>Test Event Status</b> or condition) are HIDING all of it, so nothing shows. Press <b>Clear everything</b> (or re-select the deselected conditions) to see the flagged data.'
-        : '&#9888; INSPECT MODE &mdash; the plot is showing ONLY the Global-Filter-flagged data, so most filters below will appear to do nothing. Click the <b>GF Mode</b> button to return to Exclude, or <b>Clear everything</b> to reset.';
+        ? '&#9888; INSPECT MODE &mdash; the Global Filter has flagged data, but your current filters (e.g. a deselected <b>Test Event Status</b> or condition) are HIDING all of it, so nothing shows. Press <b>Reset</b> (or re-select the deselected conditions) to see the flagged data.'
+        : '&#9888; INSPECT MODE &mdash; the plot is showing ONLY the Global-Filter-flagged data, so most filters below will appear to do nothing. Click the <b>GF Mode</b> button to return to Exclude, or <b>Reset</b> to reset.';
     } else { banner.style.display='none'; }
   }
   if(!s) return;
@@ -19545,7 +19545,7 @@ def _build_box_interactive_html(
            '&#9888; INSPECT MODE &mdash; the plot is showing ONLY the '
            'Global-Filter-flagged data, so most filters below will appear to do '
            'nothing. Click the <b>GF Mode</b> button to return to Exclude, or '
-           '<b>Clear everything</b> to reset.</div>\n')
+           '<b>Reset</b> to restore them.</div>\n')
         + '<div id="plot"></div>\n'
         + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 8px;'
           'border:1px solid #e4e4e4;border-radius:5px;margin:4px 0;background:#fafafa">\n'
@@ -19702,7 +19702,7 @@ def _build_box_interactive_html(
         + '  <button class="toggle-btn"'
         ' style="background:#fff0f0;border-color:#c00;color:#c00;font-weight:600"'
         ' title="Reset this view&#39;s filters and controls to their defaults. Does NOT clear the Global Filter -- use &quot;Clear global filter&quot; for that."'
-        ' onclick="clearEverything()">Clear everything</button>\n'
+        ' onclick="clearEverything()">Reset</button>\n'
         + '</div>\n'
         + '<div id="box_stat_panel" style="display:none;overflow-x:auto;padding:4px"></div>\n'
         + '<div id="box_dist_panel" style="display:none;overflow-x:auto;padding:4px"></div>\n'
