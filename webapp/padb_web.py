@@ -1561,6 +1561,16 @@ def _derive_interactive_root(root: str) -> str:
     return root.replace("PADB-Simple", "PADB-Interactive")
 
 
+def _padb_available() -> bool:
+    """True when PADB-R.exe is installed where the config says. Read live (not from the import-time DEFAULTS) so installing PADB or fixing
+    padb_exe in padb_config.json shows up on the next page load without restarting the web app. Plot and assessment jobs never need it;
+    only extraction (Run) jobs do."""
+    try:
+        return Path(padb_config.load_defaults().get("padb_exe") or "").is_file()
+    except OSError:
+        return False
+
+
 @app.route("/api/config")
 def get_config():
     """Current per-user publish default (padb_config.json's publish_root),
@@ -1572,6 +1582,8 @@ def get_config():
         publish_root=root,
         publish_root_interactive=_derive_interactive_root(root),
         config_path=str(padb_config.CONFIG_PATH),
+        padb_available=_padb_available(),
+        padb_exe=str(padb_config.load_defaults().get("padb_exe") or ""),
     )
 
 
@@ -2843,6 +2855,14 @@ def execute_job():
             cfg = {}
         return {"run": 0, "assess": 2}.get(_job_kind(cfg), 1)   # extraction first, assessments after the plots
     paths = sorted(paths, key=_kind_rank)
+
+    # No PADB-R.exe on this machine (R&D users often have none): extraction (Run) jobs cannot work, so say so now instead of queuing a job
+    # that fails later. A dry run only prints the command and never starts PADB, so it stays allowed. Plot and assessment jobs never need it.
+    if not dry_run and not _padb_available():
+        needs = [Path(q).name for q in paths if _kind_rank(q) == 0]
+        if needs:
+            return jsonify(error="PADB-R.exe was not found (%s), so extraction jobs cannot run: %s. Plot and assessment jobs are unaffected."
+                           % (padb_config.load_defaults().get("padb_exe"), ", ".join(needs))), 409
 
     job_ids = []
     for p in paths:

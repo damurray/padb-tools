@@ -1,5 +1,13 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-14 (v4.1) - requirements.txt and scripts/setup.ps1 (new-machine setup; PADB optional)
+
+- **`requirements.txt`** (core: Flask, Werkzeug, numpy, pandas, pyarrow, duckdb, scipy, plotly, psutil) and **`requirements-optional.txt`** (PDF report: playwright, pypdf; developer: markdown). Versions pinned to those the QA suite and gate last ran against (Python 3.14.6).
+- **`scripts/setup.ps1`:** finds Python through `py`, installs the requirements (`-Pdf` adds the PDF packages and Chromium), then checks that every package imports, the data / R-Plots / Logs folders exist, and the publish share is reachable. `-CheckOnly` changes nothing; `-CreateConfig` writes `padb_config.json` and the folders it names; `-NoPadb` skips the PADB check.
+- **Web app without PADB-R.exe:** `/api/config` reports `padb_available` (read live from `padb_exe`); the Jobs table greys out Run (extraction) rows, disables their checkboxes, leaves them listed and editable, and shows a note; `/api/execute-job` refuses a non-dry-run extraction job with a 409 that names the job and the missing exe (plot / assessment jobs and dry runs unaffected). Not covered: scheduling a Run job. `qa_webapp` 143 (`test_no_padb`), `qa_jobs_table` 64 (JT-NOPADB), both proven to fail with the guard removed.
+- **Oracle login is separate:** padb-tools never touches Oracle; it reads the parquet files padbloader writes. Whoever produces those files with padbloader still needs a PADB/Oracle login -- that is padbloader's requirement, not installed or checked here.
+- **PADB is not required:** a missing `PADB-R.exe` is an INFO line, never a failure. The web app starts and serves with `padb_exe` pointing nowhere (checked with the Flask test client); padbloader-parquet jobs never call it.
+
 ## 2026-12-10 (v4.1) - Zoom controls audit across the viewer's custom views; boxplot "Clear everything" is now "Reset"
 
 - **Audit (scatter, boxplot, stat_summary, summary in the viewer):** each carries the page's own Re-split / Full range, the viewer's Drill button is hidden, and both act on the viewer window. Reference has no x axis and no zoom bar, so the viewer's Drill button stays there. Pinned by `qa_viewer_ui` INV-ZOOMUNI (222).

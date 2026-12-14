@@ -40,7 +40,7 @@ def check(desc, cond, detail=""):
 
 _TMP = Path(tempfile.mkdtemp(prefix="qa_jobs_table_"))
 import padb_config  # noqa: E402
-_d = {**padb_config.load_defaults(), "data_dir": str(_TMP)}
+_d = {**padb_config.load_defaults(), "data_dir": str(_TMP), "padb_exe": sys.executable}
 padb_config.load_defaults = lambda: dict(_d)
 padb_config.save_config = lambda updates: padb_config.CONFIG_PATH
 import padb_batch  # noqa: E402
@@ -408,6 +408,29 @@ def main() -> int:
             shown, tbl = "", ""
         check("JT-DROP: a pod dropped on %s is uploaded (name shown, analytic listed)" % sel, shown == "DropPod.pod" and "DropA" in tbl, (shown, tbl))
     check("JT-DROP: no script errors while dropping", len(errs) == errs_before, errs[errs_before:][:2])
+    # JT-NOPADB: a machine without PADB-R.exe -- extraction (Run) rows are greyed and cannot be ticked, a note says why, plot rows are untouched
+    def nopadb_state():
+        return page.evaluate("""() => ({note: !document.getElementById('padbMissingNote').classList.contains('hidden'),
+            run: [...document.querySelectorAll('#jobsTable tbody input[type=checkbox]')].filter(c => c.dataset.kind === 'run').map(c => [c.disabled, c.closest('tr').classList.contains('padb-off')]),
+            plot: [...document.querySelectorAll('#jobsTable tbody input[type=checkbox]')].filter(c => c.dataset.kind === 'plot').map(c => [c.disabled, c.closest('tr').classList.contains('padb-off')])})""")
+    real_exe = _d.get("padb_exe")
+    _d["padb_exe"] = str(_TMP / "nowhere" / "PADB-R.exe")
+    page.goto(base)
+    page.wait_for_selector("#jobsTable tbody tr", timeout=30000)
+    page.wait_for_function("() => !document.getElementById('padbMissingNote').classList.contains('hidden')", timeout=15000)
+    page.click("#selectAllRunnableBtn")
+    page.wait_for_timeout(300)
+    ticked_run = page.evaluate("() => document.querySelectorAll('#jobsTable tbody input[type=checkbox]:checked').length")
+    st = nopadb_state()
+    check("JT-NOPADB: with no PADB-R.exe the note shows, every Run row is greyed + disabled, no Plot row is, and 'select all runnable' ticks nothing",
+          st["note"] and st["run"] and all(d and g for d, g in st["run"]) and st["plot"] and not any(d or g for d, g in st["plot"]) and ticked_run == 0, (st, ticked_run))
+    _d["padb_exe"] = real_exe
+    page.goto(base)
+    page.wait_for_selector("#jobsTable tbody tr", timeout=30000)
+    page.wait_for_timeout(800)
+    st2 = nopadb_state()
+    check("JT-NOPADB: with PADB present again the note is gone and Run rows are normal (control)",
+          (not st2["note"]) and st2["run"] and not any(d or g for d, g in st2["run"]), st2)
     check("JT-GEN: no page errors", not errs, errs[:2])
     check("JT-API: no page errors", not errs, errs[:2])
     br.close()

@@ -21,6 +21,8 @@ sys.path.insert(0, str(TOOLS_DIR))
 DOCS = [
     "docs/GETTING_STARTED.md",
     "docs/Web_App_Quick_Start.md",
+    "docs/Install_From_Repository_1Pager.md",
+    "docs/Install_From_Package_1Pager.md",
     "docs/WHAT_PADB_TOOLS_DOES.md",
     "docs/Interactive_Plots_User_Guide.md",
     "docs/PADB_Tools_Guide.md",
@@ -75,8 +77,18 @@ def build_one(md_name: str, browser, out_dir: Path) -> Path:
     try:
         page.goto(html_path.as_uri(), wait_until="load")
         page.emulate_media(media="print")
-        page.pdf(path=str(pdf_path), print_background=True, format="A4",
-                 margin={"top": "12mm", "bottom": "14mm", "left": "10mm", "right": "10mm"})
+        margin = {"top": "12mm", "bottom": "14mm", "left": "10mm", "right": "10mm"}
+        # A *_1Pager.md must print on ONE page: shrink (down to 0.6) until pypdf counts a single page.
+        scales = [1.0, 0.9, 0.8, 0.7, 0.6] if md_path.stem.endswith("_1Pager") else [1.0]
+        for sc in scales:
+            page.pdf(path=str(pdf_path), print_background=True, format="A4", scale=sc, margin=margin)
+            if len(scales) == 1:
+                break
+            from pypdf import PdfReader
+            if len(PdfReader(str(pdf_path)).pages) == 1:
+                break
+        else:
+            print(f"WARNING: {pdf_path.name} still spans more than one page at scale {scales[-1]}")
     finally:
         page.close()
     return pdf_path

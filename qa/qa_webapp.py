@@ -64,7 +64,8 @@ def check(desc: str, cond: bool, detail: str = "") -> None:
 _TMP = Path(tempfile.mkdtemp(prefix="qa_webapp_"))
 import padb_config  # noqa: E402
 _orig_defaults = padb_config.load_defaults()
-_test_defaults = {**_orig_defaults, "data_dir": str(_TMP)}
+# padb_exe is pinned to a file that exists so the suite does not depend on PADB being installed here (test_no_padb below flips it)
+_test_defaults = {**_orig_defaults, "data_dir": str(_TMP), "padb_exe": sys.executable}
 padb_config.load_defaults = lambda: dict(_test_defaults)
 _saved_config: list[dict] = []
 padb_config.save_config = lambda updates: (_saved_config.append(dict(updates)) or padb_config.CONFIG_PATH)
@@ -434,6 +435,46 @@ def test_delete_shared_results_dir():
     entry = (r.get_json().get("results") or [{}])[0]
     check("delete-job reports 'not found' for a missing path (no crash)",
           r.status_code == 200 and entry.get("error") == "not found", f"entry={entry}")
+
+
+def test_no_padb():
+    """A machine without PADB-R.exe (R&D users): extraction (Run) jobs are refused up front with a clear 409 instead of queuing and failing,
+    the config says so (the page greys those rows), and plot / dry-run requests are unaffected. Teeth: with PADB present the same request is accepted."""
+    _clear_jobs_dir()
+    _stream_calls.clear()
+    run = _write_job("np_run_job.json", {"pod": "x.pod", "mode": "legacy", "results_dir": str(_TMP / "np_run_results")})
+    plot = _write_job("np_plot_v2_job.json", {"csv_path": str(_TMP / "np.csv"), "results_dir": str(_TMP / "np_plot_results")})
+    saved = _test_defaults["padb_exe"]
+    accepted = []
+    try:
+        r = client.get("/api/config"); j = r.get_json()
+        check("no_padb: /api/config reports padb_available true when the exe exists", j.get("padb_available") is True and j.get("padb_exe") == saved, j)
+        r = client.post("/api/execute-job", json={"paths": [str(run)]})
+        check("no_padb: with PADB present the run job is accepted (control for the refusal below)", r.status_code == 200, r.get_json())
+        accepted += (r.get_json() or {}).get("job_ids", [])
+        for i in accepted: _wait_terminal(i)   # let the worker finish (and release) the accepted run before counting what is active
+        _test_defaults["padb_exe"] = str(_TMP / "nowhere" / "PADB-R.exe")
+        j = client.get("/api/config").get_json()
+        check("no_padb: /api/config reports padb_available false when the exe is missing", j.get("padb_available") is False, j)
+        ids0 = sorted(client.get("/api/active-jobs").get_json().get("job_ids") or [])
+        r = client.post("/api/execute-job", json={"paths": [str(plot), str(run)]})
+        body = r.get_json() or {}
+        ids1 = sorted(client.get("/api/active-jobs").get_json().get("job_ids") or [])
+        check("no_padb: a run (extraction) job is refused with 409 naming the job and the missing exe, and nothing is queued",
+              r.status_code == 409 and "np_run_job.json" in body.get("error", "") and "PADB-R.exe" in body.get("error", "") and ids0 == ids1,
+              (r.status_code, body, ids0, ids1))
+        r = client.post("/api/execute-job", json={"paths": [str(plot)]})
+        check("no_padb: a plot job alone is still accepted", r.status_code == 200, r.get_json())
+        accepted += (r.get_json() or {}).get("job_ids", [])
+        r = client.post("/api/execute-job", json={"paths": [str(run)], "dry_run": True})
+        check("no_padb: a dry run of a run job is still accepted (it never starts PADB)", r.status_code == 200, r.get_json())
+        accepted += (r.get_json() or {}).get("job_ids", [])
+    finally:
+        for i in accepted:
+            try: _wait_terminal(i)
+            except Exception: pass
+        _test_defaults["padb_exe"] = saved
+        _clear_jobs_dir()
 
 
 def test_execute_and_status():
@@ -921,7 +962,7 @@ def main() -> None:
     print("qa_webapp -- Flask test-client route coverage (hermetic)")
     for fn in (test_index, test_sites, test_config, test_jobs_listing_and_kind,
                test_edit_job_file, test_job_history_and_restore, test_job_lists, test_results_token_roundtrip, test_schedule, test_unschedule,
-               test_delete_shared_results_dir, test_execute_and_status,
+               test_delete_shared_results_dir, test_execute_and_status, test_no_padb,
                test_padbloader_picker, test_watcher_panel, test_generate_reduce, test_compare_reduce_on_merged,
                test_link_reduce_report_in_index, test_open_viewer,
                test_single_instance_guard,

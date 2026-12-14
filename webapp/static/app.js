@@ -1058,6 +1058,10 @@ function _escHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+// PADB-R.exe present? Set from /api/config (loadPublishConfig); until it answers assume yes so nothing flickers grey.
+let padbAvailable = true;
+function padbOff(job) { return !padbAvailable && job.kind === "run"; }
+
 function buildJobRow(job, groupId, visible) {
   const tr = document.createElement("tr");
   if (groupId) tr.dataset.groupOf = groupId;
@@ -1068,6 +1072,13 @@ function buildJobRow(job, groupId, visible) {
   cb.value = job.path;
   cb.dataset.kind = job.kind;
   cb.dataset.compare = job.is_compare ? "1" : "";
+  if (padbOff(job)) {
+    // Extraction needs PADB-R.exe, which this machine does not have: grey the row, keep it listed and editable.
+    cb.disabled = true;
+    cb.title = "Needs PADB-R.exe, which was not found on this machine";
+    tr.classList.add("padb-off");
+    tr.title = "Extraction job: needs PADB-R.exe, which was not found on this machine";
+  }
   td.appendChild(cb);
   tr.appendChild(td);
   const resultsCell = job.index_url
@@ -1271,7 +1282,7 @@ document.getElementById("jobFilterClear").addEventListener("click", () => {
 
 document.getElementById("selectAllRunnableBtn").addEventListener("click", () => {
   const boxes = document.querySelectorAll("#jobsTable tbody input[type=checkbox]");
-  for (const cb of boxes) cb.checked = cb.dataset.kind === "run";
+  for (const cb of boxes) cb.checked = cb.dataset.kind === "run" && !cb.disabled;
   updatePdfSiteEnabled();
 });
 
@@ -1288,7 +1299,7 @@ document.getElementById("jobsTable").addEventListener("change", (e) => {
 // needed here.
 document.getElementById("selectFilteredBtn").addEventListener("click", () => {
   const boxes = document.querySelectorAll("#jobsTable tbody input[type=checkbox]");
-  for (const cb of boxes) cb.checked = true;
+  for (const cb of boxes) cb.checked = !cb.disabled;
   updatePdfSiteEnabled();
 });
 
@@ -1768,6 +1779,15 @@ async function loadPublishConfig() {
     const inp = document.getElementById("publishRootInput");
     if (inp) inp.value = d.publish_root || "";
     setRootHint(d.publish_root_interactive, null);
+    const had = padbAvailable;
+    padbAvailable = d.padb_available !== false;
+    const note = document.getElementById("padbMissingNote");
+    if (note) {
+      note.classList.toggle("hidden", padbAvailable);
+      const pp = document.getElementById("padbMissingPath");
+      if (pp) pp.textContent = d.padb_exe ? " (" + d.padb_exe + ")" : "";
+    }
+    if (had !== padbAvailable && typeof renderJobsTable === "function") renderJobsTable();
   } catch (e) { /* leave the placeholder text */ }
 }
 

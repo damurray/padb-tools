@@ -302,6 +302,10 @@
       <button id="runSelectedBtn" title="Queues every checked job. PADB-R.exe runs are strictly serialized (one at a time, others wait as queued); Run jobs are always queued ahead of Plot jobs regardless of selection order, since a Plot job may read a CSV its own Run job just produced.">Run Selected</button>
       <label title="Off by default: builds locally only (--no-publish). Check to also publish results to each job's own configured publish_to on the network share. Never rewrites the job file -- it's a per-run choice."><input type="checkbox" id="publishCheckbox" data-chain-reads="plots,assess" data-chain-writes="publish" data-chain-note="Copies finished results to the share"> Publish to share after run</label>
     </div>
+    <div id="padbMissingNote" class="hidden" role="status" style="margin:6px 0;padding:6px 10px;background:#eef2f7;border:1px solid #b8c4d4;border-radius:4px;color:#33445a;font-size:13px">
+      PADB-R.exe was not found<span id="padbMissingPath"></span>, so extraction (Run) jobs are greyed out. Plot and assessment jobs, and everything built from padbloader parquet files, work as usual.
+      If PADB is installed elsewhere, set <code>padb_exe</code> in your padb_config.json and reload.
+    </div>
     <div id="jobFilterBanner" class="hidden" role="status" style="margin:6px 0;padding:6px 10px;background:#fff4d6;border:1px solid #e0b040;border-radius:4px;color:#5a4200;font-size:13px">
       <span class="jf-text"></span> <button type="button" id="jobFilterClear" class="secondary" title="Switch off every quick filter, List, Mode, Kind and the Find box so all jobs show.">Show all jobs</button>
     </div>

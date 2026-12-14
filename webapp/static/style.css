@@ -370,3 +370,7 @@ button.busy::after { content: ""; position: absolute; right: .55em; top: 50%; wi
 /* Step 2 is hidden until a pod / parquet is dropped; this greyed stand-in keeps the numbering gapless and disappears with it. */
 #generate-placeholder { opacity: 0.55; }
 #generate-section:not(.hidden) + #generate-placeholder { display: none; }
+
+/* extraction jobs when PADB-R.exe is not installed on this machine */
+#jobsTable tr.padb-off { opacity: .5; }
+#jobsTable tr.padb-off td { cursor: default; }

@@ -1,0 +1,14 @@
+# padb-tools -- optional Python dependencies. Not needed to run jobs or open pages.
+# Install with:   py -m pip install -r requirements-optional.txt
+# The PDF report also needs a one-time browser download:   py -m playwright install chromium
+# (scripts\setup.ps1 -Pdf does both.)
+
+# comprehensive PDF report (padb_pdf_report.py; build_pdf_report / --pdf-report) and the
+# assessment bundle's rendered pages. A failure here never fails an extraction or a plot.
+playwright==1.62.0
+pypdf==6.14.2
+
+# --- developers only ---
+# help / guide PDFs (scripts\build_help_pdfs.py)
+markdown==3.10.2
+# the standalone viewer exe (build_viewer.py) -- install on demand: py -m pip install pyinstaller

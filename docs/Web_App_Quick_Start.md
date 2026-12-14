@@ -15,13 +15,18 @@ The strip at the top of the web app draws this chain. Hover any panel or button 
 
 ## 1. One-time setup
 
-```
-py -m pip install pandas numpy matplotlib scipy plotly flask
+Install Python 3.14 (with the py launcher), then run the setup script from the tool folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -CheckOnly
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -CreateConfig
 ```
 
+- The first command changes nothing and lists what is missing. The second installs `requirements.txt` and creates your config and data folders.
 - A `.pod` extract needs PADB-R.NET at `C:\Program Files\KEYSIGHT\PADB-R.NET\PADB-R.exe` and a real Windows desktop session.
-- A padbloader `.parquet` needs neither.
-- Playwright and Chromium are only needed for the PDF report and the browser QA.
+- A padbloader `.parquet` needs neither. On a machine without PADB add `-NoPadb`; the web app greys out the extraction jobs.
+- Add `-Pdf` for the PDF report (installs Playwright and Chromium, about 150 MB).
+- Full install steps: `Install_From_Repository_1Pager.md` (Git) or `Install_From_Package_1Pager.md` (zip or share copy).
 
 ## 2. Start the web app
 
