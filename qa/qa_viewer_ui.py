@@ -947,7 +947,7 @@ def main() -> int:
         # INV-TYPES: the new viewer features hold across MEASUREMENT TYPES, not just the one fixture: a dBc spur table (limits, two
         # temperatures), a dBm power table (one-sided lower limit), a phase-noise offset sweep (Hz, carrier as a condition) and a
         # non-frequency x axis (volts). Every custom view must draw with no page error, a saved snapshot must reopen the same way,
-        # and the band categories must follow the axis rules (an offset axis gets none; a frequency or other axis gets Auto Zoom Bands).
+        # and the band categories must follow the axis rules (an offset axis gets Auto Zoom Bands but no Named bands; a frequency or other axis gets Auto Zoom Bands).
         def fam_rows(kind):
             rr = []
             if kind == "spur":
@@ -1016,11 +1016,11 @@ def main() -> int:
                     if vname == "scatter":
                         info = fp.evaluate("() => ({named: NAMED_BANDS.length, zoom: ZOOM_BANDS.length, x: X_UNIT})")
                 fp.close()
-                exp_zoom = fam != "offset"
+                exp_zoom = True   # since 2026-12-15 an offset axis gets log-spaced Auto Zoom Bands too (it still has no Named bands)
                 fam_ok[fam] = (all(v is True for v in drew.values()), drew, info, exp_zoom)
                 check("INV-TYPES[%s]: every custom view draws with no page error (%s)" % (fam, ", ".join(views)), all(v is True for v in drew.values()), drew)
-                check("INV-TYPES[%s]: band categories follow the axis (%s)" % (fam, "offset axis: none of either" if fam == "offset" else "Auto Zoom Bands present"),
-                      (info.get("zoom", 0) == 0 and info.get("named", 0) == 0) if fam == "offset" else info.get("zoom", 0) >= 2, info)
+                check("INV-TYPES[%s]: band categories follow the axis (%s)" % (fam, "offset axis: Auto Zoom Bands, no Named bands" if fam == "offset" else "Auto Zoom Bands present"),
+                      (info.get("zoom", 0) >= 2 and info.get("named", 0) == 0) if fam == "offset" else info.get("zoom", 0) >= 2, info)
                 # a saved snapshot of the scatter reopens: draws, no page error, says it is a snapshot
                 sv_f = json.loads(urllib.request.urlopen(bf + "/api/save-view?view=scatter&full=1&spec=" + spf, timeout=600).read())
                 cx = browser.new_context()
@@ -1083,11 +1083,11 @@ def main() -> int:
                 got3[vname] = (_re3.findall(r'var X_LABEL=[^;\n]*', h3), _re3.findall(r'var X_UNIT=[^;\n]*', h3),
                                _re3.findall(r'id="freq_hi_txt"[^>]*>&nbsp;([A-Za-z]+)', h3), "Frequency (MHz)" in h3.split("var DATA", 1)[0].split("<body", 1)[-1][:60000])
             zb3 = {}
-            for vname in ("scatter", "boxplot"):
+            for vname in ("scatter", "boxplot", "stat_summary", "summary"):
                 h3b = urllib.request.urlopen(b3 + "/view?view=%s&full=0&spec=%s" % (vname, sp3), timeout=600).read().decode()
                 zb3[vname] = (_re3.findall(r'var NAMED_BANDS=[^;\n]*', h3b), _re3.findall(r'var ZOOM_BANDS=[^;\n]*', h3b))
-            check("INV-ZOOM: an OFFSET axis (phase noise) gets neither Named bands nor Auto Zoom Bands in its custom plots (empty lists)",
-                  all(v == (["var NAMED_BANDS=[]"], ["var ZOOM_BANDS=[]"]) for v in zb3.values()), zb3)
+            check("INV-ZOOM: an OFFSET axis (phase noise) gets Auto Zoom Bands (log-spaced, a non-empty list) in EVERY custom plot, and no Named bands -- the boxplot is not the exception (2026-12-15)",
+                  all(v[0] == ["var NAMED_BANDS=[]"] and len(v[1]) == 1 and v[1][0] != "var ZOOM_BANDS=[]" for v in zb3.values()) and len(zb3) == 4, zb3)
             check("INV-XUNIT: every band view (scatter, stat_summary, summary) says 'Frequency Offset (Hz)' / Hz on its title axis, its freq max box and its constants -- never the MHz default",
                   all(v[0] == ['var X_LABEL="Frequency Offset (Hz)"'] and v[1] == ['var X_UNIT="Hz"'] and v[2] == ["Hz"] for v in got3.values()), got3)
         finally:

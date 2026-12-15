@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 56,
+      "passed": 144,
       "failed": 0
     },
     "qa_padb": {
@@ -145,7 +145,7 @@
       "failed": 0
     },
     "qa_truth": {
-      "passed": 327,
+      "passed": 330,
       "failed": 0
     },
     "qa_histogram": {
@@ -282,6 +282,10 @@
     },
     "qa_zombie_pid": {
       "passed": 10,
+      "failed": 0
+    },
+    "qa_viewer_litebox": {
+      "passed": 9,
       "failed": 0
     }
   }

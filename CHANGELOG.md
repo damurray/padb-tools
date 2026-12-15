@@ -1,5 +1,13 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-15 (v4.1) - Viewer custom plots: boxplot draws and follows the main grouping; zoom bands on offset axes in every view
+
+- **Blank lite boxplot fixed.** A lite page (box statistics, no points) with more than 150 conditions defaulted its Group by to Serial Number, which needs points, so it drew nothing. A lite page no longer defaults to Serial Number.
+- **Main Group by reaches the custom boxplot.** The viewer sends the main view's grouping (`by`) and regroups the Group text server-side (`_regroup_table`); unknown names are ignored. Save view reproduces what was shown. Only the boxplot follows the main grouping; the other views keep their own grouping control.
+- **Regroup inside the lite boxplot.** The Group by control is now a row of tick boxes with the value count of each in its hover; changing it asks the viewer to re-render (`regroupLite`), without touching the main view's grouping. A warning line says how many boxes have fewer than 4 values and how many have one (no box drawn).
+- **Zoom bands on offset axes.** The "offset axes get no bands" rule is gone from the viewer and the page (`PADB_zoomEligible`, `_inpage_zoom_ok`): scatter, stat_summary and summary now show Auto zoom bands with Re-split and Full range on offset data, as the boxplot did. An x range that includes 0 splits on the positive x with the true minimum kept as the first edge (Python `padb_bands.auto_bands` == page `PADB_autoBandsJS`).
+- QA: new `qa_viewer_litebox` (9); `qa_truth` TR-ZOOM zero-x check; `qa_viewer_ui` INV-TYPES / INV-ZOOM now expect zoom bands on offset axes. Bulleit gate: every page differs from the previous commit by the same four shared-JS lines only.
+
 ## 2026-12-14 (v4.1) - Web app: a spinner beside the live "Working - ..." line and the Running badge
 
 - Generating plot jobs from a large parquet showed only changing text; a small spinner (CSS only, `.gen-status.run::before` and `.badge.running::before`, same `busyspin` animation as the busy buttons) now sits beside it, and beside a Running job's badge. Slower under `prefers-reduced-motion`. No JS or server change, so no web app restart is needed (Ctrl+F5). Checked in the in-app browser (computed style: inline-block, animating); not pinned by a QA suite.

@@ -2233,10 +2233,8 @@ def _short_x_label(x_label: str) -> str:
 
 def _inpage_zoom_ok(df, cfg) -> bool:
     """True when a standard page can offer in-page Auto Zoom Bands (see PADB_zoomEligible in the shared JS): a frequency-like x
-    axis (not an offset axis) with at least 8 distinct x values. The viewer's own custom plots get a static _zoom_bands instead."""
+    axis (an offset axis too, since 2026-12-15: the split is log-spaced) with at least 8 distinct x values. The viewer's own custom plots get a static _zoom_bands instead."""
     try:
-        if "offset" in str((cfg or {}).get("x_label") or "").lower():
-            return False
         if "Frequency_MHz" not in df.columns:
             return False
         return int(df["Frequency_MHz"].dropna().nunique()) >= 8
@@ -4618,7 +4616,6 @@ function PADB_zoomIsStatic(){
 }
 function PADB_zoomEligible(){
   if(PADB_zoomIsStatic()) return false;
-  if(typeof X_LABEL!=='undefined'&&/offset/i.test(String(X_LABEL))) return false;
   if(typeof ZOOM_BANDS==='undefined') return false;
   return !!(typeof FREQ_VALS!=='undefined'&&FREQ_VALS&&FREQ_VALS.length>=8)||!!(typeof BOX_FREQ_VALS!=='undefined'&&BOX_FREQ_VALS&&BOX_FREQ_VALS.length>=8);
 }
@@ -4654,7 +4651,10 @@ function PADB_autoBandsJS(xs,unit,target){
   if(!xs||xs.length<2) return [];
   var lo=xs[0], hi=xs[xs.length-1]; if(!(hi>lo)) return [];
   var n=Math.max(1,Math.min(target,xs.length-1)), edges=[], i;
+  var pos=[]; for(i=0;i<xs.length;i++){ if(xs[i]>0) pos.push(xs[i]); }
   if(lo>0&&hi/lo>=100){ var l0=Math.log10(lo), l1=Math.log10(hi); for(i=0;i<=n;i++) edges.push(Math.pow(10,l0+(l1-l0)*i/n)); }
+  else if(lo<=0&&pos.length>=2&&pos[pos.length-1]/pos[0]>=100){ /* a 0 at the low end: log split of the positive x, true minimum kept as the first edge (port of padb_bands.auto_bands) */
+    var m0=Math.log10(pos[0]), m1=Math.log10(hi); edges.push(lo); for(i=1;i<=n;i++) edges.push(Math.pow(10,m0+(m1-m0)*i/n)); }
   else { for(i=0;i<=n;i++) edges.push(lo+(hi-lo)*i/n); }
   var e2=[lo]; for(i=1;i<edges.length-1;i++) e2.push(PADB_roundSig(edges[i],2)); e2.push(hi);
   var clean=[e2[0]]; for(i=1;i<e2.length;i++){ if(e2[i]>clean[clean.length-1]) clean.push(e2[i]); }
@@ -19265,6 +19265,9 @@ def _build_box_interactive_html(
     _n_raw_conds = len({cd["condition"] for cd in box_data})
     _default_serial = (
         _n_raw_conds > 150 and all_box_serials and len(all_box_serials) > 1
+        # A lite render (box_drop_points) carries box statistics, not points, and a serial grouping is rebuilt from points:
+        # defaulting to it drew NOTHING (440 conditions -> blank plot). Lite keeps the Condition grouping, which it can draw.
+        and not bool(cfg.get("box_drop_points", False))
     )
     grp_opts = f'<option value=""{"" if _default_serial else " selected"}>Condition</option>\n'
     if len(all_temps) > 1:
@@ -19494,7 +19497,28 @@ def _build_box_interactive_html(
         f"var RESULTS_DIR_PATH={json.dumps(results_dir_abs_path)};",
         f"var PRIMARY_SITE={json.dumps(primary_site)};",
         f"var DEFAULT_GROUP_BY={json.dumps('__serial__' if _default_serial else '')};",
-    ])
+    ] + ([
+        # LITE render only (viewer custom boxplot): the page carries box statistics, not points, so it cannot regroup itself. The
+        # viewer built it on the main view's grouping (cfg _lite_by); say so on the Group by control instead of offering choices
+        # that would draw nothing. Standard pages never get this block, so they stay byte-identical.
+        f"var LITE_BY={json.dumps(list((cfg or {}).get('_lite_by') or []))};",
+        "window.addEventListener('load',function(){try{var s=document.getElementById('box_group_by');if(!s)return;"
+        "var P=window.parent,I=(P&&P!==window&&P.liteGroupInfo)?P.liteGroupInfo():null;"
+        "if(!I){s.disabled=true;s.title='Lite render: grouping follows the main view.';return;}"
+        "s.style.display='none';var lab=s.previousSibling;"
+        "var w=document.createElement('span');w.id='lite_group_wrap';w.style.cssText='display:inline-flex;gap:8px;flex-wrap:wrap;vertical-align:middle;font-size:12px';"
+        "var cur=I.cur||[];"
+        "I.all.forEach(function(o){var l=document.createElement('label');l.style.whiteSpace='nowrap';"
+        "l.title=o[0]+': '+o[1]+' value'+(o[1]===1?'':'s')+'. Boxes pool every other condition. A box needs about 4 or more values to mean anything; '+"
+        "'a group with a single value draws no box (and its statistics row has nothing to summarise). More groups = fewer values per box.';"
+        "var c=document.createElement('input');c.type='checkbox';c.value=o[0];c.checked=cur.indexOf(o[0])>=0;"
+        "c.onchange=function(){var n=[];w.querySelectorAll('input:checked').forEach(function(x){n.push(x.value);});P.regroupLite(n);};"
+        "l.appendChild(c);l.appendChild(document.createTextNode(' '+o[0]+' ('+o[1]+')'));w.appendChild(l);});"
+        "var h=document.createElement('span');h.style.cssText='font-size:11px;color:#777';h.textContent=cur.length?'':'none ticked = one box per full condition';w.appendChild(h);"
+        "var t=0,fw=0,one=0;(window.BOX_DATA||[]).forEach(function(c){(c.freq_stats||[]).forEach(function(f){t++;if(f.n<4)fw++;if(f.n<2)one++;});});"
+        "if(t&&fw){var q=document.createElement('span');q.style.cssText='font-size:11px;color:#b26a00;margin-left:6px';q.textContent='\\u26a0 '+fw+' of '+t+' boxes have fewer than 4 values'+(one?' ('+one+' have a single value and draw no box)':'')+' - group by fewer items to pool more data';w.appendChild(q);}"
+        "if(s.parentNode)s.parentNode.insertBefore(w,s.nextSibling);}catch(e){}});",
+    ] if bool((cfg or {}).get("box_drop_points", False)) else []))
 
     site_btn_html = ""
     if primary_site:

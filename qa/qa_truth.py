@@ -585,6 +585,19 @@ def check_browser(B, br):
         det_sp.append((sx[:3], cnt, [(b["lo"], b["hi"]) for b in pyb], [(g[0], g[1]) for g in jsb]))
     check("TR-ZOOM[%s]: on sparse / filtered x no Auto Zoom Band holds a single point (it joins its lower neighbour), page == Python, ends kept" % tag,
           ok_sp, str(det_sp)[:400])
+    # A 0 at the low end (a 0 Hz offset): the log split is made from the POSITIVE x and 0 stays the first lower edge. It used to force a
+    # linear split that the thin-band merge collapsed to ONE band (2026-12-15, phase-noise offsets). Python == page.
+    zero_x = [[0, 1, 1.5, 10, 100, 1000, 1e4, 1e5, 1e6, 1e7, 1.6e8], [0, 10, 100, 1e3, 1e4, 1e5, 1e6], [0, 2, 4, 6, 8, 10, 12, 14, 16]]
+    ok_z, det_z = True, []
+    for sx in zero_x:
+        pyb = padb_bands.auto_bands(sx, tag, 4)
+        jsb = page.evaluate("(a) => PADB_autoBandsJS(a, %s, 4).map(b => [b.lo, b.hi, b.name])" % json.dumps(tag), sx)
+        wide = max(sx) / min(x for x in sx if x > 0) >= 100
+        good = same_bands(jsb, pyb) and pyb[0]["lo"] == 0 and pyb[-1]["hi"] == max(sx) and (len(pyb) >= 2 if wide else True)
+        ok_z = ok_z and good
+        det_z.append((sx[:3], len(pyb), [(b["lo"], b["hi"]) for b in pyb][:4], [(g[0], g[1]) for g in jsb][:4]))
+    check("TR-ZOOM[%s]: x that includes 0 splits on the positive x (wide sweep -> log bands, not ONE), 0 stays the first edge, page == Python" % tag,
+          ok_z, str(det_z)[:400])
     # LOWER-EDGE TRIM (zoom bands only): the stepped window starts at the band's FIRST data point, named bands keep their edge
     seg_chk = page.evaluate("""() => {
         var xs = FREQ_VALS, out = [];

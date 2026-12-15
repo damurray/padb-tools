@@ -231,9 +231,15 @@ def auto_bands(freqs, x_unit: str, target: int = 4) -> list[dict]:
     if hi <= lo:
         return []
     n = max(1, min(target, len(xs) - 1))
+    pos = [x for x in xs if x > 0]
     if lo > 0 and hi / lo >= 100:        # spans >=2 decades -> log-spaced edges
         lg0, lg1 = math.log10(lo), math.log10(hi)
         edges = [10 ** (lg0 + (lg1 - lg0) * i / n) for i in range(n + 1)]
+    elif lo <= 0 and len(pos) >= 2 and pos[-1] / pos[0] >= 100:
+        # a 0 at the low end (a 0 Hz offset): the log split is made from the POSITIVE x only, and the true minimum stays the
+        # first band's lower edge. Without this a 0 forced a linear split that the thin-band merge collapsed to ONE band.
+        lg0, lg1 = math.log10(pos[0]), math.log10(hi)
+        edges = [lo] + [10 ** (lg0 + (lg1 - lg0) * i / n) for i in range(1, n + 1)]
     else:                                # linear edges
         edges = [lo + (hi - lo) * i / n for i in range(n + 1)]
     # Round interior edges to nice values; keep true min/max at the ends.

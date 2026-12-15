@@ -657,7 +657,7 @@ async function boot(){
   var vbtns=META.views||[];   // from padb_viewsel via /api/meta: the same views the standard build offers for this data
   var vb=document.getElementById('viewbtns');
   vbtns.forEach(function(v){ var b=document.createElement('button'); b.textContent=v[1];
-    b.style.marginRight='6px'; b.onclick=function(){openView(v[0]);}; vb.appendChild(b); });
+    b.style.marginRight='6px'; b.onclick=function(){_liteOverride=null;openView(v[0]);}; vb.appendChild(b); });
   buildBands();
   refreshLimitUI();
   update();
@@ -958,7 +958,7 @@ function buildGrp(){
   opts.forEach(function(o){
     var n=_grpCard(o[0]), warn=n>GRP_WARN;
     h+='<label style="margin-right:12px;white-space:nowrap" title="'+n+' value'+(n===1?'':'s')+(warn?' -- many: grouping by this alone gives that many legend entries/colours':'')+'">'+
-       '<input type="checkbox" class="grpchk" value="'+o[0]+'"'+(o[0]==='site'?' checked':'')+' onchange="update()"> '+o[1]+
+       '<input type="checkbox" class="grpchk" value="'+o[0]+'"'+(o[0]==='site'?' checked':'')+' onchange="_liteOverride=null;update()"> '+o[1]+
        ' <span style="color:'+(warn?'#b02a37':'#888')+'">('+n+(warn?' &#9888;':'')+')</span></label>'; });
   if(META&&META.engine==='pandas'&&!((META.dims||[]).length))
     h+='<div style="margin-top:4px;color:#b26a00">Only Site, Serial Number and Temperature are offered: grouping and filtering by condition need the DuckDB engine, '+
@@ -1380,6 +1380,14 @@ async function saveView(){
     m.title=r.ok?('Sidecar (filters, window, bands): '+r.sidecar):'';
   }catch(e){ m.style.color='#c00'; m.textContent='not saved: '+e; }
 }
+var _liteOverride=null;   // grouping chosen inside the lite boxplot (null = follow the main view's Group by)
+function liteGroupInfo(){
+  // every grouping the lite boxplot may offer: label + how many values it has (for the page's hover help); cur = what it is built on
+  var m=[['Site',_grpCard('site')],['Serial Number',_grpCard('serial')],['Temperature',_grpCard('temp')]];
+  ((META&&META.dims)||[]).forEach(function(d){ m.push([d.label||d.name,d.values.length]); });
+  return {all:m, cur:(_liteOverride!==null?_liteOverride:_grpNames())};
+}
+function regroupLite(names){ _liteOverride=names; openView('boxplot'); }
 function openView(v){
   var _db=document.getElementById('drillbtn'); if(_db) _db.style.display='';   // the plot hides it again when it carries its own Re-split
   _curView=v;   // remember which band view is open so a band change (zoom/Update) can refresh it
@@ -1396,7 +1404,8 @@ function openView(v){
   const f=document.getElementById('vframe');
   f.onload=()=>{document.getElementById('vstatus').textContent='rendered ('+(full?'full: all points, Site check':'lite: exact boxes/stats, no overlay')+').';
     var _vb=document.getElementById('vbusy'); if(_vb) _vb.style.display='none';};
-  _lastViewQS='view='+encodeURIComponent(v)+'&full='+full+(force?'&force=1':'')+specQS(flo,fhi);
+  var _byn=(_liteOverride!==null&&_curView==='boxplot'&&!full)?_liteOverride:_grpNames();
+  _lastViewQS='view='+encodeURIComponent(v)+'&full='+full+(force?'&force=1':'')+(_byn.length?'&by='+encodeURIComponent(JSON.stringify(_byn)):'')+specQS(flo,fhi);
   f.src='/view?'+_lastViewQS;
   wrap.scrollIntoView({behavior:'smooth'});
 }
@@ -1950,8 +1959,47 @@ def _viewer_job_settings(ds) -> dict:
         return {}
 
 
+def _regroup_table(t2, names):
+    """A lite boxplot cannot regroup in the page (it carries box statistics, not points). So the viewer builds the page on rows
+    whose Group text keeps ONLY the dimensions the main view is grouped by: each "condition" on the page is then one group (a
+    Site, say) and the page computes exact box statistics per group from the raw rows, as it always does. `names` are the
+    main view's group labels ('Site', 'Serial Number', 'Temperature', a dimension name). Temperature is a separate trace
+    dimension on the page already, so it adds nothing here. Unknown names are ignored; nothing in the data changes."""
+    import pyarrow as pa
+    import padb_plots
+    want = {str(n).strip().lower() for n in (names or []) if str(n).strip()}
+    want_serial = bool(want & {"serial number", "serial", "serial no", "serial num"})
+    keep = want - {"serial number", "serial", "serial no", "serial num", "temperature", "temp"}
+    if not keep and not want_serial:
+        return t2
+    df = t2.to_pandas()
+    if "Group" not in df.columns:
+        return t2
+    known = set()
+    for g in df["Group"].dropna().unique()[:5000]:
+        known.update(k.strip().lower() for k in padb_plots._parse_group_kv(g))
+    keep = keep & known                     # a name that is not a key of this data is ignored, never wipes the Group text
+    if not keep and not want_serial:
+        return t2
+    cache = {}
+    def _reduce(g):
+        r = cache.get(g)
+        if r is None:
+            kv = padb_plots._parse_group_kv(g)
+            r = "  ".join("%s: %s" % (k, v) for k, v in kv.items() if k.strip().lower() in keep) if keep else ""
+            cache[g] = r
+        return r
+    df["Group"] = df["Group"].map(_reduce)
+    ser = next((c for c in ("Serial Number", "Serial", "Serial No") if c in df.columns), None)
+    if want_serial and ser:
+        df["Group"] = (df["Group"] + "  Serial Number: " + df[ser].astype(str)).str.strip()
+    if not keep and not want_serial:
+        return t2
+    return pa.Table.from_pandas(df, preserve_index=False)
+
+
 def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
-                      filt=None, force: bool = False) -> tuple[str, int]:
+                      filt=None, force: bool = False, by=None) -> tuple[str, int]:
     """Render `view` (e.g. 'boxplot') for the frequency band [flo,fhi] via the
     real padb_v2 pipeline on a parquet slice. Returns (html_path, n_rows).
     Cached per (view, band, full, force).
@@ -1974,7 +2022,8 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     key = (view, round(flo, 6), round(fhi, 6), bool(full), bool(force),
            (filt.key() if isinstance(filt, FilterSpec) else json.dumps(filt, sort_keys=True, default=str)) if filt else "",
            json.dumps(_limits_list(DS), sort_keys=True),
-           json.dumps(_viewer_job_settings(DS), sort_keys=True, default=str), _viewer_job_recorded(DS))
+           json.dumps(_viewer_job_settings(DS), sort_keys=True, default=str), _viewer_job_recorded(DS),
+           json.dumps(list(by or []), sort_keys=True) if (view == "boxplot" and not full and by) else "")
     cached = _band_cache.get(key)
     if cached and os.path.exists(cached[0]):
         return cached
@@ -2008,6 +2057,11 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     if t2 is None:
         t2 = DS.band_table(flo, fhi, filt)
 
+    if view == "boxplot" and not full and by:
+        try:
+            t2 = _regroup_table(t2, by)       # lite boxplot: one "condition" per main-view group (see _regroup_table)
+        except Exception:
+            pass                               # never fail a render over the grouping
     tmp = Path(tempfile.mkdtemp(prefix="padbview_"))
     band_csv = tmp / "band.csv"
     pacsv.write_csv(t2, str(band_csv))
@@ -2033,7 +2087,7 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     cfg.update(_viewer_job_settings(DS))
     # TWO band categories in a custom plot. Named bands = the MAIN page's bands, with the main page's own ranges (a band with no data
     # in this plot is greyed out); never the preset/auto starter padb_v2 would otherwise invent for a scratch folder. Auto Zoom Bands =
-    # sub-ranges of the data THIS plot holds (to step into it); an offset axis gets none, as on the main page.
+    # sub-ranges of the data THIS plot holds (to step into it); an offset axis gets them too (log-spaced) since 2026-12-15.
     try:
         xb = [] if getattr(DS, "band_axis", None) else [dict(b) for b in (DS.bands or []) if "lo" in b and "hi" in b]
     except Exception:
@@ -2042,9 +2096,8 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     cfg["_named_bands_path"] = str(BANDS_PATH) if (BANDS_PATH and xb) else ""
     cfg["_zoom_bands"] = []
     try:
-        if not padb_bands._is_offset_axis(_m.get("x_label")):
-            xs = DS.band_xs(flo, fhi, filt) if hasattr(DS, "band_xs") else [x for x in DS.distinct_x() if flo <= x <= fhi]
-            cfg["_zoom_bands"] = padb_bands.auto_bands(xs, _m.get("x_unit") or "", target=4)
+        xs = DS.band_xs(flo, fhi, filt) if hasattr(DS, "band_xs") else [x for x in DS.distinct_x() if flo <= x <= fhi]
+        cfg["_zoom_bands"] = padb_bands.auto_bands(xs, _m.get("x_unit") or "", target=4)
     except Exception:
         cfg["_zoom_bands"] = []
     # Some views key their remembered controls (browser localStorage) on results_dir alone, and the viewer serves every band from one
@@ -2055,6 +2108,7 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
     cfg["results_dir"] = "viewer_band_" + hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:12]
     if view == "boxplot" and not full:
         cfg["box_drop_points"] = True   # lite: exact stats, no per-point overlay
+        cfg["_lite_by"] = list(by or [])  # the grouping the page was built on (shown beside its Group by control)
     # The Site Population Check needs a reference site. A build that recorded its settings (padb_viewer_job.json) is the authority:
     # it names one (a compare job) or none (the standard page then has no Site check, so neither does this plot). Only results with
     # no record keep the old default of the first site.
@@ -2142,7 +2196,11 @@ def api_view():
             f"html build, which omits it for Room-only data).</pre>", mimetype="text/html")
     force = request.args.get("force", "0") in ("1", "true", "True")
     try:
-        path, n = _render_view_band(view, flo, fhi, full=full, filt=_filt_of(spec), force=force)
+        try:
+            by = [str(b) for b in (json.loads(request.args.get("by", "") or "[]") or [])]
+        except Exception:
+            by = []
+        path, n = _render_view_band(view, flo, fhi, full=full, filt=_filt_of(spec), force=force, by=by)
     except Exception as exc:  # surface the real error in the iframe
         return Response(f"<pre>render error: {exc}</pre>", mimetype="text/html", status=500)
     if not path or not os.path.exists(path):
@@ -2195,7 +2253,11 @@ def api_save_view():
     full = request.args.get("full", "0") in ("1", "true", "True")
     try:
         force = request.args.get("force", "0") in ("1", "true", "True")
-        path, n = _render_view_band(view, spec.lo, spec.hi, full=full, filt=_filt_of(spec), force=force)
+        try:
+            by = [str(b) for b in (json.loads(request.args.get("by", "") or "[]") or [])]
+        except Exception:
+            by = []
+        path, n = _render_view_band(view, spec.lo, spec.hi, full=full, filt=_filt_of(spec), force=force, by=by)
         if not path or not os.path.exists(path):
             return jsonify({"ok": False, "error": "render produced no output"}), 500
         cap = _clean_capture(request.get_json(silent=True)) if request.method == "POST" else None
