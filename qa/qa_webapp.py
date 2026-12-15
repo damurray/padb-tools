@@ -126,7 +126,17 @@ def _write_job(name: str, cfg: dict) -> Path:
 
 def _clear_jobs_dir() -> None:
     for p in _TMP.glob("*_job.json"):
-        p.unlink()
+        # Windows can hold a just-written file for a moment (antivirus / indexer / the worker's last read): retry, don't fail the suite.
+        for attempt in range(40):
+            try:
+                p.unlink()
+                break
+            except FileNotFoundError:
+                break
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.25)
 
 
 def _wait_terminal(job_id: str, timeout: float = 5.0) -> str:
@@ -971,7 +981,9 @@ def main() -> None:
         try:
             fn()
         except Exception as exc:
-            check(f"{fn.__name__} raised", False, repr(exc))
+            import traceback
+            check(f"{fn.__name__} raised", False, repr(exc) + " @ " + " <- ".join(
+                f"{f.name}:{f.lineno}" for f in reversed(traceback.extract_tb(exc.__traceback__)[-3:])))
     print(f"\n{'=' * 60}\n  PASS: {len(_PASS)}    FAIL: {len(_FAIL)}")
     if _FAIL:
         print("\nFailed checks:")

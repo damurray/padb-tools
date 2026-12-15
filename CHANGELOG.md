@@ -1,5 +1,9 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-14 (v4.1) - Web app: a spinner beside the live "Working - ..." line and the Running badge
+
+- Generating plot jobs from a large parquet showed only changing text; a small spinner (CSS only, `.gen-status.run::before` and `.badge.running::before`, same `busyspin` animation as the busy buttons) now sits beside it, and beside a Running job's badge. Slower under `prefers-reduced-motion`. No JS or server change, so no web app restart is needed (Ctrl+F5). Checked in the in-app browser (computed style: inline-block, animating); not pinned by a QA suite.
+
 ## 2026-12-14 (v4.1) - requirements.txt and scripts/setup.ps1 (new-machine setup; PADB optional)
 
 - **`requirements.txt`** (core: Flask, Werkzeug, numpy, pandas, pyarrow, duckdb, scipy, plotly, psutil) and **`requirements-optional.txt`** (PDF report: playwright, pypdf; developer: markdown). Versions pinned to those the QA suite and gate last ran against (Python 3.14.6).

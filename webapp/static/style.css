@@ -334,6 +334,10 @@ button.busy::after { content: ""; position: absolute; right: .55em; top: 50%; wi
 /* Generate plot jobs: live status line; too-big (viewer-only) jobs in Running Jobs */
 .gen-status { margin-top: 8px; font-size: 13px; min-height: 1.2em; }
 .gen-status.run { color: #8a5a00; }
+/* spinner beside the live "Working - ..." line while a large parquet converts, and beside a Running job's badge */
+.gen-status.run::before, .badge.running::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .5em;
+  vertical-align: -.1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busyspin .7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .gen-status.run::before, .badge.running::before { animation-duration: 3s; } }
 .gen-status.ok { color: #16784a; font-weight: 600; }
 .gen-status.warn { color: #9a4d00; font-weight: 600; }
 .gen-status.err { color: #b02a37; font-weight: 600; }
