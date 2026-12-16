@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 144,
+      "passed": 146,
       "failed": 0
     },
     "qa_padb": {
@@ -189,7 +189,7 @@
       "failed": 0
     },
     "qa_gondor_record": {
-      "passed": 59,
+      "passed": 56,
       "failed": 0
     },
     "qa_assess_stage7e": {
@@ -285,6 +285,10 @@
       "failed": 0
     },
     "qa_viewer_litebox": {
+      "passed": 9,
+      "failed": 0
+    },
+    "qa_family_check": {
       "passed": 9,
       "failed": 0
     }

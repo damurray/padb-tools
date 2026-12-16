@@ -80,6 +80,14 @@ def check_csv(csv_path: Path, x_col: str | None = None) -> None:
     raw.columns = raw.columns.str.strip()
     print(f"  {len(raw):,} rows, {len(raw.columns)} columns: {list(raw.columns)}\n")
 
+    try:   # name-vs-data (report only): an analytic called Harmonics that holds line spurs, etc.
+        import padb_family_check
+        _fm = padb_family_check.mismatch(csv_path)
+        if _fm:
+            warn("NAME vs DATA: " + _fm)
+    except Exception:
+        pass
+
     # ---- 1. Load exactly the way padb_v2.py loads it ----------------------
     df = pp._load_scatter_for_stats(csv_path, x_col=x_col)
     if df.empty:

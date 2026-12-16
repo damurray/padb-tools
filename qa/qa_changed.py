@@ -41,7 +41,10 @@ _ASSESS = ["qa_assess_stage0", "qa_assess_stage1", "qa_assess_stage2", "qa_asses
 # (glob on the repo-relative path with forward slashes, suites). First match wins per file; a file may match several rules via MULTI.
 RULES: list[tuple[str, list[str]]] = [
     ("padb_plots.py", _PAGES + ["qa_viewer_ui"]),
-    ("padb_v2.py", _PAGES + ["qa_viewer_job", "qa_tiers", "qa_viewer_parity"]),
+    ("padb_v2.py", _PAGES + ["qa_viewer_job", "qa_tiers", "qa_viewer_parity", "qa_family_check"]),
+    ("padb_family_check.py", ["qa_family_check"]),
+    ("padb_csv_check.py", ["qa_family_check"]),
+    ("qa_family_check.py", ["qa_family_check"]),
     ("padb_refstats.py", _PAGES),
     ("padb_compress.py", ["qa_compress"]),
     ("padb_viewer.py", _VIEWER),

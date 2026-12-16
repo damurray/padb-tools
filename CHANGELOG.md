@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-16 (v4.1) - Warn when an analytic's name disagrees with its data (e.g. "Harmonics" holding line spurs)
+
+- New `padb_family_check.py` (report only): compares the family a CSV's name implies (harmonics / line spurs / clock leakage / close-in) with the algorithm name and SpurType values in the data. `padb_v2` logs it as a build NOTE (`NAME vs DATA`) and `padb_csv_check.py` as a WARN; neither fails a build, and no page, title or data changes (Bulleit gate: 10 same, 0 skipped).
+- Found on the Spectral_Tests pod: its "Harmonics" analytic read the line-spurs algorithm, so all 368,326 rows were `Line_*` SpurTypes. The pod needed fixing; the plot was faithful to the data.
+- QA: new `qa_family_check` (9, proven to fail with the check disabled). `qa_gondor_record` baseline lowered 59 -> 56: its three real-file checks skip because the Gondor report files `Gondor_US66060604_record_*1719.csv` are no longer in the OneDrive reports folder (environment, not a regression).
+
 ## 2026-12-15 (v4.1) - Viewer custom plots: boxplot draws and follows the main grouping; zoom bands on offset axes in every view
 
 - **Blank lite boxplot fixed.** A lite page (box statistics, no points) with more than 150 conditions defaulted its Group by to Serial Number, which needs points, so it drew nothing. A lite page no longer defaults to Serial Number.

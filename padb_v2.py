@@ -1858,6 +1858,13 @@ def generate_report(
 
     print(f"  Loading scatter CSV: {csv_path.name}", flush=True)
     df = load_scatter(csv_path, cfg)
+    try:   # report-only: an analytic whose name disagrees with its data (e.g. "Harmonics" holding line spurs)
+        import padb_family_check
+        _fm = padb_family_check.mismatch(csv_path)
+        if _fm:
+            _log_note(output_dir, "NAME vs DATA: " + _fm)
+    except Exception:
+        pass
     _apply_limit_overrides(df, cfg)
     _resolve_filter_config(cfg)
     if df.empty:
