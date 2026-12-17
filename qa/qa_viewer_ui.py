@@ -124,7 +124,7 @@ def main() -> int:
                            cwd=str(HERE))
     base = "http://127.0.0.1:%d" % port
     try:
-        for _ in range(60):
+        for _ in range(240):   # 2 minutes of waiting: a loaded machine (other servers running) can take far longer than 30 s to start a viewer
             try:
                 urllib.request.urlopen(base + "/api/meta", timeout=10).read()
                 break
@@ -860,15 +860,23 @@ def main() -> int:
             else:
                 fr.evaluate("() => { var a = document.getElementById('box_freq_lo'), b = document.getElementById('box_freq_hi'); a.value = 50; b.value = 350; update(); }")
             up.wait_for_timeout(900)
+            try:   # the zoom row is drawn by the page after its first render: on a loaded machine it can be a moment late (a miss still fails the check below)
+                fr.wait_for_function("() => !!document.getElementById('padb_zoom_resplit') && !!document.getElementById('padb_zoom_full')", timeout=60000)
+            except Exception:  # noqa: BLE001
+                pass
             has = fr.evaluate("() => !!document.getElementById('padb_zoom_resplit') && !!document.getElementById('padb_zoom_full')")
             hid = up.evaluate("() => document.getElementById('drillbtn').style.display")
+            if not has:
+                check("INV-ZOOMUNI[%s]: page Re-split / Full range present" % vname, False, "no padb_zoom_resplit / padb_zoom_full in the frame after 60 s")
+                continue
             fr.evaluate("() => document.getElementById('padb_zoom_resplit').click()")
             up.wait_for_function("(w) => document.getElementById('flo').value !== w[0] && document.getElementById('vstatus').textContent.indexOf('rendered') === 0", arg=w0, timeout=300000)
             up.wait_for_timeout(1200)
             w1 = up.evaluate("() => [+document.getElementById('flo').value, +document.getElementById('fhi').value]")
-            up.wait_for_function("() => { try { return !!document.getElementById('vframe').contentDocument.getElementById('padb_zoom_full'); } catch (e) { return false; } }", timeout=300000)
-            up.wait_for_timeout(800)
-            up.evaluate("() => document.getElementById('vframe').contentDocument.getElementById('padb_zoom_full').click()")
+            # click Full range only on a settled page: after Re-split the frame re-renders, and on a loaded machine the old document's
+            # button can still be found while the new one is loading (the click then hits nothing). Find-and-click is ONE step.
+            up.wait_for_function("() => { try { var d = document.getElementById('vframe').contentDocument; var b = d.getElementById('padb_zoom_full');"
+                                 " if (b && d.readyState === 'complete' && document.getElementById('vstatus').textContent.indexOf('rendered') === 0) { b.click(); return true; } } catch (e) {} return false; }", timeout=300000)
             up.wait_for_function("(w) => document.getElementById('flo').value === w[0]", arg=w0, timeout=300000)
             up.wait_for_timeout(2500)
             up.wait_for_function("() => document.getElementById('vstatus').textContent.indexOf('rendered') === 0", timeout=300000)

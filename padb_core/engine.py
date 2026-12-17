@@ -289,6 +289,146 @@ class Dataset:
         return {"traces": traces, "n_total": n_total, "n_returned": sum(len(t["x"]) for t in traces),
                 "groups": groups}
 
+    CURVE_KINDS = {"limit": ("limit",), "spec": ("spec",), "unc": ("uncert",)}
+
+    def _curve_src(self, kind):
+        """(FROM-sql aliased `pts`, upper expr, lower expr) to read the curves of `kind` from, or None when the data has none.
+        limit = the effective limits (padb_limits, overrides applied); spec / unc = the parquet's own Upper/Lower Spec /
+        Uncertainty columns, joined by row id and read only where they hold a value."""
+        if kind == "limit":
+            return ("pts", "yhi", "ylo") if self.has_limits else None
+        words = self.CURVE_KINDS.get(kind)
+        if not words:
+            return None
+        low = {n.lower(): n for n in pq.ParquetFile(self.path).schema.names}
+
+        def col(side):
+            for k, orig in low.items():
+                if side in k and all(w in k for w in words):
+                    return orig
+            return None
+        hi, lo = col("upper"), col("lower")
+        if not hi and not lo:
+            return None
+
+        def num(c):
+            return ("CASE WHEN isnan(TRY_CAST(%s AS DOUBLE)) THEN NULL ELSE TRY_CAST(%s AS DOUBLE) END" % (qi(c), qi(c))) if c else "CAST(NULL AS DOUBLE)"
+        src = str(self.path).replace("\\", "/").replace("'", "''")
+        inner = (f"SELECT file_row_number AS rid, {num(hi)} AS chi, {num(lo)} AS clo FROM read_parquet('{src}', file_row_number=true) "
+                 f"WHERE {num(hi)} IS NOT NULL OR {num(lo)} IS NOT NULL")
+        return (f"(SELECT p.*, s.chi, s.clo FROM pts p JOIN ({inner}) s ON s.rid = p.rid)", "chi", "clo")
+
+    def curve_kinds(self):
+        """Which curve kinds this data can draw (display only): the limit, the spec, the uncertainty."""
+        out = []
+        for k in ("limit", "spec", "unc"):
+            try:
+                src = self._curve_src(k)
+                if src and (k == "limit" or self._all(f"SELECT 1 FROM {src[0]} pts WHERE {src[1]} IS NOT NULL OR {src[2]} IS NOT NULL LIMIT 1")):
+                    out.append(k)
+            except Exception:
+                pass
+        return out
+
+    def limit_curves(self, spec, by=None, cap=20, kind="limit"):
+        """The distinct curves of `kind` (limit / spec / unc) of the filtered population, one per set of groups that share exactly
+        the same (x, upper, lower) points -- so a plot can draw each line next to the data it belongs to instead of one merged
+        line. `by` is the plot's grouping (same expression as query()), so each curve names the plotted series it applies to.
+        Returns {curves:[{x, hi, lo, groups, n_groups}], n_curves, shown, hidden, cap, mixed}; most-shared curves first, at most
+        `cap` returned and `hidden` says how many were left out (the caller must tell the user); `mixed` counts plotted groups
+        that pool conditions whose values differ at some x (the first is drawn)."""
+        empty = {"curves": [], "n_curves": 0, "shown": 0, "hidden": 0, "cap": cap, "mixed": 0}
+        src = self._curve_src(kind)
+        if not src:
+            return empty
+        frm, hiE, loE = src
+        spec = self._spec(spec)
+        w, args = spec.to_sql(self.dim_ids())
+        g = self._group_expr(by)
+        rows = self._all(
+            f"SELECT {g}, x, arg_min({hiE}, rid) FILTER (WHERE {hiE} IS NOT NULL), arg_min({loE}, rid) FILTER (WHERE {loE} IS NOT NULL), "
+            f"min({hiE}) <> max({hiE}) OR min({loE}) <> max({loE}) "
+            f"FROM {frm} pts WHERE {w} AND ({hiE} IS NOT NULL OR {loE} IS NOT NULL) GROUP BY 1, 2 ORDER BY 1, 2", args)
+        per, mixed = {}, set()
+        for grp, x, hi, lo, conflict in rows:
+            if conflict:
+                mixed.add(str(grp))   # this plotted group pools conditions whose values differ at this x; the first is drawn
+            per.setdefault(str(grp), []).append((float(x), None if hi is None else float(hi), None if lo is None else float(lo)))
+        sigs = {}
+        for grp, pts in per.items():
+            key = tuple((round(x, 6), None if h is None else round(h, 4), None if l is None else round(l, 4)) for x, h, l in pts)
+            sigs.setdefault(key, []).append(grp)
+        order = sorted(sigs.items(), key=lambda kv: (-len(kv[1]), kv[0][0][0] if kv[0] else 0.0, kv[1][0]))
+        curves = []
+        for key, grps in order[:max(0, int(cap))]:
+            curves.append({"x": [k[0] for k in key], "hi": [k[1] for k in key], "lo": [k[2] for k in key],
+                           "groups": sorted(grps)[:12], "n_groups": len(grps)})
+        return {"curves": curves, "n_curves": len(order), "shown": len(curves), "hidden": max(0, len(order) - len(curves)), "cap": int(cap),
+                "mixed": len(mixed)}
+
+    def curve_steps(self, spec, kind="limit", cap=100):
+        """The steps for 'Segment by <limit|spec|uncertainty> curve': one step per distinct curve at the FINEST granularity
+        (one condition = group id x temperature step), each with the filter that selects the conditions carrying it
+        {sites, temps, conds} -- only dimensions the curve narrows -- and `extra`, how many OTHER conditions that filter would
+        also include (0 = the filters select exactly the curve's conditions). Ordered by where the curve starts on x."""
+        empty = {"curves": [], "n_curves": 0, "shown": 0, "hidden": 0, "cap": cap}
+        src = self._curve_src(kind)
+        if not src:
+            return empty
+        frm, hiE, loE = src
+        spec = self._spec(spec)
+        w, args = spec.to_sql(self.dim_ids())
+        ids = list(self.dim_ids())
+        dcols = ["d%s" % i for i in ids]
+        keycols = ", ".join(["gid", "temp", "site"] + dcols)
+        rows = self._all(
+            f"SELECT {keycols}, x, arg_min({hiE}, rid) FILTER (WHERE {hiE} IS NOT NULL), arg_min({loE}, rid) FILTER (WHERE {loE} IS NOT NULL) "
+            f"FROM {frm} pts WHERE {w} AND ({hiE} IS NOT NULL OR {loE} IS NOT NULL) GROUP BY {keycols}, x ORDER BY {keycols}, x", args)
+        nk = 3 + len(ids)
+        per = {}
+        for r in rows:
+            per.setdefault(tuple(r[:nk]), []).append((round(float(r[nk]), 6), None if r[nk + 1] is None else round(float(r[nk + 1]), 4),
+                                                     None if r[nk + 2] is None else round(float(r[nk + 2]), 4)))
+        # a "condition" for filtering = (temperature, site, exposed dimensions): the group id is dropped, since no filter can tell two
+        # groups apart that share those values
+        universe = {tuple(r) for r in self._all(f"SELECT DISTINCT temp, site{''.join(', ' + c for c in dcols)} FROM pts WHERE {w}", args)}
+        uni_vals = [set(u[i] for u in universe) for i in range(2 + len(ids))]   # 0 temp, 1 site, 2.. dims
+        sigs = {}
+        for key, pts in per.items():
+            sigs.setdefault(tuple(pts), []).append(key[1:])
+        order = sorted(sigs.items(), key=lambda kv: (kv[0][0][0], -(kv[0][0][1] if kv[0][0][1] is not None else 1e18), -len(kv[1])))
+        keysets = [set(keys) for _, keys in order]
+        curves = []
+        for ci, (pts, keys) in enumerate(order[:max(0, int(cap))]):
+            keyset = keysets[ci]
+            sel = {}
+            for pos, name in ((1, "sites"), (0, "temps")):
+                vals = {k[pos] for k in keyset}
+                if None not in vals and len(vals) < len(uni_vals[pos]):
+                    sel[name] = sorted(str(v) for v in vals)
+            conds = {}
+            for j, i in enumerate(ids):
+                vals = {k[2 + j] for k in keyset}
+                if None not in vals and len(vals) < len(uni_vals[2 + j]):
+                    conds[str(i)] = sorted(str(v) for v in vals)
+            if conds:
+                sel["conds"] = conds
+
+            def inside(u):
+                if "sites" in sel and str(u[1]) not in sel["sites"]:
+                    return False
+                if "temps" in sel and str(u[0]) not in sel["temps"]:
+                    return False
+                return all(str(u[2 + j]) in conds[str(i)] for j, i in enumerate(ids) if str(i) in conds)
+            picked = {u for u in universe if inside(u)}
+            others = set().union(*[ks for k2, ks in enumerate(keysets) if k2 != ci]) if len(keysets) > 1 else set()
+            # other conditions the filter cannot keep out: selected conditions that are not this curve's, plus this curve's
+            # conditions that also carry another curve
+            extra = len(picked - keyset) + len(keyset & others)
+            curves.append({"x": [p[0] for p in pts], "hi": [p[1] for p in pts], "lo": [p[2] for p in pts],
+                           "lo_x": pts[0][0], "hi_x": pts[-1][0], "n_conditions": len(keyset), "filter": sel, "extra": extra})
+        return {"curves": curves, "n_curves": len(order), "shown": len(curves), "hidden": max(0, len(order) - len(curves)), "cap": int(cap)}
+
     def verdicts(self, spec):
         """Pass/fail tally and where the limit came from, over the filtered rows (the effective limit's
         reason is recorded per row -- 'data' or 'override')."""

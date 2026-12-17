@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-16 (v4.1) - Viewer: one limit / spec / uncertainty line per distinct curve, and "Segment step" by curve with Auto filters
+
+- **Per-curve lines.** The main plot drew ONE merged limit line (first limit in file order over the whole dataset, ignoring filters and grouping). It now draws each distinct curve of the filtered, grouped population (`/api/limit_curves`, `padb_core.Dataset.limit_curves`): a curve used by one plotted series takes that series' colour, one shared by several is a neutral dashed line ("shared by N groups"), hover names the groups. Capped at 20 curves: when curves are hidden the status line and a note on the plot say how many. When a plotted group pools conditions whose values differ, the plot says so ("Group by a finer condition"). On the Bulleit EP6 phase-noise parquet: 237 groups carry a limit, in 19 distinct curves.
+- **Spec and uncertainty too.** The same lines can be drawn for the parquet's Upper/Lower Spec and Upper/Lower Uncertainty columns (`kind=spec|unc`).
+- **Segment step by curve.** New bases "Limit curves", "Spec curves", "Uncertainty curves" (`/api/curve_steps`): one step per distinct curve, ordered by where it starts on x. With **Auto** ticked, a step also sets the Site, Temperature and condition filters to the conditions that carry the line; when per-dimension filters cannot select exactly those conditions the step says how many other conditions are included (on the EP6 data none of the 19 limit curves is exactly selectable). Auto off leaves your filters alone. The step list is fixed for the run, so Auto's own filter changes never shrink it.
+- QA: new `qa_viewer_limits` (21: curves, shared, filter, cap, mixed, kinds, spec, uncertainty, steps vs pandas, an inexact curve reports extra, and a real-browser Auto step; each proven to fail when the code is broken).
+
 ## 2026-12-16 (v4.1) - Warn when an analytic's name disagrees with its data (e.g. "Harmonics" holding line spurs)
 
 - New `padb_family_check.py` (report only): compares the family a CSV's name implies (harmonics / line spurs / clock leakage / close-in) with the algorithm name and SpurType values in the data. `padb_v2` logs it as a build NOTE (`NAME vs DATA`) and `padb_csv_check.py` as a WARN; neither fails a build, and no page, title or data changes (Bulleit gate: 10 same, 0 skipped).

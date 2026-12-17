@@ -576,10 +576,14 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <div id="condpanel" style="display:none;padding:6px 14px;background:#fffaf0;border-bottom:1px solid #ddd;font-size:12px"></div>
 <div id="segbar" style="padding:6px 14px;background:#f6f6ff;border-bottom:1px solid #ddd;font-size:12px">
   <b title="Step the frequency window through segments to minimize the data shown -- by named band, or by each spec/limit 'stair' (contiguous frequencies with a constant limit).">Segment step:</b>
-  <select id="segbasis" onchange="_segLoad(true)">
+  <select id="segbasis" onchange="_segChanged()">
     <option value="spec">Spec/limit stairs</option>
     <option value="band">Named bands</option>
+    <option value="limit">Limit curves</option>
+    <option value="spec_c">Spec curves</option>
+    <option value="unc">Uncertainty curves</option>
   </select>
+  <label id="segautobox" style="display:none" title="Curve steps only. ON: stepping to a limit / spec / uncertainty curve also sets the Site, Temperature and condition filters to the conditions that carry that line (the x window follows the line). If the filters cannot select exactly those conditions the step says how many others are included. OFF: only the x window moves and your filters stay as they are."><input type="checkbox" id="segauto"> Auto: set filters to this line's conditions</label>
   <button onclick="_segStep(-1)">&#9664;&nbsp;Prev</button>
   <button onclick="_segStep(1)">Next&nbsp;&#9654;</button>
   <button onclick="resetView()" title="Open the x window to the full range (filters kept)">Full range</button>
@@ -641,6 +645,12 @@ async function boot(){
     if(sbx){ var ob=sbx.querySelector('option[value="band"]'); if(ob){ ob.disabled=true; ob.title='The band file names a condition axis ('+META.band_axis.axis+'): use the Bands buttons.'; }
       if(sbx.value==='band'&&META.has_limits) sbx.value='spec'; }
   }
+  (function(){   // curve steps exist only for the kinds this data can draw (limit needs a limit column; spec / uncertainty need those columns)
+    var ck=META.curve_kinds||[], sb=document.getElementById('segbasis');
+    [['limit','limit'],['spec_c','spec'],['unc','unc']].forEach(function(p){
+      var o=sb&&sb.querySelector('option[value="'+p[0]+'"]'); if(o&&ck.indexOf(p[1])<0){ o.disabled=true; o.style.display='none'; } });
+    var ab=document.getElementById('segautobox'); if(ab&&ck.length) ab.style.display='';
+  })();
   buildSimpleDD('site',META.sites||[],'Site');
   // Temperature filter (only meaningful with >1 temp) -- read from the real Test Step
   // column in the parquet, so it's reliable.
@@ -648,7 +658,7 @@ async function boot(){
   buildSliders();
   buildConds(); buildGrp(); buildSerials();
   if((META.all_dims||[]).length){ document.getElementById('fltbtn').style.display=''; }
-  if(META.has_limits){ document.getElementById('limbox').style.display=''; }
+  if(META.has_limits||(META.curve_kinds||[]).length){ document.getElementById('limbox').style.display=''; }
   await loadState();   // restore the last filters/window/group-by for THIS dataset (Reset all clears it)
   // Band-view buttons render the full interactive view for the current x-range.
   // the view list comes from the server (padb_viewsel); env_coverage/distribution only for
@@ -679,7 +689,7 @@ function saveState(){
       sites_off:unc('.sitechk'), temps_off:unc('.tempchk'), serials_off:unc('.serchk'), conds_off:conds,
       by:selectedBy(), leg:document.getElementById('legsel').value, lim:document.getElementById('showlim').checked,
       pf:(document.querySelector('input[name="pf"]:checked')||{}).value||'all',
-      segbasis:document.getElementById('segbasis').value, segIdx:_segIdx,
+      segbasis:document.getElementById('segbasis').value, segIdx:_segIdx, segauto:document.getElementById('segauto').checked,
       full:document.getElementById('fullrender').checked};
     localStorage.setItem(_stKey(), JSON.stringify(o));
   }catch(e){}
@@ -702,6 +712,7 @@ async function loadState(){
     if(META.has_limits){ document.getElementById('showlim').checked=!!o.lim;
       var r=document.querySelector('input[name="pf"][value="'+o.pf+'"]'); if(r&&!r.disabled) r.checked=true; }
     document.getElementById('fullrender').checked=!!o.full;
+    document.getElementById('segauto').checked=!!o.segauto;
     var sb=document.getElementById('segbasis'), opt=sb.querySelector('option[value="'+o.segbasis+'"]');
     if(opt&&!opt.disabled){ sb.value=o.segbasis; }
     await _segLoad(true);
@@ -885,15 +896,31 @@ function setBand(lo,hi){
 }
 // --- Segment stepper: jump the x-window to each segment (named band or spec/limit stair),
 //     minimizing the data shown per step. Spec segments come from /api/segments. ----------
-let _segs=[], _segIdx=-1;
+let _segs=[], _segIdx=-1, _segBase=null, _segHidden=0;
+function _curveKind(basis){ return basis==='limit'?'limit':basis==='spec_c'?'spec':basis==='unc'?'unc':null; }
+function _kindWord(k){ return k==='unc'?'uncertainty':k; }
+var _basisWasCurve=false;
+async function _segChanged(){
+  // choosing a curve basis (or leaving one) changes which lines the plot draws, so redraw; the other bases only change what Prev/Next do
+  await _segLoad(true);
+  var isCurve=!!_curveKind(document.getElementById('segbasis').value);
+  if(isCurve||_basisWasCurve){ if(isCurve) document.getElementById('showlim').checked=true; update(); }
+  _basisWasCurve=isCurve;
+}
 async function _segLoad(reset){
-  const basis=document.getElementById('segbasis').value;
-  if(basis==='band'){ _segs=(META.bands||[]).map(b=>({lo:(b.wlo!=null?b.wlo:b.lo),hi:(b.whi!=null?b.whi:b.hi),name:b.name})); }
+  const basis=document.getElementById('segbasis').value, ck=_curveKind(basis);
+  if(ck){
+    // curve steps: one per distinct limit / spec / uncertainty curve of the CURRENT filters (the baseline is captured once per
+    // stepping run, so Auto's own filter changes never shrink the list being stepped through)
+    _segBase=currentSpec(META.x_min,META.x_max); _segHidden=0;
+    try{ const r=await (await fetch('/api/curve_steps?kind='+ck+'&spec='+encodeURIComponent(JSON.stringify(_segBase)))).json();
+         _segs=(r.curves||[]).map(function(c){ return {lo:c.lo_x,hi:c.hi_x,name:'',curve:c}; }); _segHidden=r.hidden||0; }catch(e){ _segs=[]; }
+  } else if(basis==='band'){ _segs=(META.bands||[]).map(b=>({lo:(b.wlo!=null?b.wlo:b.lo),hi:(b.whi!=null?b.whi:b.hi),name:b.name})); }
   else { try{ const r=await (await fetch('/api/segments')).json(); _segs=(r.spec||[]); }catch(e){ _segs=[]; } }
   if(reset) _segIdx=-1;
   const info=document.getElementById('seginfo');
-  info.textContent=_segs.length? (_segs.length+' '+(basis==='band'?'band':'spec')+' segment(s) -- Prev/Next to step')
-    : ('no '+(basis==='band'?'named bands (bands.json)':'per-point limit')+' to segment by');
+  info.textContent=_segs.length? (_segs.length+' '+(ck?(_kindWord(ck)+' curve'):basis==='band'?'band':'spec')+' step(s)'+(_segHidden?(' (+'+_segHidden+' more not listed: narrow the filters)'):'')+' -- Prev/Next to step')
+    : ('no '+(ck?(_kindWord(ck)+' curves'):basis==='band'?'named bands (bands.json)':'per-point limit')+' to segment by');
   return _segs.length;
 }
 function _segValUnit(){
@@ -912,12 +939,33 @@ async function _segStep(d){
   if(!_segs.length){ if(!(await _segLoad(true))) return; }
   _segIdx=(_segIdx + d + _segs.length) % _segs.length;
   const s=_segs[_segIdx];
+  if(s.curve){ _curveStep(s); return; }
   document.getElementById('flo').value=s.lo;
   document.getElementById('fhi').value=s.hi;
   document.getElementById('seginfo').textContent='segment '+(_segIdx+1)+'/'+_segs.length+
     (s.name?(' ('+s.name+')'):'')+': '+fmtRange(s.lo,s.hi)+
     _segSpecStr(s);
   update();
+}
+function _curveStep(s){
+  // One curve: show it, move the x window to where it lives, and (Auto) set the filters to the conditions that carry it.
+  var c=s.curve, ck=_curveKind(document.getElementById('segbasis').value), u=_segValUnit(), auto=document.getElementById('segauto').checked;
+  var fmt=function(a){ var v=a.filter(function(z){return z!=null;}); if(!v.length) return ''; var lo=Math.min.apply(null,v), hi=Math.max.apply(null,v);
+    return lo===hi?(+lo).toPrecision(5):((+lo).toPrecision(5)+' .. '+(+hi).toPrecision(5)); };
+  var parts=[]; if(fmt(c.hi)) parts.push('Upper '+fmt(c.hi)); if(fmt(c.lo)) parts.push('Lower '+fmt(c.lo));
+  var msg='';
+  document.getElementById('showlim').checked=true;
+  if(c.lo_x<c.hi_x){ document.getElementById('flo').value=c.lo_x; document.getElementById('fhi').value=c.hi_x; }
+  if(auto){
+    var b=_segBase||{}, sp={lo:+document.getElementById('flo').value, hi:+document.getElementById('fhi').value, pf:b.pf};
+    sp.sites=(c.filter.sites||b.sites); sp.temps=(c.filter.temps||b.temps);
+    var cd={}; Object.keys(b.conds||{}).forEach(function(k){ cd[k]=b.conds[k]; }); Object.keys(c.filter.conds||{}).forEach(function(k){ cd[k]=c.filter.conds[k]; });
+    sp.conds=cd;
+    applySpecToUI(sp);   // sets the controls and calls update()
+    msg=c.extra>0?('  |  filters include '+c.extra+' other condition'+(c.extra===1?'':'s')+' (they cannot select these exactly)'):'  |  filters select exactly these conditions';
+  } else { msg='  |  filters unchanged (Auto is off)'; update(); }
+  document.getElementById('seginfo').textContent=_kindWord(ck)+' curve '+(_segIdx+1)+'/'+_segs.length+': '+(parts.join(', ')||'')+(u?(' '+u):'')+
+    '  |  '+c.n_conditions+' condition'+(c.n_conditions===1?'':'s')+', x '+fmtRange(c.lo_x,c.hi_x)+msg;
 }
 // --- Condition filters (every Key: value dimension in Group). Only NARROWED dims are sent. ---
 function buildConds(){
@@ -943,7 +991,7 @@ function buildConds(){
   document.getElementById('condbtn').style.display='';
   buildCondRow();
 }
-var GRP_MAX=60, GRP_WARN=25, LEG_AUTO_MAX=12, LEG_TOP_PX=44, _grpCount=null;
+var PAL=['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd','#8c564b','#e377c2','#7f7f7f','#bcbd22','#17becf'], GRP_MAX=60, GRP_WARN=25, LEG_AUTO_MAX=12, LEG_TOP_PX=44, _grpCount=null;
 function _grpCard(key){
   // how many distinct values a key has (so the size of a grouping is visible BEFORE it is chosen)
   if(key==='site') return ((META&&META.sites)||[]).length;
@@ -1430,23 +1478,60 @@ async function update(){
   const G=r.groups||{};
   _grpCount=r.traces.length; grpSummary();
   const _short=function(s){ s=String(s==null?'':s); return s.length>34?s.slice(0,33)+'\u2026':s; };
-  const traces=r.traces.map(t=>({x:t.x,y:t.y,mode:'markers',type:'scattergl',
-      name:_short(t.site)+' (n='+t.n.toLocaleString()+')',marker:{size:4,opacity:0.55},
+  const traces=r.traces.map((t,ti)=>({x:t.x,y:t.y,mode:'markers',type:'scattergl',
+      name:_short(t.site)+' (n='+t.n.toLocaleString()+')',marker:{size:4,opacity:0.55,color:PAL[ti%PAL.length]},
       text:t.x.map(function(_,i){
         var gtxt=(t.gi&&t.gi[i]!=null&&G[t.gi[i]])?G[t.gi[i]]:'';
         return (t.sn&&t.sn[i]&&t.sn[i]!=='?'?('Serial: '+t.sn[i]+'<br>'):'')+
                (t.tp&&t.tp[i]?('Temp: '+t.tp[i]+'<br>'):'')+gtxt.split(' | ').join('<br>');}),
       hovertemplate:'%{text}<br><b>'+META.x_label+'</b>: %{x}<br><b>Value</b>: %{y}<extra>'+t.site+'</extra>'}));
+  // Spec/limit lines: one per DISTINCT limit curve of the filtered population, drawn beside the data it belongs to (a curve used
+  // by one plotted series takes that series' colour; one shared by several is a neutral dashed line). Recomputed for every
+  // filter / grouping change. When the cap hides curves the user is told, on the plot and in the status line.
+  var _limNote='', _limAnn=[];
   if(META.has_limits && document.getElementById('showlim').checked){
-    if(!_specCache){ try{ _specCache=(await (await fetch('/api/segments')).json()).spec||[]; }catch(e){ _specCache=[]; } }
-    ['hi','lo'].forEach(function(k){
-      var xs=[],ys=[];
-      _specCache.forEach(function(sg){ var v=sg[k+'_val']; if(v==null) return;
-        xs.push(sg.lo,sg.hi); ys.push(v,v); });
-      if(xs.length) traces.push({x:xs,y:ys,mode:'lines',type:'scatter',
-        name:(k==='hi'?'Upper limit':'Lower limit'),line:{color:'#d00',width:1.6,dash:'dash'},
-        hovertemplate:(k==='hi'?'Upper':'Lower')+' limit: %{y}<extra></extra>'});
-    });
+    var lc=null;
+    var _ck=_curveKind(document.getElementById('segbasis').value)||'limit', _kw=_kindWord(_ck);
+    try{ lc=await (await fetch('/api/limit_curves?kind='+_ck+'&by='+encodeURIComponent(selectedBy().join(','))+specQS(flo,fhi))).json(); }catch(e){ lc=null; }
+    if(seq!==_updSeq) return;
+    if(lc && !lc.unsupported){
+      var colOf={}; r.traces.forEach(function(t,i){ colOf[t.site]=PAL[i%PAL.length]; });
+      var many=lc.curves.length>6;
+      lc.curves.forEach(function(cv,ci){
+        var own=(cv.n_groups===1 && colOf[cv.groups[0]])?colOf[cv.groups[0]]:null;
+        var whole=(lc.n_curves===1&&cv.n_groups===r.traces.length);   // ONE curve covering everything plotted: the plain red line it always was
+        var col=whole?'#d00':(own||'#555'), lab=whole?'':own?(_kw+': '+_short(cv.groups[0])):(_kw+' shared by '+cv.n_groups+' group'+(cv.n_groups===1?'':'s'));
+        var gl=cv.groups.map(function(g){return _short(g);}).join('<br>')+(cv.n_groups>cv.groups.length?'<br>... +'+(cv.n_groups-cv.groups.length)+' more':'');
+        ['hi','lo'].forEach(function(k){
+          var xs=[],ys=[]; cv.x.forEach(function(x,i){ var v=cv[k][i]; if(v==null) return; xs.push(x); ys.push(v); });
+          if(!xs.length) return;
+          if(xs[xs.length-1]<fhi){ xs.push(fhi); ys.push(ys[ys.length-1]); }   // the last limit holds to the window's end
+          traces.push({x:xs,y:ys,mode:'lines',type:'scatter',line:{color:col,width:1.8,dash:'dash',shape:'hv'},
+            name:(k==='hi'?'Upper ':'Lower ')+(lab||_kw),legendgroup:'lim'+ci,showlegend:!many&&k==='hi',
+            hovertemplate:(k==='hi'?'Upper ':'Lower ')+_kw+' %{y}<br>applies to:<br>'+gl+'<extra></extra>'});
+        });
+      });
+      if(lc.mixed>0){
+        _limNote+='  -- '+lc.mixed+' plotted group'+(lc.mixed===1?'':'s')+' pool conditions with different '+_kw+' values (the first is drawn: Group by a finer condition)';
+        _limAnn.push({xref:'paper',yref:'paper',x:1,y:1.0,xanchor:'right',yanchor:'bottom',showarrow:false,font:{size:11,color:'#b26a00'},
+                  text:lc.mixed+' group'+(lc.mixed===1?'':'s')+' pool different '+_kw+' values -- Group by a finer condition'});
+      }
+      if(lc.hidden>0){
+        _limNote+='  -- showing '+lc.shown+' of '+lc.n_curves+' '+_kw+' curves ('+lc.hidden+' hidden: narrow the filters or Group by to see them)';
+        _limAnn.push({xref:'paper',yref:'paper',x:0,y:1.0,xanchor:'left',yanchor:'bottom',showarrow:false,font:{size:11,color:'#b02a37'},
+                  text:_kw+' lines: '+lc.shown+' of '+lc.n_curves+' curves shown ('+lc.hidden+' hidden -- narrow the filters or Group by)'});
+      }
+    } else {
+      // engine without per-group limits (pandas fallback): the single merged line, as before
+      if(!_specCache){ try{ _specCache=(await (await fetch('/api/segments')).json()).spec||[]; }catch(e){ _specCache=[]; } }
+      ['hi','lo'].forEach(function(k){
+        var xs=[],ys=[];
+        _specCache.forEach(function(sg){ var v=sg[k+'_val']; if(v==null) return; xs.push(sg.lo,sg.hi); ys.push(v,v); });
+        if(xs.length) traces.push({x:xs,y:ys,mode:'lines',type:'scatter',
+          name:(k==='hi'?'Upper limit':'Lower limit'),line:{color:'#d00',width:1.6,dash:'dash'},
+          hovertemplate:(k==='hi'?'Upper':'Lower')+' limit: %{y}<extra></extra>'});
+      });
+    }
   }
   _syncing=true;
   // Pin x to the queried band so react() doesn't autorange-fire a spurious relayout
@@ -1457,7 +1542,7 @@ async function update(){
   // are more than LEG_AUTO_MAX groups -- the group is in every point's hover text.
   const _lm=document.getElementById('legsel').value, _ng=r.traces.length;
   const _showLeg=_lm==='on'||(_lm==='auto'&&_ng<=LEG_AUTO_MAX);
-  await Plotly.react('plot',traces,{margin:{t:10,r:_showLeg?250:10},showlegend:_showLeg,
+  await Plotly.react('plot',traces,{margin:{t:_limAnn.length?28:10,r:_showLeg?250:10},showlegend:_showLeg,annotations:_limAnn,
       xaxis:{title:{text:META.x_label},range:[flo,fhi]},
       yaxis:{title:{text:META.value_label}},
       // y is lowered by the height of Plotly's tool strip (top right, ~34 px) so the first legend entry is not covered by it
@@ -1469,7 +1554,7 @@ async function update(){
   document.getElementById('status').textContent =
      r.n_total.toLocaleString()+' pts in view -> '+r.n_returned.toLocaleString()+
      ' drawn ('+Math.round(performance.now()-t0)+' ms)'+(r.n_total===0?'  -- NO POINTS in this window with the current filters':'')+
-     (_ng>LEG_AUTO_MAX&&_lm==='auto'?'  -- '+_ng+' groups: legend hidden (hover a point for its group; Legend: on to list them)':'');
+     (_ng>LEG_AUTO_MAX&&_lm==='auto'?'  -- '+_ng+' groups: legend hidden (hover a point for its group; Legend: on to list them)':'')+_limNote;
   // If a band view is open, refresh it for the NEW band (debounced, so a drag-zoom that
   // fires many updates only re-renders once it settles) -- otherwise the open view would
   // stay stale/showing the old band's guard message after you zoom (David 2026-09-24).
@@ -1504,6 +1589,7 @@ def api_meta():
     m["views"] = [[v, _viewsel.LABELS[v]] for v in _viewsel.views_for(ro)]
     # several results in one file (EVM dB + Channel Power dBm): the build names the main one; the page opens on it
     m["result_default"] = str(_viewer_job_settings(DS).get("result_default") or "")
+    m["curve_kinds"] = DS.curve_kinds() if hasattr(DS, "curve_kinds") else []
     return jsonify(m)
 
 
@@ -1568,6 +1654,34 @@ def api_scatter():
         return jsonify(DS.query(spec, maxpts, by))
     return jsonify(DS.scatter(spec.lo, spec.hi, spec.sites, maxpts, spec.temps, spec.pf,
                               {k: v for k, v in spec.conds.items()} or None, by))
+
+
+LIMIT_CURVE_CAP = 20
+CURVE_STEP_CAP = 100
+
+
+def _curve_kind():
+    k = (request.args.get("kind", "limit") or "limit").lower()
+    return k if k in ("limit", "spec", "unc") else "limit"
+
+
+@app.route("/api/limit_curves")
+def api_limit_curves():
+    """Each distinct limit / spec / uncertainty curve of the filtered population with the plotted groups it applies to (display only)."""
+    spec = _spec_from_request()
+    by = [b for b in (request.args.get("by", "") or "").split(",") if b]
+    if not hasattr(DS, "limit_curves"):
+        return jsonify({"unsupported": True, "curves": [], "n_curves": 0, "shown": 0, "hidden": 0, "cap": LIMIT_CURVE_CAP, "mixed": 0})
+    return jsonify(DS.limit_curves(spec, by, LIMIT_CURVE_CAP, _curve_kind()))
+
+
+@app.route("/api/curve_steps")
+def api_curve_steps():
+    """The steps of 'Segment step: <kind> curves': one per distinct curve, each with the filter that selects its conditions."""
+    spec = _spec_from_request()
+    if not hasattr(DS, "curve_steps"):
+        return jsonify({"unsupported": True, "curves": [], "n_curves": 0, "shown": 0, "hidden": 0, "cap": CURVE_STEP_CAP})
+    return jsonify(DS.curve_steps(spec, _curve_kind(), CURVE_STEP_CAP))
 
 
 # --- Which conditions are exposed as filters (padb_core.filterconfig) ----------------------------
