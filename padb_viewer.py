@@ -583,7 +583,8 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
     <option value="spec_c">Spec curves</option>
     <option value="unc">Uncertainty curves</option>
   </select>
-  <label id="segautobox" style="display:none" title="Curve steps only. ON: stepping to a limit / spec / uncertainty curve also sets the Site, Temperature and condition filters to the conditions that carry that line (the x window follows the line). If the filters cannot select exactly those conditions the step says how many others are included. OFF: only the x window moves and your filters stay as they are."><input type="checkbox" id="segauto"> Auto: set filters to this line's conditions</label>
+  <label id="segautobox" style="display:none" title="Curve steps only. ON: stepping to a limit / spec / uncertainty curve also sets the Site, Temperature and condition filters to the conditions that carry that line (the x window follows the line). If the filters cannot select exactly those conditions the step says how many others are included. OFF: only the x window moves and your filters stay as they are."><input type="checkbox" id="segauto" onchange="_segAutoChanged()"> Auto: set filters to this line's conditions</label>
+  <span id="exactchip" style="display:none;background:#e6f2e6;border:1px solid #6a6;border-radius:10px;padding:1px 8px;font-size:12px" title="The plot, counts, tables and band views are filtered to EXACTLY the conditions that carry this curve (an exact condition list, finer than the Site / Temperature / condition boxes can express). Click x to drop it."></span>
   <button onclick="_segStep(-1)">&#9664;&nbsp;Prev</button>
   <button onclick="_segStep(1)">Next&nbsp;&#9654;</button>
   <button onclick="resetView()" title="Open the x window to the full range (filters kept)">Full range</button>
@@ -899,8 +900,16 @@ function setBand(lo,hi){
 let _segs=[], _segIdx=-1, _segBase=null, _segHidden=0;
 function _curveKind(basis){ return basis==='limit'?'limit':basis==='spec_c'?'spec':basis==='unc'?'unc':null; }
 function _kindWord(k){ return k==='unc'?'uncertainty':k; }
-var _basisWasCurve=false;
+var _basisWasCurve=false, _exactKeys=null, _exactLabel='';
+function _setExact(keys,label,ncond){
+  _exactKeys=(keys&&keys.length)?keys:null; _exactLabel=label||'';
+  var ch=document.getElementById('exactchip'); if(!ch) return;
+  if(_exactKeys){ var n=(ncond!=null?ncond:_exactKeys.length); ch.innerHTML='Exact: '+n+' condition'+(n===1?'':'s')+' of '+_exactLabel+' <a href="#" onclick="_clearExact(true);return false" title="Drop the exact condition filter">&#10005;</a>'; ch.style.display=''; }
+  else { ch.innerHTML=''; ch.style.display='none'; }
+}
+function _clearExact(redraw){ var had=!!_exactKeys; _setExact(null); if(had&&redraw) update(); }
 async function _segChanged(){
+  _clearExact(false);   // an exact list belongs to one curve of one run: leaving / re-choosing the basis drops it
   // choosing a curve basis (or leaving one) changes which lines the plot draws, so redraw; the other bases only change what Prev/Next do
   await _segLoad(true);
   var isCurve=!!_curveKind(document.getElementById('segbasis').value);
@@ -947,6 +956,7 @@ async function _segStep(d){
     _segSpecStr(s);
   update();
 }
+function _segAutoChanged(){ _clearExact(true); }
 function _curveStep(s){
   // One curve: show it, move the x window to where it lives, and (Auto) set the filters to the conditions that carry it.
   var c=s.curve, ck=_curveKind(document.getElementById('segbasis').value), u=_segValUnit(), auto=document.getElementById('segauto').checked;
@@ -961,8 +971,11 @@ function _curveStep(s){
     sp.sites=(c.filter.sites||b.sites); sp.temps=(c.filter.temps||b.temps);
     var cd={}; Object.keys(b.conds||{}).forEach(function(k){ cd[k]=b.conds[k]; }); Object.keys(c.filter.conds||{}).forEach(function(k){ cd[k]=c.filter.conds[k]; });
     sp.conds=cd;
+    // exact list (DuckDB engine, list complete): set BEFORE applySpecToUI, whose update() reads currentSpec()
+    var exact=(META.engine==='duckdb'&&c.keys&&c.keys.length&&c.keys_total===c.keys.length);
+    _setExact(exact?c.keys:null, _kindWord(ck)+' curve '+(_segIdx+1), c.n_conditions);
     applySpecToUI(sp);   // sets the controls and calls update()
-    msg=c.extra>0?('  |  filters include '+c.extra+' other condition'+(c.extra===1?'':'s')+' (they cannot select these exactly)'):'  |  filters select exactly these conditions';
+    msg=exact?'  |  filtered to exactly these conditions':c.extra>0?('  |  filters include '+c.extra+' other condition'+(c.extra===1?'':'s')+' (they cannot select these exactly)'):'  |  filters select exactly these conditions';
   } else { msg='  |  filters unchanged (Auto is off)'; update(); }
   document.getElementById('seginfo').textContent=_kindWord(ck)+' curve '+(_segIdx+1)+'/'+_segs.length+': '+(parts.join(', ')||'')+(u?(' '+u):'')+
     '  |  '+c.n_conditions+' condition'+(c.n_conditions===1?'':'s')+', x '+fmtRange(c.lo_x,c.hi_x)+msg;
@@ -1325,6 +1338,7 @@ function currentSpec(flo,fhi){
   var pf=(document.querySelector('input[name="pf"]:checked')||{}).value||'all'; if(pf!=='all') o.pf=pf;
   var c=selectedConds(); if(Object.keys(c).length) o.conds=c;
   var sr=selectedSerials(); if(sr.length) o.serials=sr;
+  if(_exactKeys) o.keys=_exactKeys;
   return o;
 }
 function specQS(flo,fhi){ return '&spec='+encodeURIComponent(JSON.stringify(currentSpec(+flo,+fhi))); }

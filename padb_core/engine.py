@@ -289,6 +289,7 @@ class Dataset:
         return {"traces": traces, "n_total": n_total, "n_returned": sum(len(t["x"]) for t in traces),
                 "groups": groups}
 
+    MAX_EXACT_KEYS = 4000   # an exact condition list longer than this is not offered (keeps the filter query small)
     CURVE_KINDS = {"limit": ("limit",), "spec": ("spec",), "unc": ("uncert",)}
 
     def _curve_src(self, kind):
@@ -394,8 +395,10 @@ class Dataset:
         universe = {tuple(r) for r in self._all(f"SELECT DISTINCT temp, site{''.join(', ' + c for c in dcols)} FROM pts WHERE {w}", args)}
         uni_vals = [set(u[i] for u in universe) for i in range(2 + len(ids))]   # 0 temp, 1 site, 2.. dims
         sigs = {}
+        sig_gids = {}
         for key, pts in per.items():
             sigs.setdefault(tuple(pts), []).append(key[1:])
+            sig_gids.setdefault(tuple(pts), []).append((key[0], key[1]))   # (gid, temp): the exact condition list of this curve
         order = sorted(sigs.items(), key=lambda kv: (kv[0][0][0], -(kv[0][0][1] if kv[0][0][1] is not None else 1e18), -len(kv[1])))
         keysets = [set(keys) for _, keys in order]
         curves = []
@@ -425,8 +428,12 @@ class Dataset:
             # other conditions the filter cannot keep out: selected conditions that are not this curve's, plus this curve's
             # conditions that also carry another curve
             extra = len(picked - keyset) + len(keyset & others)
+            ex = [[int(g), str(t)] for g, t in sig_gids[pts] if g is not None and t is not None]
             curves.append({"x": [p[0] for p in pts], "hi": [p[1] for p in pts], "lo": [p[2] for p in pts],
-                           "lo_x": pts[0][0], "hi_x": pts[-1][0], "n_conditions": len(keyset), "filter": sel, "extra": extra})
+                           "lo_x": pts[0][0], "hi_x": pts[-1][0], "n_conditions": len(keyset), "filter": sel, "extra": extra,
+                           # the EXACT list: filtering on it (FilterSpec.keys) selects precisely this curve's conditions. Empty when the
+                           # data has no group ids to name them (then only the approximate per-dimension `filter` exists)
+                           "keys": sorted(ex)[:self.MAX_EXACT_KEYS], "keys_total": len(ex)})
         return {"curves": curves, "n_curves": len(order), "shown": len(curves), "hidden": max(0, len(order) - len(curves)), "cap": int(cap)}
 
     def verdicts(self, spec):

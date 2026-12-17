@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-16 (v4.1) - Viewer: Auto curve stepping now filters to EXACTLY the conditions of the curve
+
+- On the EP6 phase-noise parquet none of the 19 limit curves could be selected exactly by Site / Temperature / condition boxes (each step included 10-16 other conditions), so "Auto" looked broken. `FilterSpec` gains `keys` (exact `[group id, temperature]` pairs, SQL `(gid, temp) IN (VALUES ...)`), `curve_steps` returns each curve's exact keys (up to 4000, else the approximate per-dimension filter is used), and an Auto step sets them; the plot, counts, tables, band views and exports all follow because they use the one FilterSpec. A green "Exact: N conditions of ... x" chip shows it; x, Auto off, or leaving the curve basis drops it. DuckDB engine only (pandas keeps the approximate filter and the "N other conditions" note).
+- QA: `qa_viewer_limits` 28 (LC-EXACT: exact count vs pandas, control, real-browser chip; mutations: ignoring keys in `to_sql` and dropping keys from `currentSpec` both fail).
+
 ## 2026-12-16 (v4.1) - Viewer: one limit / spec / uncertainty line per distinct curve, and "Segment step" by curve with Auto filters
 
 - **Per-curve lines.** The main plot drew ONE merged limit line (first limit in file order over the whole dataset, ignoring filters and grouping). It now draws each distinct curve of the filtered, grouped population (`/api/limit_curves`, `padb_core.Dataset.limit_curves`): a curve used by one plotted series takes that series' colour, one shared by several is a neutral dashed line ("shared by N groups"), hover names the groups. Capped at 20 curves: when curves are hidden the status line and a note on the plot say how many. When a plotted group pools conditions whose values differ, the plot says so ("Group by a finer condition"). On the Bulleit EP6 phase-noise parquet: 237 groups carry a limit, in 19 distinct curves.

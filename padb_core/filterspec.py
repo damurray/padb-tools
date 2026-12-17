@@ -10,6 +10,10 @@ Semantics (identical to the v2 viewer's `_where`, proven by qa_core):
   * pf: 'all' | 'pass' | 'fail'   (fail = a present limit is crossed; pass = everything else)
   * serials: a non-empty list restricts to those serial numbers (units); empty = no restriction. (The viewer sends
     one value that no serial has to mean "every serial unticked" -> no rows, as for conditions.)
+  * keys: [[gid, temp], ...] -- an EXACT condition list: only rows whose (group id, temperature step) pair is listed. Used when a
+    set of conditions (e.g. those carrying one limit curve) is not a grid of per-dimension values, so no `conds` selection can
+    pick exactly them. Empty = no restriction. (A dataset without group ids has no keys to give; the clause then matches nothing,
+    so callers only send keys they got from the dataset itself.)
   * conds: {dim_id: [allowed values]} -- ONLY narrowed dimensions are listed. An empty list means every
     value is unticked -> nothing. A row whose value for the dimension is blank/absent is "not
     applicable" and is never excluded.
@@ -30,6 +34,7 @@ class FilterSpec:
     serials: list = field(default_factory=list)
     pf: str = "all"
     conds: dict = field(default_factory=dict)
+    keys: list = field(default_factory=list)
 
     # ---- construction / validation -------------------------------------------------------
     @classmethod
@@ -45,7 +50,8 @@ class FilterSpec:
             temps=[str(x) for x in (d.get("temps") or [])],
             serials=[str(x) for x in (d.get("serials") or [])],
             pf=str(d.get("pf") or "all"),
-            conds=conds)
+            conds=conds,
+            keys=[[int(k[0]), str(k[1])] for k in (d.get("keys") or [])])
         spec.validate()
         return spec
 
@@ -78,6 +84,8 @@ class FilterSpec:
             d["pf"] = self.pf
         if self.conds:
             d["conds"] = {str(k): list(v) for k, v in sorted(self.conds.items())}
+        if self.keys:
+            d["keys"] = [[int(k[0]), str(k[1])] for k in self.keys]
         return d
 
     def to_json(self) -> str:
@@ -92,6 +100,8 @@ class FilterSpec:
                 d[k] = sorted(d[k])
         if "conds" in d:
             d["conds"] = {k: sorted(v) for k, v in d["conds"].items()}
+        if "keys" in d:
+            d["keys"] = sorted(d["keys"])
         return json.dumps(d, sort_keys=True)
 
     # ---- the ONE WHERE builder -----------------------------------------------------------
@@ -114,6 +124,11 @@ class FilterSpec:
             where.append("fail")
         elif self.pf == "pass":
             where.append("NOT fail")
+        if self.keys:
+            # exact (group id, temperature step) pairs; a NULL temperature never matches, which is fine: keys come from the data
+            where.append("(gid, temp) IN (VALUES " + ", ".join(["(?, ?)"] * len(self.keys)) + ")")
+            for k in self.keys:
+                args += [int(k[0]), str(k[1])]
         ok = set(dim_ids)
         for k, vals in self.conds.items():
             k = int(k)

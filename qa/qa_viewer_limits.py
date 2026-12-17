@@ -122,6 +122,49 @@ def browser_tier(base):
             pass
 
 
+def browser_exact(base):
+    """Real browser on the tangled fixture: Auto stepping shows the exact chip and the plot holds exactly that curve's rows."""
+    try:
+        from playwright.sync_api import sync_playwright
+        pw = sync_playwright().start()
+        b = pw.chromium.launch()
+    except Exception as exc:  # noqa: BLE001
+        print("  [ENV] no browser for the exact-filter tier (%s): skipped (environment, not a failure)" % str(exc)[:100])
+        return
+    try:
+        pg = b.new_page(viewport={"width": 1400, "height": 900})
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(base + "/", timeout=120000)
+        pg.wait_for_selector("#plot .main-svg", timeout=120000)
+        pg.evaluate("localStorage.clear()")
+        pg.select_option("#segbasis", "limit")
+        pg.wait_for_function("document.getElementById('seginfo').textContent.indexOf('limit curve')>=0", timeout=60000)
+        pg.check("#segauto")
+        pg.evaluate("_segStep(1)")
+        pg.wait_for_function("document.getElementById('seginfo').textContent.indexOf('exactly')>=0", timeout=60000)
+        pg.wait_for_timeout(1500)
+        on = pg.evaluate("({chip:document.getElementById('exactchip').textContent, shown:document.getElementById('exactchip').style.display,"
+                         " keys:(_exactKeys||[]).length, spec:currentSpec(0,1000).keys||null})")
+        n_on = pg.evaluate("fetch('/api/scatter?maxpts=50000&by=site&spec='+encodeURIComponent(JSON.stringify(currentSpec(0,1000)))).then(r=>r.json()).then(j=>j.n_total)")
+        pg.evaluate("_clearExact(true)")
+        pg.wait_for_timeout(1500)
+        off = pg.evaluate("({shown:document.getElementById('exactchip').style.display, spec:currentSpec(0,1000).keys||null})")
+        check("LC-EXACT-UI: Auto step shows the 'Exact: 2 conditions' chip and puts the keys in the one filter spec",
+              on["shown"] != "none" and "Exact: 2" in on["chip"] and on["keys"] == 4 and len(on["spec"] or []) == 4, ascii(on))
+        check("LC-EXACT-UI: with the chip on, the server count is exactly that curve's rows (36)", n_on == 36, n_on)
+        check("LC-EXACT-UI: clicking x drops the chip and the keys", off["shown"] == "none" and off["spec"] is None, ascii(off))
+        check("LC-EXACT-UI: no page errors", not errs, errs[:2])
+    except Exception as exc:  # noqa: BLE001
+        check("LC-EXACT-UI: the browser steps ran without error", False, str(exc)[:200])
+    finally:
+        try:
+            b.close()
+            pw.stop()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main() -> int:
     results = []
     for extra, tangled, port in ((0, False, 8797), (24, False, 8798), (0, True, 8794)):
@@ -144,6 +187,17 @@ def main() -> int:
                 c50 = [c for c in st["curves"] if c["hi"] and c["hi"][0] == -50.0]
                 check("LC-EXTRA: a curve on (A,M1)+(B,M2) cannot be selected exactly by per-dimension filters -> extra == 2, never claimed exact",
                       st["n_curves"] == 2 and bool(c50) and c50[0]["extra"] == 2 and c50[0]["n_conditions"] == 2, st)
+                ks = c50[0].get("keys") if c50 else None
+                check("LC-EXACT: the curve carries its exact list (2 conditions x 2 serials = 4 group keys, complete)",
+                      bool(ks) and len(ks) == 4 and c50[0].get("keys_total") == 4, c50[0] if c50 else None)
+                n_pd = int((df["Upper Limit"] == -50.0).sum())
+                sc = get(base, "/api/scatter?maxpts=50000&by=site&spec=" + urllib.parse.quote(json.dumps({"lo": 0, "hi": 1000, "keys": ks})))
+                check("LC-EXACT: filtering on keys selects exactly the rows of that curve (n equals an independent pandas count)",
+                      sc["n_total"] == n_pd and n_pd > 0, (sc["n_total"], n_pd))
+                sc0 = get(base, "/api/scatter?maxpts=50000&by=site&spec=" + urllib.parse.quote(json.dumps({"lo": 0, "hi": 1000})))
+                check("LC-EXACT control: without keys the same window holds every row (keys are what narrow it)",
+                      sc0["n_total"] == len(df) and sc0["n_total"] > sc["n_total"], (sc0["n_total"], len(df)))
+                browser_exact(base)
             elif extra == 0:
                 meta = get(base, "/api/meta")
                 lc = get(base, "/api/limit_curves?by=site")
