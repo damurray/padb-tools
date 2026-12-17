@@ -341,6 +341,31 @@ async function usePathParquet(path) {
   showParquetAnalytics(r.data);
 }
 
+// Run-dates window (padbloader files only): default From 2026-07-01 to today; "All runs" sends no window. Remembered per browser.
+const RUN_FROM_DEFAULT = "2026-07-01";
+function _todayIso() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function setupRunDates(data) {
+  const lab = document.getElementById("runDatesLabel");
+  const on = data.kind === "padbloader";
+  lab.classList.toggle("hidden", !on);
+  if (!on) return;
+  const f = document.getElementById("runFromInput"), t = document.getElementById("runToInput"), all = document.getElementById("runAllChk");
+  f.value = _wLoad("padb_run_from", RUN_FROM_DEFAULT);
+  t.value = _todayIso();
+  all.checked = _wLoad("padb_run_all", "0") === "1";
+  const apply = () => { f.disabled = t.disabled = all.checked; };
+  all.onchange = () => { _wSave("padb_run_all", all.checked ? "1" : "0"); apply(); };
+  f.onchange = () => _wSave("padb_run_from", f.value);
+  apply();
+  const rr = data.run_range;
+  document.getElementById("runRangeNote").textContent = rr ? "(this file: " + rr.min + " to " + rr.max + ")" : "(this file has no run dates: the window is ignored)";
+}
+function runDatesBody() {
+  const lab = document.getElementById("runDatesLabel");
+  if (lab.classList.contains("hidden") || document.getElementById("runAllChk").checked) return {};
+  const f = document.getElementById("runFromInput").value, t = document.getElementById("runToInput").value;
+  return { run_from: f || "", run_to: t || "" };
+}
 function showParquetAnalytics(data) {
   setKindUi("parquet");
   // a padb-tools table has ONE value column, so there is nothing to combine
@@ -353,6 +378,7 @@ function showParquetAnalytics(data) {
   siteSel.innerHTML = sites.map(s => '<option value="' + s.replace(/"/g, "&quot;") + '">' + s.replace(/</g, "&lt;") + "</option>").join("");
   siteSel.disabled = true;
   siteChk.onchange = () => { siteSel.disabled = !siteChk.checked; };
+  setupRunDates(data);
   parquetRows = data.analytics;
   currentPodPath = data.parquet_path;
   document.getElementById("uploadPodName").textContent = data.parquet_name;
@@ -448,6 +474,7 @@ document.getElementById("generateForm").addEventListener("submit", async e => {
           primary_site: (document.getElementById("siteCompareChk").checked && !document.getElementById("siteCompareLabel").classList.contains("hidden"))
             ? document.getElementById("siteCompareSel").value : "",
           views,
+          ...runDatesBody(),
           module: document.getElementById("moduleInput").value,
           publish_to: document.getElementById("sharePathInput").value,
           force: document.getElementById("forceCheckbox").checked,

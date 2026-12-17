@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-17 (v4.1) - Run-dates window for padbloader parquet jobs
+
+- A padbloader parquet holds every run ever loaded (the EP6 file: 69 runs, July to December). Generating jobs can now keep only a window of runs: **From** (00:00) to **To** (the whole day), on `run_datetime`; a run with no date is outside any window. Web app: "Runs from ... to ... [All runs]" beside the other options, pre-filled 2026-07-01 to today (remembered), with the file's own run range shown; "All runs" sends no window. CLI: `padb_loader_adapter.py --run-from/--run-to`. API: `run_from` / `run_to` (slice keys, both paths: in-memory and streaming).
+- No window = exactly the old behaviour (every run; job and data unchanged). A window is written into each job's description / index title (`[runs 2026-07-01..2026-12-17]`) and into `padbloader_source` so the Data setup regenerate keeps it. A file with no run date column ignores the window and says so; a window with no runs fails naming the window.
+- QA: new `qa_run_dates` (31: validation, boundaries vs an independent pandas count, streaming == in-memory, job record, Data setup, no-column, empty, CLI, web routes, page controls; mutations: moving the To boundary and disabling the streaming SQL filter both fail).
+
 ## 2026-12-16 (v4.1) - Viewer: Auto curve stepping now filters to EXACTLY the conditions of the curve
 
 - On the EP6 phase-noise parquet none of the 19 limit curves could be selected exactly by Site / Temperature / condition boxes (each step included 10-16 other conditions), so "Auto" looked broken. `FilterSpec` gains `keys` (exact `[group id, temperature]` pairs, SQL `(gid, temp) IN (VALUES ...)`), `curve_steps` returns each curve's exact keys (up to 4000, else the approximate per-dimension filter is used), and an Auto step sets them; the plot, counts, tables, band views and exports all follow because they use the one FilterSpec. A green "Exact: N conditions of ... x" chip shows it; x, Auto off, or leaving the curve basis drops it. DuckDB engine only (pandas keeps the approximate filter and the "N other conditions" note).

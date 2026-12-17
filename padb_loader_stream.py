@@ -124,6 +124,14 @@ def _filters(src: _Src, algorithms, algo_filter, slice_names, serial_list, step_
     if sl.get("servers"):
         where.append("(" + " OR ".join("contains(lower(CAST(server AS VARCHAR)), ?)" for _ in sl["servers"]) + ")")
         params += [s.lower() for s in sl["servers"]]
+    _lo, _hi = ad._run_bounds(sl)
+    if (_lo or _hi) and "run_datetime" in src.types:
+        if _lo:
+            where.append("run_datetime >= CAST(? AS TIMESTAMP)")
+            params.append(_lo)
+        if _hi:
+            where.append("run_datetime < CAST(? AS TIMESTAMP)")     # rows with no run date fail both tests: outside any window
+            params.append(_hi)
     if serial_list is not None:
         where.append("CAST(serial AS VARCHAR) IN (%s)" % (",".join("?" * len(serial_list)) if serial_list else "NULL"))
         params += list(serial_list)
@@ -433,6 +441,7 @@ def convert_stream(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None, pub
             P = _primitives(src, gsql, gparams, where, params, _xe, where, params)
             F = ad._facts_from_primitives(P, algo, combine_results, _xe, lab, unit, log, _st)
             F["_src"] = os.path.abspath(parquet)
+            F["run_window"] = ad._slice_names({k: (sl or {}).get(k) for k in ("run_from", "run_to")})
             if ad.timing_only(F) and not algorithms and not algo_filter:
                 log("  skipped %s: it holds only its own run time (Duration), not a measurement" % algo)
                 continue

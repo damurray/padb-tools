@@ -580,6 +580,54 @@ def _facts_apply_range(F, g, xr):
     return F
 
 
+def _run_dates(run_from, run_to):
+    """Validate a run-date window -> ('YYYY-MM-DD' or None, 'YYYY-MM-DD' or None).  Both ends are whole days, inclusive (a run at 23:59
+    on `run_to` is in).  Empty / None / 'all' = no bound, so no window at all means every run (the unchanged behaviour)."""
+    out = []
+    for v in (run_from, run_to):
+        if v is None or str(v).strip() == "" or str(v).strip().lower() == "all":
+            out.append(None)
+            continue
+        try:
+            out.append(pd.Timestamp(str(v).strip()).strftime("%Y-%m-%d"))
+        except (ValueError, TypeError):
+            raise ValueError("run date %r is not a date (use YYYY-MM-DD)" % (v,)) from None
+    if out[0] and out[1] and out[0] > out[1]:
+        raise ValueError("run dates: From (%s) is after To (%s)" % (out[0], out[1]))
+    return out[0], out[1]
+
+
+def _run_bounds(sl):
+    """-> (lo, hi_exclusive) as 'YYYY-MM-DD HH:MM:SS' strings or None, for a normalised slice."""
+    sl = sl or {}
+    lo = (sl["run_from"] + " 00:00:00") if sl.get("run_from") else None
+    hi = ((pd.Timestamp(sl["run_to"]) + pd.Timedelta(days=1)).strftime("%Y-%m-%d") + " 00:00:00") if sl.get("run_to") else None
+    return lo, hi
+
+
+def run_window_text(sl):
+    """'2026-07-01..2026-12-17' style text for a normalised slice (open ends shown as '...'), or None."""
+    sl = sl or {}
+    if not (sl.get("run_from") or sl.get("run_to")):
+        return None
+    return "%s..%s" % (sl.get("run_from") or "", sl.get("run_to") or "")
+
+
+def run_date_range(parquet):
+    """{'min': 'YYYY-MM-DD', 'max': 'YYYY-MM-DD'} of the file's run dates, or None (no run date column, or none filled in).
+    Reads that one column only; shown beside the run-dates window so the person sees what the file holds."""
+    try:
+        pf = pq.ParquetFile(parquet)
+        if "run_datetime" not in pf.schema_arrow.names:
+            return None
+        s = pd.to_datetime(pf.read(columns=["run_datetime"]).to_pandas()["run_datetime"], errors="coerce").dropna()
+        if s.empty:
+            return None
+        return {"min": s.min().strftime("%Y-%m-%d"), "max": s.max().strftime("%Y-%m-%d")}
+    except Exception:  # noqa: BLE001 -- advisory only
+        return None
+
+
 def _slice_names(sl):
     """Normalise a slice request. -> {'servers': [...]|None, 'serials': [...]|int|None, 'steps': [...]|None,
     'x_range': [lo, hi]|None} or None.  `x_range` is on each algorithm's OWN swept x column (frequency offset, amplitude,
@@ -592,6 +640,11 @@ def _slice_names(sl):
         if len(xr) != 2 or float(xr[0]) > float(xr[1]):
             raise ValueError("x_range must be [lo, hi] with lo <= hi")
         out["x_range"] = [float(xr[0]), float(xr[1])]
+    rf, rt = _run_dates(sl.get("run_from"), sl.get("run_to"))
+    if rf:
+        out["run_from"] = rf
+    if rt:
+        out["run_to"] = rt
     for k in ("algorithms", "servers", "serials", "steps"):
         v = sl.get(k)
         if v in (None, [], ""):
@@ -622,6 +675,13 @@ def _slice_df(df, sl, serial_list=None):
         want = set(sl["steps"])
         norm = df["step"].map(lambda v: _norm_step(v) or str(v))
         m &= norm.isin(want)
+    lo, hi = _run_bounds(sl)
+    if (lo or hi) and "run_datetime" in df.columns:    # a file with no run date column cannot be date-filtered (convert() says so)
+        rd = pd.to_datetime(df["run_datetime"], errors="coerce")
+        if lo:
+            m &= rd >= pd.Timestamp(lo)
+        if hi:
+            m &= rd < pd.Timestamp(hi)                 # a row with no run date is outside any window
     return df[m]
 
 
@@ -709,8 +769,15 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
     if F.get("x_range"):
         job["description"] += " [x %s..%s]" % (_fmt(F["x_range"][0]), _fmt(F["x_range"][1]))
         job["index_title"] += " [x %s..%s]" % (_fmt(F["x_range"][0]), _fmt(F["x_range"][1]))
+    rw = F.get("run_window")
+    if rw:
+        _t = " [runs %s]" % run_window_text(rw)
+        job["description"] += _t
+        job["index_title"] += _t
     if F.get("_src"):
         job["padbloader_source"] = {"path": F["_src"], "algorithm": algo}   # the Data setup panel regenerates from here
+        if rw:
+            job["padbloader_source"].update({k: rw[k] for k in ("run_from", "run_to") if rw.get(k)})   # so a Data setup regenerate keeps the window
     if F["multi"]:
         job["result_default"] = F["result_default"]
         job["description"] += " -- %d results (pick with the Result filter)" % len(F["dat_units"])
@@ -802,7 +869,7 @@ def setup_options(parquet, algorithm, jobs_dir):
             "conditions": conds, "saved": saved, "device": F0["device0"]}
 
 
-def apply_setup(jobs_dir, parquet, algorithm, st, out_dir, publish_to=None, views=None, log=print):
+def apply_setup(jobs_dir, parquet, algorithm, st, out_dir, publish_to=None, views=None, log=print, run_from=None, run_to=None):
     """Save `st` ({x_col, result_default, drop_keys}; empty = forget) for the algorithm and regenerate ITS job with it. Only
     that algorithm is converted (exact name), so no sibling job or result folder is touched."""
     clean = {}
@@ -815,7 +882,7 @@ def apply_setup(jobs_dir, parquet, algorithm, st, out_dir, publish_to=None, view
             clean["drop_keys"] = sorted(str(k) for k in st["drop_keys"])
     save_setup(jobs_dir, algorithm, clean)
     return convert(parquet, out_dir, jobs_dir, publish_to=publish_to, views=views, force=True, log=log,
-                   slice_={"algorithms": [algorithm]})
+                   slice_={"algorithms": [algorithm], "run_from": run_from, "run_to": run_to})
 
 
 def detect_sites(parquet):
@@ -926,9 +993,15 @@ def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
         df = df[df["_datum"].str.contains(algo_filter, case=False, regex=False)
                 | df["algorithm"].str.contains(algo_filter, case=False, regex=False)]
     if slice_:
+        _sn = _slice_names(slice_) or {}
+        if (_sn.get("run_from") or _sn.get("run_to")) and "run_datetime" not in df.columns:
+            log("  note: this file has no run date column, so the run-date window was not applied")
+        _n0 = len(df)
         df = _slice_df(df, slice_)
+        if _sn.get("run_from") or _sn.get("run_to"):
+            log("  run dates %s: %s of %s rows kept" % (run_window_text(_sn), format(len(df), ","), format(_n0, ",")))
     if df.empty:
-        raise ValueError("no rows after filtering")
+        raise ValueError("no rows after filtering" + (" (no run falls in %s)" % run_window_text(_slice_names(slice_)) if slice_ and run_window_text(_slice_names(slice_)) else ""))
     xr = (_slice_names(slice_) or {}).get("x_range")
     stem = _slug(os.path.splitext(os.path.basename(parquet))[0])
     data_dir = os.path.join(out_dir, "padb")
@@ -963,6 +1036,7 @@ def convert(parquet, out_dir, jobs_dir, x_col=None, algo_filter=None,
         P = _primitives_from_df(g, df, _xe)
         F = _facts_from_primitives(P, str(algo), combine_results, _xe, lab, unit, log, _st)
         F["_src"] = os.path.abspath(parquet)
+        F["run_window"] = _slice_names(slice_ and {k: slice_.get(k) for k in ("run_from", "run_to")})
         if timing_only(F) and not algorithms and not algo_filter:
             log("  skipped %s: it holds only its own run time (Duration), not a measurement" % algo)
             continue
@@ -1149,6 +1223,10 @@ def main():
     ap.add_argument("--server", default=None, help="convert only rows whose server contains one of these (comma list), e.g. SR")
     ap.add_argument("--serials", default=None, help="convert only these serials: a count N (the first N, sorted) or a comma list")
     ap.add_argument("--steps", default=None, help="convert only these test steps (comma list), e.g. Room,55.0 Deg C")
+    ap.add_argument("--run-from", default=None, metavar="YYYY-MM-DD",
+                    help="convert only runs on or after this date (default: all runs)")
+    ap.add_argument("--run-to", default=None, metavar="YYYY-MM-DD",
+                    help="convert only runs on or before this date, the whole day (default: all runs)")
     ap.add_argument("--x-range", nargs=2, type=float, metavar=("LO", "HI"), default=None,
                     help="convert only this band of each algorithm's OWN swept x column (inclusive, stored units)")
     ap.add_argument("--plan-bands", type=int, metavar="MAX_ROWS", default=None,
@@ -1181,6 +1259,10 @@ def main():
         sl["serials"] = int(a.serials) if a.serials.strip().isdigit() else [s.strip() for s in a.serials.split(",") if s.strip()]
     if a.steps:
         sl["steps"] = [s.strip() for s in a.steps.split(",") if s.strip()]
+    if a.run_from:
+        sl["run_from"] = a.run_from
+    if a.run_to:
+        sl["run_to"] = a.run_to
     if a.x_range:
         sl["x_range"] = list(a.x_range)
     if a.plan_bands:

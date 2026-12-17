@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 148,
+      "passed": 149,
       "failed": 0
     },
     "qa_padb": {
@@ -106,6 +106,10 @@
     },
     "qa_csv_to_parquet": {
       "passed": 29,
+      "failed": 0
+    },
+    "qa_run_dates": {
+      "passed": 31,
       "failed": 0
     },
     "qa_loader_adapter": {

@@ -54,7 +54,7 @@ _COMPILE_TARGETS = [
     "qa_regressions.py", "qa_filters.py", "padb_subpop.py", "qa_subpop.py",
     "padb_testpoint_reduce.py", "qa_testpoint_reduce.py",
     "padb_sentinel.py", "qa_sentinel.py",
-    "qa_crossview.py", "qa_filter_equiv.py", "qa_viewer_ui.py", "qa_viewer_job.py", "qa_viewer_litebox.py", "qa_viewer_limits.py", "qa_family_check.py", "padb_family_check.py", "qa_registry.py", "qa_viewer_parity.py", "qa_loader_hz.py", "qa_plausibility.py", "qa_loader_nox.py", "qa_loader_status.py", "qa_loader_xrank.py", "qa_loader_setup.py", "qa_step_setup.py", "qa_site_compare.py", "qa_zombie_pid.py", "scorecard.py", "known_good.py", "qa_webapp_bands.py", "padb_plausibility.py", "qa_viewer_scale.py", "qa_limits.py", "padb_limits.py", "qa_core.py", "qa_separation.py", "qa_filter_interchange.py", "qa_limits_inpage.py", "qa_limits_views.py", "qa_filters_pages.py", "qa_parity.py", "qa_tiers.py", "padb_tiers.py", "qa_jobschema.py", "padb_jobschema.py", "qa_websecurity.py", "qa_watch.py", "padb_watch.py", "qa_bigdata.py", "qa_truth.py", "qa_histogram.py", "qa_jobs_table.py", "qa_assess_stage0.py", "qa_assess_stage1.py", "qa_assess_stage2.py", "qa_assess_stage3.py", "qa_assess_stage4.py", "qa_assess_stage4b.py", "qa_assess_stage5.py", "qa_assess_stage6.py", "qa_assess_stage7a.py", "qa_assess_stage7b.py", "padb_assess/suggest.py", "qa_assess_stage7c.py", "padb_assess/drift.py", "qa_assess_stage7d.py", "padb_assess/evidence.py", "qa_gondor_convert.py", "qa_gondor_record.py", "padb_assess/gondor_record.py", "qa_assess_stage7e.py", "padb_assess/bundle.py", "padb_assess_bundle.py", "qa_assess_stage7f.py", "padb_assess/reduce_link.py", "padb_assess/watch_hook.py", "padb_assess_reduce.py", "qa_assess_stage7f3.py", "padb_assess/sites.py", "padb_assess_sites.py", "qa_assess_normality.py", "padb_assess/normality.py", "padb_assess_normality.py", "qa_webapp_assess_tools.py", "qa_webapp_chain.py", "qa_assess_pretest.py", "padb_assess/pretest.py", "padb_assess_pretest.py", "qa_assess_rollup.py", "padb_assess/rollup.py", "padb_assess_rollup.py", "qa_assess_sensitivity.py", "padb_assess/sensitivity.py", "padb_assess_sensitivity.py", "qa_assess_earlywarn.py", "padb_assess/earlywarn.py", "padb_assess_earlywarn.py", "padb_assess/gondor_convert.py", "padb_gondor_evidence.py", "qa_assess_multiresult.py", "padb_assess/capability.py", "padb_make_assess_job.py", "assess_fixtures.py", "padb_assess/__init__.py", "padb_assess/formats.py", "padb_assess/job.py", "padb_assess/engine.py", "padb_assess/stats.py", "padb_assess/classify.py", "padb_assess/recommend.py", "padb_assess/apply.py", "padb_assess_apply.py", "padb_assess/report.py", "padb_assess/report_js.py", "padb_assess/sanity.py", "padb_assess/samplesize.py", "padb_assess.py", "padb_sizeguard.py", "padb_loader_stream.py", "padb_core/lockio.py", "padb_names.py", "padb_analyze.py", "make_analysis_bundle.py",
+    "qa_crossview.py", "qa_filter_equiv.py", "qa_viewer_ui.py", "qa_viewer_job.py", "qa_viewer_litebox.py", "qa_viewer_limits.py", "qa_run_dates.py", "qa_family_check.py", "padb_family_check.py", "qa_registry.py", "qa_viewer_parity.py", "qa_loader_hz.py", "qa_plausibility.py", "qa_loader_nox.py", "qa_loader_status.py", "qa_loader_xrank.py", "qa_loader_setup.py", "qa_step_setup.py", "qa_site_compare.py", "qa_zombie_pid.py", "scorecard.py", "known_good.py", "qa_webapp_bands.py", "padb_plausibility.py", "qa_viewer_scale.py", "qa_limits.py", "padb_limits.py", "qa_core.py", "qa_separation.py", "qa_filter_interchange.py", "qa_limits_inpage.py", "qa_limits_views.py", "qa_filters_pages.py", "qa_parity.py", "qa_tiers.py", "padb_tiers.py", "qa_jobschema.py", "padb_jobschema.py", "qa_websecurity.py", "qa_watch.py", "padb_watch.py", "qa_bigdata.py", "qa_truth.py", "qa_histogram.py", "qa_jobs_table.py", "qa_assess_stage0.py", "qa_assess_stage1.py", "qa_assess_stage2.py", "qa_assess_stage3.py", "qa_assess_stage4.py", "qa_assess_stage4b.py", "qa_assess_stage5.py", "qa_assess_stage6.py", "qa_assess_stage7a.py", "qa_assess_stage7b.py", "padb_assess/suggest.py", "qa_assess_stage7c.py", "padb_assess/drift.py", "qa_assess_stage7d.py", "padb_assess/evidence.py", "qa_gondor_convert.py", "qa_gondor_record.py", "padb_assess/gondor_record.py", "qa_assess_stage7e.py", "padb_assess/bundle.py", "padb_assess_bundle.py", "qa_assess_stage7f.py", "padb_assess/reduce_link.py", "padb_assess/watch_hook.py", "padb_assess_reduce.py", "qa_assess_stage7f3.py", "padb_assess/sites.py", "padb_assess_sites.py", "qa_assess_normality.py", "padb_assess/normality.py", "padb_assess_normality.py", "qa_webapp_assess_tools.py", "qa_webapp_chain.py", "qa_assess_pretest.py", "padb_assess/pretest.py", "padb_assess_pretest.py", "qa_assess_rollup.py", "padb_assess/rollup.py", "padb_assess_rollup.py", "qa_assess_sensitivity.py", "padb_assess/sensitivity.py", "padb_assess_sensitivity.py", "qa_assess_earlywarn.py", "padb_assess/earlywarn.py", "padb_assess_earlywarn.py", "padb_assess/gondor_convert.py", "padb_gondor_evidence.py", "qa_assess_multiresult.py", "padb_assess/capability.py", "padb_make_assess_job.py", "assess_fixtures.py", "padb_assess/__init__.py", "padb_assess/formats.py", "padb_assess/job.py", "padb_assess/engine.py", "padb_assess/stats.py", "padb_assess/classify.py", "padb_assess/recommend.py", "padb_assess/apply.py", "padb_assess_apply.py", "padb_assess/report.py", "padb_assess/report_js.py", "padb_assess/sanity.py", "padb_assess/samplesize.py", "padb_assess.py", "padb_sizeguard.py", "padb_loader_stream.py", "padb_core/lockio.py", "padb_names.py", "padb_analyze.py", "make_analysis_bundle.py",
     "padb_core/__init__.py", "padb_core/columns.py", "padb_core/conditions.py", "padb_core/filterspec.py",
     "padb_core/limits.py", "padb_core/engine.py",
     "padb_csv_to_parquet.py", "qa_csv_to_parquet.py",
@@ -101,13 +101,33 @@ def _suite_compile() -> dict:
 
 
 def _suite(name: str, argv: list[str], rx: str, timeout: int = 300) -> dict:
+    """Run a suite; one that produced NO summary line (crash / timeout, not env-unavailable) is run once more.
+    A browser suite can lose a Page.goto to machine load in a long full run (qa_viewer_ui, qa_assess_stage6 each passed alone);
+    a real crash fails both attempts and stays RED, and the first attempt's output is kept in the result."""
+    r = _suite_once(name, argv, rx, timeout)
+    if r.get("failed") and not r.get("passed") and not r.get("env") and r.get("fails") and str(r["fails"][0]).startswith("exit code"):
+        r2 = _suite_once(name, argv, rx, timeout)
+        r2["retried"] = True
+        r2["first_attempt"] = r["fails"]
+        if not (r2.get("failed") and not r2.get("passed")):
+            r2["detail"] = (r2.get("detail") or "") + " (passed on retry)"
+        else:
+            r2["fails"] = ["FAILED TWICE -- first attempt:"] + r["fails"][:12] + ["second attempt:"] + (r2.get("fails") or [])
+        return r2
+    return r
+
+
+def _suite_once(name: str, argv: list[str], rx: str, timeout: int = 300) -> dict:
     rc, out = _run(argv, timeout=timeout)
     pf = _pp(rx, out)
     env = ("ENV-UNAVAILABLE" in out) or ("UNVERIFIED" in out) or ("[ENV" in out)
     if pf is None:
         # No summary line parsed -- either it crashed or reported env-only.
-        return {"name": name, "passed": 0, "failed": 0 if env else 1,
-                "env": env, "detail": (out.strip().splitlines()[-1:] or ["no summary line"])[0]}
+        # keep the end of the output (and the exit code) so a RED "0/1" says WHY -- a crash, a timeout, a missing browser --
+        # instead of a bare count nobody can debug after the fact (qa_viewer_ui went 0/1 twice in full runs and passed alone)
+        tail = [ln.rstrip() for ln in out.strip().splitlines()[-25:]]
+        return {"name": name, "passed": 0, "failed": 0 if env else 1, "env": env, "fails": ["exit code %s; last output:" % rc] + tail,
+                "detail": (out.strip().splitlines()[-1:] or ["no summary line"])[0]}
     # Keep the failing check lines so a RED gate says WHICH check failed (a bare count cannot be debugged).
     fails = [ln.strip() for ln in out.splitlines()
              if re.match(r"^\s*(FAIL|\[FAIL\])\b", ln) and not re.search(r"(PASS|FAIL)\s*[:=]\s*\d", ln)][:6]
@@ -123,6 +143,7 @@ def run_suites() -> list[dict]:
         _suite("qa_viewer_job", ["qa_viewer_job.py"], r"(\d+) passed, (\d+) failed"),
         _suite("qa_viewer_litebox", ["qa_viewer_litebox.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)"),
         _suite("qa_viewer_limits", ["qa_viewer_limits.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=900),
+        _suite("qa_run_dates", ["qa_run_dates.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=900),
         _suite("qa_family_check", ["qa_family_check.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)"),
         _suite("qa_registry", ["qa_registry.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)"),
         _suite("qa_viewer_parity", ["qa_viewer_parity.py"], r"(\d+) passed, (\d+) failed"),
@@ -273,7 +294,7 @@ def main(argv=None) -> None:
     mark = {"GREEN": "GREEN [OK]", "AMBER": "AMBER [unverified]", "RED": "RED [regression]"}[verdict]
     for r in rows:
         if r.get("fails") and r["failed"] > 0 and r["status"] in ("REGRESSED", "UNVERIFIED"):
-            print(f"\n  {r['name']} -- failing checks (first {len(r['fails'])}):")
+            print(f"\n  {r['name']} -- failing checks (first {len(r['fails'])}):" if r["passed"] else f"\n  {r['name']} -- produced no result; exit code and the end of its output:")
             for ln in r["fails"]:
                 print("    " + ln[:200])
     print(f"\n  VERDICT: {mark}")

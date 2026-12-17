@@ -1280,7 +1280,8 @@ def upload_parquet():
     if not analytics:
         return jsonify(error="No measurements found in this parquet"), 400
     sites = padb_loader_adapter.detect_sites(str(dest)) if kind == "padbloader" else []
-    return jsonify(parquet_path=str(dest), parquet_name=dest.name, kind=kind, analytics=analytics, sites=sites)
+    run_range = padb_loader_adapter.run_date_range(str(dest)) if kind == "padbloader" else None
+    return jsonify(parquet_path=str(dest), parquet_name=dest.name, kind=kind, analytics=analytics, sites=sites, run_range=run_range)
 
 
 _gen_tasks: dict[str, dict] = {}
@@ -1360,6 +1361,11 @@ def _generate_parquet_jobs_impl(body, progress=None):
                 or any(v not in padb_loader_adapter.ALL_VIEWS for v in views)):
             return jsonify(error="views must be a non-empty list of: "
                            + ", ".join(padb_loader_adapter.ALL_VIEWS)), 400
+    try:
+        run_from, run_to = padb_loader_adapter._run_dates(body.get("run_from"), body.get("run_to"))
+    except ValueError as exc:
+        return jsonify(error=f"Run dates: {exc}"), 400
+    slice_ = {"run_from": run_from, "run_to": run_to} if (run_from or run_to) else None
     stem = padb_loader_adapter._slug(pq_path.stem)
     if share:
         publish_to = share if len(algos) == 1 else share.rstrip("\\") + "\\{algo}"
@@ -1388,11 +1394,11 @@ def _generate_parquet_jobs_impl(body, progress=None):
             if padb_loader_adapter.sniff_parquet(str(pq_path)) == "padb":
                 # padb-tools' own parquet: no conversion -- the job points at it in place
                 made = padb_loader_adapter.convert_padb_parquet(
-                    str(pq_path), str(DATA_DIR), publish_to=publish_to, views=views, force=force)
+                    str(pq_path), str(DATA_DIR), publish_to=publish_to, views=views, force=force)   # padb-tools' own table: no run dates
             else:
                 made = padb_loader_adapter.convert(
                     str(pq_path), str(out_dir), str(DATA_DIR), algorithms=algos,
-                    publish_to=publish_to, force=force, combine_results=combine, views=views, log=_log)
+                    publish_to=publish_to, force=force, combine_results=combine, views=views, log=_log, slice_=slice_)
     except (Exception, SystemExit) as exc:
         return jsonify(error=f"Adapter failed: {type(exc).__name__}: {exc}", stdout=buf.getvalue()), 500
     site_note = ""
@@ -2562,7 +2568,8 @@ def save_job_setup():
     lines: list[str] = []
     try:
         made = padb_loader_adapter.apply_setup(str(DATA_DIR), src["path"], src["algorithm"], st, out_dir,
-                                               publish_to=cfg.get("publish_to"), views=views, log=lines.append)
+                                               publish_to=cfg.get("publish_to"), views=views, log=lines.append,
+                                               run_from=src.get("run_from"), run_to=src.get("run_to"))
     except Exception as e:  # noqa: BLE001
         shutil.copy2(backup, p)                       # put the job back exactly as it was
         return jsonify(error="regeneration failed (the job was restored): %s" % e), 500
