@@ -232,13 +232,16 @@ def main() -> int:
               "    pg.goto(sys.argv[1]); box = pg.query_selector('p[style*=\"c0392b\"]')\n"
               "    print(json.dumps(box.evaluate('e => ({sw: e.scrollWidth, cw: e.clientWidth, right: e.getBoundingClientRect().right, "
               "page: document.documentElement.clientWidth})') if box else None)); b.close()\n")
+    _why = ""
     try:
         _pr = subprocess.run([sys.executable, "-c", _probe, (vo / "index.html").as_uri()], capture_output=True, text=True, timeout=120)
         _m = json.loads(_pr.stdout.strip().splitlines()[-1]) if _pr.returncode == 0 and _pr.stdout.strip() else None
-    except Exception:  # noqa: BLE001
+        _why = "probe exit %s, out %r, err %r" % (_pr.returncode, _pr.stdout.strip()[-120:], _pr.stderr.strip()[-200:])
+    except Exception as _exc:  # noqa: BLE001
         _m = None
+        _why = "probe raised %s" % str(_exc)[:200]
     if _m is None:
-        print("  ok*  BD-GUARD: viewer-only box containment (no browser available here -- skipped)")
+        print("  ok*  BD-GUARD: viewer-only box containment (no browser available here -- skipped): %s" % _why)
     else:
         check("BD-GUARD: ... the viewer-only box contains its own text (a long unbreakable path wraps inside the border: scrollWidth <= clientWidth, "
               "right edge inside the page)", _m["sw"] <= _m["cw"] + 1 and _m["right"] <= _m["page"] + 1, _m)

@@ -24,10 +24,13 @@ shared defaults (padb_exe, publish_root).
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
-_PADB_DIR = Path.home() / "OneDrive - Keysight Technologies" / "Documents" / "Padb"
-CONFIG_PATH = _PADB_DIR / "padb_config.json"
+import padb_settings  # the analysis layer's own access to this file (the memory budget); ONE definition of where it is
+
+_PADB_DIR = padb_settings.PADB_DIR
+CONFIG_PATH = padb_settings.CONFIG_PATH   # PADB_CONFIG_PATH overrides it (tests)
 
 _BUILTIN_DEFAULTS = {
     "padb_exe": r"C:\Program Files\KEYSIGHT\PADB-R.NET\PADB-R.exe",

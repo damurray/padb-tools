@@ -1851,6 +1851,37 @@ loadJobs().then(() => {
 loadSites();
 loadPublishConfig();
 
+// Memory budget (padb_sizeguard): Auto = what is free; or a fixed number of GB saved in padb_config.json.
+async function loadMemoryBudget() {
+  try {
+    const d = await (await fetch("/api/memory-budget")).json();
+    const sum = document.getElementById("memSummary"), inp = document.getElementById("memGb");
+    sum.textContent = (d.gb ? "- " + d.gb + " GB (" + (d.source === "env" ? "from the PADB_MAX_LOAD_GB environment variable" : "saved") + ")" : "- Auto") +
+      (d.total_gb ? "  | this machine: " + d.total_gb + " GB, " + d.avail_gb + " GB free now" : "");
+    if (document.activeElement !== inp) inp.value = d.gb || "";
+    inp.max = d.max_gb || "";
+    return d;
+  } catch (e) { return null; }
+}
+async function saveMemoryBudget(gb) {
+  const msg = document.getElementById("memMsg");
+  msg.textContent = "";
+  const res = await fetch("/api/memory-budget", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gb }) });
+  const d = await res.json();
+  if (!res.ok) { msg.textContent = d.error || ("Save failed (" + res.status + ")"); msg.className = "err"; return; }
+  msg.className = "";
+  msg.textContent = (gb === null ? "Budget cleared: Auto." : "Saved: " + d.gb + " GB.") + (d.note ? " " + d.note : "");
+  document.getElementById("memGb").value = gb === null ? "" : (d.config_gb || d.gb || "");
+  loadMemoryBudget();
+}
+document.getElementById("memSave").addEventListener("click", () => {
+  const v = document.getElementById("memGb").value.trim();
+  if (!v) { document.getElementById("memMsg").textContent = "Enter a number of GB, or press Auto."; return; }
+  saveMemoryBudget(Number(v));
+});
+document.getElementById("memAuto").addEventListener("click", () => saveMemoryBudget(null));
+loadMemoryBudget();
+
 // Real report (2026-08-28): a page refresh loses the Running Jobs panel
 // entirely, even though the job itself is still running server-side --
 // startPolling() was only ever called right after THIS tab's own

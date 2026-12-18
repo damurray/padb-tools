@@ -1593,6 +1593,30 @@ def get_config():
     )
 
 
+@app.route("/api/memory-budget")
+def get_memory_budget():
+    """The memory budget (padb_sizeguard): {gb, source env|config|auto, total_gb, avail_gb, min_gb, max_gb}."""
+    import padb_sizeguard
+    return jsonify(padb_sizeguard.budget_info())
+
+
+@app.route("/api/memory-budget", methods=["POST"])
+def set_memory_budget():
+    """Save the memory budget to padb_config.json ({"gb": 12} or {"gb": null} for Auto). Read fresh by every load, so no restart.
+    An environment variable PADB_MAX_LOAD_GB still wins over it; the answer says so."""
+    import padb_sizeguard
+    body = request.get_json(force=True) or {}
+    try:
+        info = padb_sizeguard.set_budget(body.get("gb"))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except OSError as exc:
+        return jsonify(error=f"could not write config: {exc}"), 500
+    note = ("The environment variable PADB_MAX_LOAD_GB is set on this machine and takes precedence over what you saved."
+            if info["source"] == "env" else "")
+    return jsonify(ok=True, note=note, config_path=str(padb_config.CONFIG_PATH), **info)
+
+
 @app.route("/api/config", methods=["POST"])
 def set_config():
     """Persist a new default publish_root to padb_config.json. Per-user (the

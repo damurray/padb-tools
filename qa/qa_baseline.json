@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 149,
+      "passed": 157,
       "failed": 0
     },
     "qa_padb": {
@@ -302,6 +302,22 @@
     },
     "qa_viewer_limits": {
       "passed": 28,
+      "failed": 0
+    },
+    "qa_gate_tiers": {
+      "passed": 36,
+      "failed": 0
+    },
+    "qa_memory_budget": {
+      "passed": 28,
+      "failed": 0
+    },
+    "qa_convert_site": {
+      "passed": 10,
+      "failed": 0
+    },
+    "qa_viewer_guardbands": {
+      "passed": 6,
       "failed": 0
     }
   }

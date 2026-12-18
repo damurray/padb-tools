@@ -5,6 +5,7 @@ Start with **GETTING_STARTED.md**. The one-page cheatsheets are for people who j
 | Document | What it is |
 |---|---|
 | `GETTING_STARTED.md` | Orientation: what the tools are, which pipeline to use, where everything is |
+| `Elevator_Pitch_2min.md` | The two-minute pitch (spoken script, 30-second version, likely questions) |
 | `Web_App_Quick_Start.md` | **Start here:** web app, pod or parquet to plots in ten minutes |
 | `Quick_Start.md` | Step-by-step: onboard a new pod (command line) |
 | `PADB_Tools_Guide.md` | The full reference: every job key, plot type, tool and feature |

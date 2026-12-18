@@ -67,6 +67,11 @@ class _Src:
             avail = padb_sizeguard.memory_status()[1]
         except Exception:  # noqa: BLE001
             avail = None
+        try:
+            _cap = padb_sizeguard.budget_gb()            # a set memory budget replaces "what is free"
+            avail = _cap * 1e9 if _cap else avail
+        except Exception:  # noqa: BLE001
+            pass
         lim = max(1.5, min(6.0, 0.30 * (avail / 1e9))) if avail else 2.0
         try:
             lim = float(os.environ.get("PADB_STREAM_MEM_GB", lim))      # explicit budget (also how the tests squeeze it)

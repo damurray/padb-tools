@@ -24,6 +24,7 @@ DOCS = [
     "docs/Install_From_Repository_1Pager.md",
     "docs/Install_From_Package_1Pager.md",
     "docs/Tool_Overview_1Pager.md",
+    "docs/Elevator_Pitch_2min.md",
     "docs/WHAT_PADB_TOOLS_DOES.md",
     "docs/Interactive_Plots_User_Guide.md",
     "docs/PADB_Tools_Guide.md",

@@ -28,7 +28,7 @@ import qa_selfcheck as S  # noqa: E402
 # Shared page JS / view builders: everything that renders or checks an HTML page.
 _PAGES = ["qa_truth", "qa_regressions", "qa_js_segments", "qa_stats_recompute", "qa_histogram", "qa_filters_pages", "qa_limits_inpage",
           "qa_filter_interchange", "qa_compress", "qa_parity", "qa_limits_views", "qa_jobs_table"]
-_VIEWER = ["qa_viewer", "qa_viewer_ui", "qa_viewer_parity", "qa_viewer_job", "qa_viewer_litebox", "qa_viewer_limits", "qa_core", "qa_limits", "qa_limits_views", "qa_viewer_scale"]
+_VIEWER = ["qa_viewer_guardbands", "qa_memory_budget", "qa_viewer", "qa_viewer_ui", "qa_viewer_parity", "qa_viewer_job", "qa_viewer_litebox", "qa_viewer_limits", "qa_core", "qa_limits", "qa_limits_views", "qa_viewer_scale"]
 _WEBAPP = ["qa_webapp", "qa_webapp_chain", "qa_jobs_table", "qa_webapp_bands", "qa_websecurity", "qa_webapp_assess_tools"]
 _LOADER = ["qa_loader_adapter", "qa_run_dates", "qa_loader_hz", "qa_loader_nox", "qa_loader_status", "qa_loader_xrank", "qa_loader_setup", "qa_step_setup",
            "qa_site_compare", "qa_plausibility", "qa_bigdata", "qa_csv_to_parquet"]
@@ -43,7 +43,12 @@ RULES: list[tuple[str, list[str]]] = [
     ("padb_plots.py", _PAGES + ["qa_viewer_ui"]),
     ("padb_v2.py", _PAGES + ["qa_viewer_job", "qa_tiers", "qa_viewer_parity", "qa_family_check"]),
     ("padb_family_check.py", ["qa_family_check"]),
-    ("qa_selfcheck.py", ["qa_registry"]),
+    ("qa_selfcheck.py", ["qa_registry", "qa_gate_tiers"]),
+    ("qa/gate_*.py", ["qa_gate_tiers"]),
+    ("qa/gate_tiers.json", ["qa_gate_tiers"]),
+    ("qa/ship_check.py", ["qa_gate_tiers"]),
+    ("qa/known_good.py", ["qa_gate_tiers"]),
+    ("qa/qa_selfcheck.py", ["qa_registry", "qa_gate_tiers"]),
     ("qa_changed.py", ["qa_registry"]),
     ("qa_baseline.json", ["qa_registry"]),
     ("qa_registry.py", ["qa_registry"]),
@@ -58,7 +63,8 @@ RULES: list[tuple[str, list[str]]] = [
     ("padb_limits.py", ["qa_limits", "qa_limits_views", "qa_limits_inpage", "qa_core"]),
     ("padb_loader_adapter.py", _LOADER),
     ("padb_loader_stream.py", _LOADER),
-    ("padb_sizeguard.py", ["qa_bigdata", "qa_loader_adapter"]),
+    ("padb_convert_site.py", ["qa_convert_site"]),
+    ("padb_sizeguard.py", ["qa_bigdata", "qa_loader_adapter", "qa_memory_budget"]),
     ("padb_csv_to_parquet.py", ["qa_csv_to_parquet"]),
     ("padb_jobschema.py", ["qa_jobschema"]),
     ("padb_tiers.py", ["qa_tiers"]),
@@ -74,7 +80,8 @@ RULES: list[tuple[str, list[str]]] = [
     ("webapp/*", _WEBAPP),
     ("padb_run.py", ["qa_padb", "qa_regressions", "qa_webapp"]),
     ("padb_make_*.py", ["qa_padb", "qa_webapp", "qa_jobschema"]),
-    ("padb_config.py", ["qa_padb", "qa_webapp"]),
+    ("padb_config.py", ["qa_padb", "qa_webapp", "qa_memory_budget"]),
+    ("padb_settings.py", ["qa_memory_budget", "qa_separation", "qa_bigdata"]),
     ("padb_brand.py", ["qa_regressions"]),
 ]
 # Files that change no behaviour: nothing to run (the compile check still does).
@@ -100,6 +107,10 @@ def plan(files: list[str], extra: list[str]) -> tuple[list[str], list[str], list
             # a QA script that changed: that suite (qa_selfcheck/qa_changed/known_good/scorecard are tools, not suites)
             if stem in {s["name"] for s in _all_specs()}:
                 want.add(stem)
+            else:       # a QA-folder tool: a rule may still name it by its full path (qa/gate_*.py)
+                for g, suites in RULES:
+                    if fnmatch.fnmatch(f, g):
+                        want.update(suites); break
             continue
         hit = False
         for g, suites in RULES:

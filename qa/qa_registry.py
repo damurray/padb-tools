@@ -30,7 +30,7 @@ NOT_SUITES = {
     "qa_jsrules.py": "helper rules imported by other suites",
 }
 # registered suites that qa_changed's source-file map does not name (they run in the full self-check only)
-NOT_MAPPED = {"qa_separation": "runs in the full self-check only"}
+NOT_MAPPED = {}
 
 _PASS, _FAIL = [], []
 

@@ -38,6 +38,7 @@ import argparse
 import json
 import re
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -54,7 +55,7 @@ _COMPILE_TARGETS = [
     "qa_regressions.py", "qa_filters.py", "padb_subpop.py", "qa_subpop.py",
     "padb_testpoint_reduce.py", "qa_testpoint_reduce.py",
     "padb_sentinel.py", "qa_sentinel.py",
-    "qa_crossview.py", "qa_filter_equiv.py", "qa_viewer_ui.py", "qa_viewer_job.py", "qa_viewer_litebox.py", "qa_viewer_limits.py", "qa_run_dates.py", "qa_family_check.py", "padb_family_check.py", "qa_registry.py", "qa_viewer_parity.py", "qa_loader_hz.py", "qa_plausibility.py", "qa_loader_nox.py", "qa_loader_status.py", "qa_loader_xrank.py", "qa_loader_setup.py", "qa_step_setup.py", "qa_site_compare.py", "qa_zombie_pid.py", "scorecard.py", "known_good.py", "qa_webapp_bands.py", "padb_plausibility.py", "qa_viewer_scale.py", "qa_limits.py", "padb_limits.py", "qa_core.py", "qa_separation.py", "qa_filter_interchange.py", "qa_limits_inpage.py", "qa_limits_views.py", "qa_filters_pages.py", "qa_parity.py", "qa_tiers.py", "padb_tiers.py", "qa_jobschema.py", "padb_jobschema.py", "qa_websecurity.py", "qa_watch.py", "padb_watch.py", "qa_bigdata.py", "qa_truth.py", "qa_histogram.py", "qa_jobs_table.py", "qa_assess_stage0.py", "qa_assess_stage1.py", "qa_assess_stage2.py", "qa_assess_stage3.py", "qa_assess_stage4.py", "qa_assess_stage4b.py", "qa_assess_stage5.py", "qa_assess_stage6.py", "qa_assess_stage7a.py", "qa_assess_stage7b.py", "padb_assess/suggest.py", "qa_assess_stage7c.py", "padb_assess/drift.py", "qa_assess_stage7d.py", "padb_assess/evidence.py", "qa_gondor_convert.py", "qa_gondor_record.py", "padb_assess/gondor_record.py", "qa_assess_stage7e.py", "padb_assess/bundle.py", "padb_assess_bundle.py", "qa_assess_stage7f.py", "padb_assess/reduce_link.py", "padb_assess/watch_hook.py", "padb_assess_reduce.py", "qa_assess_stage7f3.py", "padb_assess/sites.py", "padb_assess_sites.py", "qa_assess_normality.py", "padb_assess/normality.py", "padb_assess_normality.py", "qa_webapp_assess_tools.py", "qa_webapp_chain.py", "qa_assess_pretest.py", "padb_assess/pretest.py", "padb_assess_pretest.py", "qa_assess_rollup.py", "padb_assess/rollup.py", "padb_assess_rollup.py", "qa_assess_sensitivity.py", "padb_assess/sensitivity.py", "padb_assess_sensitivity.py", "qa_assess_earlywarn.py", "padb_assess/earlywarn.py", "padb_assess_earlywarn.py", "padb_assess/gondor_convert.py", "padb_gondor_evidence.py", "qa_assess_multiresult.py", "padb_assess/capability.py", "padb_make_assess_job.py", "assess_fixtures.py", "padb_assess/__init__.py", "padb_assess/formats.py", "padb_assess/job.py", "padb_assess/engine.py", "padb_assess/stats.py", "padb_assess/classify.py", "padb_assess/recommend.py", "padb_assess/apply.py", "padb_assess_apply.py", "padb_assess/report.py", "padb_assess/report_js.py", "padb_assess/sanity.py", "padb_assess/samplesize.py", "padb_assess.py", "padb_sizeguard.py", "padb_loader_stream.py", "padb_core/lockio.py", "padb_names.py", "padb_analyze.py", "make_analysis_bundle.py",
+    "qa_crossview.py", "qa_filter_equiv.py", "qa_viewer_ui.py", "qa_viewer_job.py", "qa_viewer_litebox.py", "qa_viewer_limits.py", "qa_run_dates.py", "qa_memory_budget.py", "qa_convert_site.py", "qa_viewer_guardbands.py", "qa_gate_tiers.py", "gate_ledger.py", "gate_tiers.py", "ship_check.py", "qa_family_check.py", "padb_family_check.py", "qa_registry.py", "qa_viewer_parity.py", "qa_loader_hz.py", "qa_plausibility.py", "qa_loader_nox.py", "qa_loader_status.py", "qa_loader_xrank.py", "qa_loader_setup.py", "qa_step_setup.py", "qa_site_compare.py", "qa_zombie_pid.py", "scorecard.py", "known_good.py", "qa_webapp_bands.py", "padb_plausibility.py", "qa_viewer_scale.py", "qa_limits.py", "padb_limits.py", "qa_core.py", "qa_separation.py", "qa_filter_interchange.py", "qa_limits_inpage.py", "qa_limits_views.py", "qa_filters_pages.py", "qa_parity.py", "qa_tiers.py", "padb_tiers.py", "qa_jobschema.py", "padb_jobschema.py", "qa_websecurity.py", "qa_watch.py", "padb_watch.py", "qa_bigdata.py", "qa_truth.py", "qa_histogram.py", "qa_jobs_table.py", "qa_assess_stage0.py", "qa_assess_stage1.py", "qa_assess_stage2.py", "qa_assess_stage3.py", "qa_assess_stage4.py", "qa_assess_stage4b.py", "qa_assess_stage5.py", "qa_assess_stage6.py", "qa_assess_stage7a.py", "qa_assess_stage7b.py", "padb_assess/suggest.py", "qa_assess_stage7c.py", "padb_assess/drift.py", "qa_assess_stage7d.py", "padb_assess/evidence.py", "qa_gondor_convert.py", "qa_gondor_record.py", "padb_assess/gondor_record.py", "qa_assess_stage7e.py", "padb_assess/bundle.py", "padb_assess_bundle.py", "qa_assess_stage7f.py", "padb_assess/reduce_link.py", "padb_assess/watch_hook.py", "padb_assess_reduce.py", "qa_assess_stage7f3.py", "padb_assess/sites.py", "padb_assess_sites.py", "qa_assess_normality.py", "padb_assess/normality.py", "padb_assess_normality.py", "qa_webapp_assess_tools.py", "qa_webapp_chain.py", "qa_assess_pretest.py", "padb_assess/pretest.py", "padb_assess_pretest.py", "qa_assess_rollup.py", "padb_assess/rollup.py", "padb_assess_rollup.py", "qa_assess_sensitivity.py", "padb_assess/sensitivity.py", "padb_assess_sensitivity.py", "qa_assess_earlywarn.py", "padb_assess/earlywarn.py", "padb_assess_earlywarn.py", "padb_assess/gondor_convert.py", "padb_gondor_evidence.py", "qa_assess_multiresult.py", "padb_assess/capability.py", "padb_make_assess_job.py", "assess_fixtures.py", "padb_assess/__init__.py", "padb_assess/formats.py", "padb_assess/job.py", "padb_assess/engine.py", "padb_assess/stats.py", "padb_assess/classify.py", "padb_assess/recommend.py", "padb_assess/apply.py", "padb_assess_apply.py", "padb_assess/report.py", "padb_assess/report_js.py", "padb_assess/sanity.py", "padb_assess/samplesize.py", "padb_assess.py", "padb_sizeguard.py", "padb_settings.py", "padb_loader_stream.py", "padb_core/lockio.py", "padb_names.py", "padb_analyze.py", "make_analysis_bundle.py",
     "padb_core/__init__.py", "padb_core/columns.py", "padb_core/conditions.py", "padb_core/filterspec.py",
     "padb_core/limits.py", "padb_core/engine.py",
     "padb_csv_to_parquet.py", "qa_csv_to_parquet.py",
@@ -100,7 +101,19 @@ def _suite_compile() -> dict:
             "detail": f"{len(present)} modules" if ok else out.strip().splitlines()[-1:] or ["compile error"]}
 
 
+_SELECT: set[str] | None = None     # tiered run: only these suite names execute (None = all); the rest come back as skipped
+
+
 def _suite(name: str, argv: list[str], rx: str, timeout: int = 300) -> dict:
+    if _SELECT is not None and name not in _SELECT:
+        return {"name": name, "passed": 0, "failed": 0, "env": False, "skipped": True, "dur": 0.0}
+    t0 = time.time()
+    r = _suite_retry(name, argv, rx, timeout)
+    r["dur"] = round(time.time() - t0, 1)
+    return r
+
+
+def _suite_retry(name: str, argv: list[str], rx: str, timeout: int = 300) -> dict:
     """Run a suite; one that produced NO summary line (crash / timeout, not env-unavailable) is run once more.
     A browser suite can lose a Page.goto to machine load in a long full run (qa_viewer_ui, qa_assess_stage6 each passed alone);
     a real crash fails both attempts and stays RED, and the first attempt's output is kept in the result."""
@@ -143,6 +156,10 @@ def run_suites() -> list[dict]:
         _suite("qa_viewer_job", ["qa_viewer_job.py"], r"(\d+) passed, (\d+) failed"),
         _suite("qa_viewer_litebox", ["qa_viewer_litebox.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)"),
         _suite("qa_viewer_limits", ["qa_viewer_limits.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=900),
+        _suite("qa_gate_tiers", ["qa_gate_tiers.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=600),
+        _suite("qa_memory_budget", ["qa_memory_budget.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=900),
+        _suite("qa_convert_site", ["qa_convert_site.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)"),
+        _suite("qa_viewer_guardbands", ["qa_viewer_guardbands.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=900),
         _suite("qa_run_dates", ["qa_run_dates.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=900),
         _suite("qa_family_check", ["qa_family_check.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)"),
         _suite("qa_registry", ["qa_registry.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)"),
@@ -225,9 +242,37 @@ def main(argv=None) -> None:
     ap.add_argument("--update-baseline", action="store_true",
                     help="Snapshot current counts as the new baseline (after a reviewed coverage change).")
     ap.add_argument("--json", action="store_true", help="Emit the scorecard as JSON.")
+    ap.add_argument("--tier", choices=("fast", "full"), default="full",
+                    help="full (default) = every suite; fast = the suites not classed slow (qa/gate_tiers.json) plus any slow suite "
+                         "qa_changed maps to the changed files (an unmapped changed file runs everything).")
+    ap.add_argument("--only", nargs="*", help="run just these suites (plus compile)")
+    ap.add_argument("--plan", action="store_true", help="print which suites would run and exit")
+    ap.add_argument("--record", action="store_true", help="write the result to the gate ledger (qa/.gate_ledger.json) for ship_check")
     args = ap.parse_args(argv)
 
+    global _SELECT
+    deferred, why = [], "full tier: every suite"
+    if args.tier == "fast" or args.only:
+        import qa_changed, gate_tiers
+        names = [sp["name"] for sp in qa_changed._all_specs()]
+        if args.only:
+            bad = [n for n in args.only if n not in names]
+            if bad:
+                print("unknown suite name(s): " + ", ".join(bad)); sys.exit(2)
+            run, deferred, why = list(args.only), [n for n in names if n not in args.only], "--only"
+        else:
+            run, deferred, why = gate_tiers.fast_selection(qa_changed.changed_files("HEAD"), names)
+        _SELECT = set(run)
+        if args.update_baseline:
+            print("refusing --update-baseline on a partial run (use the full tier)"); sys.exit(2)
+    if args.plan:
+        print("  " + why)
+        print("  runs (%d): %s" % (len(_SELECT) if _SELECT is not None else -1, ", ".join(sorted(_SELECT)) if _SELECT is not None else "all"))
+        print("  deferred (%d): %s" % (len(deferred), ", ".join(deferred)))
+        sys.exit(0)
+
     results = run_suites()
+    results = [r for r in results if not r.get("skipped")]
     baseline = {}
     if BASELINE_PATH.exists():
         try:
@@ -297,7 +342,10 @@ def main(argv=None) -> None:
             print(f"\n  {r['name']} -- failing checks (first {len(r['fails'])}):" if r["passed"] else f"\n  {r['name']} -- produced no result; exit code and the end of its output:")
             for ln in r["fails"]:
                 print("    " + ln[:200])
-    print(f"\n  VERDICT: {mark}")
+    if deferred:
+        print(f"\n  TIER: fast -- {why}")
+        print(f"    deferred to the overnight tier: {', '.join(deferred)}")
+    print(f"\n  VERDICT: {mark}" + (" (fast tier)" if deferred else ""))
     if regressions:
         print(f"    Regressed vs baseline: {', '.join(regressions)} -- further testing warranted.")
     if amber and not regressions:
@@ -311,6 +359,14 @@ def main(argv=None) -> None:
     print("    Interactive/render tiers (qa_filters / qa_view_sweep / qa_gf_crossview) are "
           "separate browser-dependent checks -- run them on affected pages for behavioural "
           "and cross-view-consistency changes.")
+    if args.record:
+        try:
+            import gate_ledger
+            gate_ledger.record("selfcheck-fast" if deferred else "selfcheck-full", verdict,
+                               {"run": [r["name"] for r in rows], "deferred": deferred, "regressed": regressions,
+                                "durations": {r["name"]: r.get("dur", 0.0) for r in rows}})
+        except Exception as e:      # recording must never change the verdict
+            print("    (could not record to the gate ledger: %s)" % e)
     sys.exit(1 if regressions else (3 if amber else 0))
 
 

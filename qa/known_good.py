@@ -190,6 +190,7 @@ def main(argv=None):
     ap.add_argument("--json")
     ap.add_argument("--no-cache", action="store_true", help="rebuild the base side instead of reusing qa/.kg_cache")
     ap.add_argument("--only", help="only page jobs whose file name contains this text")
+    ap.add_argument("--record", action="store_true", help="write the result to the gate ledger (qa/.gate_ledger.json) for ship_check")
     a = ap.parse_args(argv)
     both = not (a.pages or a.parquets)
     tmp = Path(tempfile.mkdtemp(prefix="known_good_"))
@@ -213,6 +214,12 @@ def main(argv=None):
     print("\nknown_good vs %s: %d same, %d different, %d error, %d skipped" % (a.base, cnt["SAME"], cnt["DIFFERENT"], cnt["ERROR"], cnt["SKIP"]))
     if a.json:
         json.dump({"base": a.base, "counts": cnt, "rows": rows}, open(a.json, "w"), indent=1)
+    if a.record and a.base == "HEAD" and not a.only:
+        try:
+            import gate_ledger      # GREEN needs nothing different, errored OR skipped (a skipped job was not compared)
+            gate_ledger.record("known_good", "GREEN" if not (cnt["DIFFERENT"] or cnt["ERROR"] or cnt["SKIP"]) else "RED", {"counts": cnt, "summary": "%d same, %d different, %d error, %d skipped" % (cnt["SAME"], cnt["DIFFERENT"], cnt["ERROR"], cnt["SKIP"])})
+        except Exception as e:
+            print("(could not record to the gate ledger: %s)" % e)
     sys.exit(1 if (cnt["DIFFERENT"] or cnt["ERROR"]) else 0)
 
 

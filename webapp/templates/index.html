@@ -50,6 +50,15 @@
       </div>
       <div id="watcherBody"></div>
     </details>
+    <details id="memoryPanel" class="panel">
+      <summary title="How much memory padb-tools may use to read a big parquet. Auto = what is free right now. A fixed budget keeps room for your other programs (it also sizes the conversion and viewer engines); a load that would not fit is refused or streamed instead of thrashing the machine."><strong>Memory budget</strong> <span id="memSummary" class="muted"></span></summary>
+      <div class="toolbar">
+        <label title="Gigabytes padb-tools may use for one conversion / build / viewer session. Between 1 and this machine's memory.">Budget <input type="number" id="memGb" min="1" step="0.5" style="width:90px"> GB</label>
+        <button type="button" id="memSave" title="Save this budget to padb_config.json (per user). Applies to the next load; no restart.">Save</button>
+        <button type="button" id="memAuto" title="Forget the fixed budget: use what is free at the time.">Auto</button>
+        <span id="memMsg"></span>
+      </div>
+    </details>
     <div id="uploadResult" class="panel hidden">
       <h3 id="uploadPodName"></h3>
       <table id="analyticsTable" title="Every Type=80/60/90 analytic found in the pod -- only Type=80 (Scatter) and Type=60 (Environmental) have usable CSV loaders in this tool.">

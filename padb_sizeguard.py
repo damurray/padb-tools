@@ -13,8 +13,13 @@ padbloader file):
     analyze  (padb_v2, all seven views, parallel workers)      6,151 MB  = 20.3 KB per row
 The constants below are those numbers rounded UP; they are an estimate to refuse on, not a promise.
 
-A refusal never touches data. `PADB_SIZE_GUARD=off` disables the guard; `PADB_MAX_LOAD_GB=<n>` replaces "what is free"
-with a fixed budget (useful on a shared machine or to test).
+A refusal never touches data. `PADB_SIZE_GUARD=off` disables the guard.
+
+MEMORY BUDGET (2026-12-17): a fixed budget in GB replaces "what is free" -- for a shared machine, or to leave room for other
+programs. Where it comes from, in this order: the environment variable `PADB_MAX_LOAD_GB`, then `max_load_gb` in padb_config.json
+(set from the web app or the viewer: `set_budget`), else none ("auto": use what is free). The same number sizes the conversion
+and viewer DuckDB engines (`engine_limit_gb`). When a caller passes its own `env` mapping (the tests do) only that mapping is read:
+the config file is consulted for the real environment only.
 """
 from __future__ import annotations
 
@@ -72,6 +77,76 @@ def memory_status():
         return None, None
 
 
+CONFIG_KEY = "max_load_gb"
+MIN_BUDGET_GB = 1.0
+
+
+def _config_cap_gb():
+    """max_load_gb from padb_config.json as a positive float, else None (missing, null, junk)."""
+    try:
+        import padb_settings        # NOT padb_config: the analysis layer must not import the extraction side (qa_separation)
+        v = padb_settings.read_value(CONFIG_KEY)
+        v = float(v) if v not in (None, "") else None
+        return v if v and v > 0 else None
+    except Exception:  # noqa: BLE001 -- a bad config file must never break a load
+        return None
+
+
+def _env_cap_gb(env):
+    try:
+        v = float(env.get("PADB_MAX_LOAD_GB") or 0)
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def budget_gb(env=None):
+    """The memory budget in GB that applies, or None (auto). Environment first, then padb_config.json (real environment only)."""
+    if env is None:
+        return _env_cap_gb(os.environ) or _config_cap_gb()
+    return _env_cap_gb(env)
+
+
+def budget_info(env=None) -> dict:
+    """For the settings panels: {gb, source ('env'|'config'|'auto'), env_gb, config_gb, total_gb, avail_gb, min_gb, max_gb}."""
+    e = _env_cap_gb(os.environ if env is None else env)
+    c = _config_cap_gb() if env is None else None
+    total, avail = memory_status()
+    return {"gb": e or c, "source": "env" if e else ("config" if c else "auto"), "env_gb": e, "config_gb": c,
+            "total_gb": None if total is None else round(total / 1e9, 1), "avail_gb": None if avail is None else round(avail / 1e9, 1),
+            "min_gb": MIN_BUDGET_GB, "max_gb": None if total is None else round(total / 1e9, 1)}
+
+
+def set_budget(gb):
+    """Save (or clear, gb=None / '' / 'auto') the budget in padb_config.json. ValueError on a number that cannot work: below
+    MIN_BUDGET_GB (nothing fits) or above this machine's RAM (a budget the machine cannot give is not a budget)."""
+    import padb_settings
+    if gb is None or str(gb).strip().lower() in ("", "auto", "none"):
+        padb_settings.write_value(CONFIG_KEY, None)
+        return budget_info()
+    try:
+        v = float(gb)
+    except (TypeError, ValueError):
+        raise ValueError("the memory budget must be a number of GB (or Auto)") from None
+    if v != v or v < MIN_BUDGET_GB:
+        raise ValueError("the memory budget must be at least %.0f GB: below that nothing useful fits" % MIN_BUDGET_GB)
+    total = memory_status()[0]
+    if total and v > total / 1e9 + 0.05:
+        raise ValueError("this machine has %.1f GB of memory in total; a budget of %.1f GB cannot be given" % (total / 1e9, v))
+    padb_settings.write_value(CONFIG_KEY, round(v, 2))
+    return budget_info()
+
+
+def engine_limit_gb(default_gb=None, env=None):
+    """Memory limit (GB) for a DuckDB engine: half the budget when one is set (the rest is for pandas and the page builds),
+    never above `default_gb`; with no budget, `default_gb` unchanged (None = leave the engine's own default)."""
+    b = budget_gb(env)
+    if not b:
+        return default_gb
+    lim = max(0.5, 0.5 * b)
+    return lim if default_gb is None else min(default_gb, lim)
+
+
 def footprint(path) -> dict:
     """Rows, row groups, file bytes and the footer's UNCOMPRESSED byte count -- from the footer only."""
     import pyarrow.parquet as pq
@@ -116,15 +191,11 @@ def advice(op: str, path, a: dict) -> str:
 def max_rows(op: str, views=None, mem=None, env=None) -> int:
     """How many rows `op` can handle on this machine right now (the safe budget divided by the per-row cost) -- used to
     size slices of a file that is too big for one build."""
-    env = os.environ if env is None else env
+    cap = budget_gb(env)
     total, avail = mem if mem is not None else memory_status()
-    cap = env.get("PADB_MAX_LOAD_GB")
     if cap:
-        try:
-            avail = float(cap) * 1e9
-            total = max(total or 0, avail)
-        except ValueError:
-            pass
+        avail = cap * 1e9
+        total = max(total or 0, avail)
     if total is None or avail is None:
         return 500_000
     budget = min(REFUSE_FRACTION_AVAIL * avail, REFUSE_FRACTION_TOTAL * total)
@@ -138,17 +209,14 @@ def max_rows(op: str, views=None, mem=None, env=None) -> int:
 def assess(path, op: str, mem=None, env=None, views=None) -> dict:
     """Judge whether `op` on `path` will fit. -> {ok, level ('ok'|'warn'|'refuse'), op, rows, file_mb, est_gb, avail_gb,
     total_gb, budget_gb, max_rows, message, advice}. `mem` = (total, available) to override the machine (tests)."""
+    cap = budget_gb(env)
     env = os.environ if env is None else env
     fp = footprint(path)
     est = estimate_bytes(op, fp, views)
     total, avail = mem if mem is not None else memory_status()
-    cap = env.get("PADB_MAX_LOAD_GB")
     if cap:
-        try:
-            avail = float(cap) * 1e9
-            total = max(total or 0, avail)
-        except ValueError:
-            pass
+        avail = cap * 1e9
+        total = max(total or 0, avail)
     off = str(env.get("PADB_SIZE_GUARD", "")).lower() in ("off", "0", "false", "no")
     per_row = (est - BASE_BYTES) / max(fp["rows"], 1)
     if total is None or avail is None or off:

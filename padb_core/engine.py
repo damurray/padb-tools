@@ -72,6 +72,7 @@ class Dataset:
         self.con = duckdb.connect(str(Path(self._tmp.name) / "core.duckdb"))
         self.con.execute("SET temp_directory = ?", [str(Path(self._tmp.name) / "spill")])
         self._lock = threading.Lock()
+        self.set_memory_budget()
         self.index = None
         self.limits = LimitTable()
         self._filters0 = filters or FilterConfig()
@@ -190,6 +191,18 @@ class Dataset:
             rows = self._all("SELECT serial, count(*) FROM pts0 GROUP BY serial ORDER BY serial LIMIT %d" % (SERIAL_LIST_MAX + 1))
             self._serial_list = [] if len(rows) > SERIAL_LIST_MAX else [[str(a), int(b)] for a, b in rows]
         return self._serial_list
+
+    def set_memory_budget(self):
+        """Apply the memory budget (env PADB_MAX_LOAD_GB or padb_config.json max_load_gb) to this engine; with none set DuckDB keeps its
+        own default. Callable again when the budget changes (the viewer's panel)."""
+        try:
+            import padb_sizeguard
+            lim = padb_sizeguard.engine_limit_gb(None)
+            with self._lock:
+                self.con.execute("SET memory_limit = '%.2fGB'" % lim if lim else "RESET memory_limit")
+            return lim
+        except Exception:  # noqa: BLE001 -- a bad budget must never stop the viewer opening
+            return None
 
     def meta(self):
         return {"parquet": self.path.name, "rows": self.n_rows, "engine": self.engine,

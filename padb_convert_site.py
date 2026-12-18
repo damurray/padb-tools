@@ -29,10 +29,10 @@ Design notes:
   never suffixed (they're the canonical names everything else disambiguates
   against). Converting TO the primary site strips a known suffix back off if
   present; converting to any other site appends that site's suffix.
-- .sao files are a binary PADB format containing site-specific DUT serial
-  numbers -- this tool cannot generate one for the target site. It only
-  updates SaoFile= to the expected new filename and prints a warning that a
-  real .sao for that site still needs to be supplied.
+- .sao files are PADB's own saved copy of an extraction (binary, with site-specific DUT serial numbers): PADB writes one when it
+  extracts, so it is NOT needed to run a pod -- over a third of the pods in a typical data folder have none. This tool cannot make
+  one for the target site; it only points SaoFile= at the expected new name and prints a note saying so (it used to print a
+  WARNING telling the person to "supply" one, which was wrong and read like a failure).
 """
 from __future__ import annotations
 
@@ -168,9 +168,8 @@ def convert_pod(src_pod: Path, target_site: str, sites: dict, force: bool = Fals
     print(f"Wrote {dest_pod.name}  ({source_site} -> {target_site})")
     for c in changes:
         print(f"  {c}")
-    print(f"  WARNING: SaoFile now points at '{dest_pod.stem}.sao', which does not exist yet -- "
-          f".sao files are a binary PADB format containing site-specific DUT serial numbers and "
-          f"can't be auto-converted. Supply a real .sao extracted at {target_site} before running this pod.")
+    print(f"  note: SaoFile now points at '{dest_pod.stem}.sao'. You do not need to supply it -- PADB writes a .sao itself when it "
+          f"extracts at {target_site}, and a pod runs without one.")
     return dest_pod
 
 

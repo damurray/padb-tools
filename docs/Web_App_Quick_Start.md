@@ -40,6 +40,7 @@ Double-click `webapp\Start_web.bat`, then open http://127.0.0.1:5000. It frees p
   2. Choose which plots to generate. Every applicable view starts ticked.
   3. Click **Generate Plot Jobs**. Leave "Run the plots now" ticked to queue them straight away.
 
+  3b. **Run dates.** Beside the algorithm list, tick **Only runs from** and set From / To to keep just the runs in that window (whole days, both ends included; the default is runs from 2026-07-01 on). Untick it for every run. The window is written into the job's name and kept when you rebuild with Data setup.
   4. If a plot is not what you expect (wrong x-axis, a condition that should not be a filter), tick its row and press **Data setup**, choose, **Apply**, then **Rebuild plots now**. The choice is remembered. Details: `PADBLOADER_WITH_PADB_TOOLS.md` section 5.1.1.
 
 ## 4. Generate a job (panel 2, pods only)
@@ -61,6 +62,10 @@ See `Interactive_Plots_User_Guide.md`. In short:
 - Padbloader data with an inner and an outer loop gets a **Step by condition** bar: one value of a condition at a time (the outer loop is preselected), within the slice you have selected.
 - Plot pages opened from the web app have a **Change x-axis / data setup** button (bottom right) that opens Data setup for that job.
 - A page too big for a browser gets the parquet viewer instead, via the **Open in viewer** button on the index.
+
+## Memory budget
+
+Open **Memory budget** under the drop zone (or the **Memory:** link in the viewer's header) to cap how much memory conversions and the viewer may use. Auto (the default) uses what is free. A number between 1 GB and the machine's RAM is saved in `padb_config.json` and also sizes the viewer's database engine; the environment variable `PADB_MAX_LOAD_GB`, if set, wins.
 
 ## 7. Optional next steps
 

@@ -14,3 +14,8 @@ dist/
 _pyi_build/
 *.exe
 *.parquet
+
+# gate tiers: per-clone ledger of what was tested, and overnight run logs
+qa/.gate_ledger.json
+qa/.gate_ledger.tmp
+qa/.overnight/

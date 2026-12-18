@@ -535,7 +535,8 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
  input[type=number]{width:72px}
  #plot{height:calc(100vh - 110px)}
 </style></head><body>
-<header><img class="kslogo" alt="Keysight" src="__LOGO__"><span class="apptitle">PADB Viewer</span> <span id="ttl" style="font-weight:400;color:#555;font-size:13px"></span></header>
+<header><img class="kslogo" alt="Keysight" src="__LOGO__"><span class="apptitle">PADB Viewer</span> <span id="ttl" style="font-weight:400;color:#555;font-size:13px"></span>
+  <a href="#" id="memlink" onclick="memEdit();return false" style="float:right;font-size:12px;font-weight:400;color:#06c;margin-right:14px" title="How much memory this viewer and the conversions may use. Auto = what is free. Click to set a fixed budget in GB (saved in padb_config.json, shared with the web app)."></a></header>
 <div id="bar">
   <span><b id="xlbl">x</b> min <input type="number" id="flo" step="any"></span>
   <span>max <input type="number" id="fhi" step="any"></span>
@@ -895,6 +896,19 @@ function setBand(lo,hi){
   document.getElementById('fhi').value=hi;
   update();
 }
+async function memLoad(){
+  try{ const d=await (await fetch('/api/memory-budget')).json(); const l=document.getElementById('memlink'); if(!l) return;
+       l.textContent='Memory: '+(d.gb?(d.gb+' GB'+(d.source==='env'?' (env)':'')):'Auto')+(d.avail_gb!=null?(' ('+d.avail_gb+' GB free)'):''); return d; }catch(e){}
+}
+async function memEdit(){
+  const d=await memLoad(); if(!d) return;
+  const v=prompt('Memory budget in GB (between '+d.min_gb+' and '+d.max_gb+'). Leave blank for Auto (use what is free).'+(d.source==='env'?'\nNote: the PADB_MAX_LOAD_GB environment variable is set and takes precedence.':''), d.config_gb||'');
+  if(v===null) return;
+  const r=await fetch('/api/memory-budget',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gb:v.trim()===''?null:Number(v)})});
+  const j=await r.json(); if(!r.ok||j.ok===false){ alert(j.error||'could not save'); return; }
+  memLoad();
+}
+memLoad();
 // --- Segment stepper: jump the x-window to each segment (named band or spec/limit stair),
 //     minimizing the data shown per step. Spec segments come from /api/segments. ----------
 let _segs=[], _segIdx=-1, _segBase=null, _segHidden=0;
@@ -1450,6 +1464,16 @@ function liteGroupInfo(){
   return {all:m, cur:(_liteOverride!==null?_liteOverride:_grpNames())};
 }
 function regroupLite(names){ _liteOverride=names; openView('boxplot'); }
+function openBandRange(lo,hi){
+  // from the "Band too large" card: move the window to one named band; update() re-opens the open band view on it
+  document.getElementById('flo').value=lo; document.getElementById('fhi').value=hi;
+  update();
+}
+function renderAnyway(){
+  // from the "Band too large" card: tick "Render even if too large" and open the view again (the tick is not remembered)
+  document.getElementById('forcerender').checked=true;
+  if(_curView) openView(_curView);
+}
 function openView(v){
   var _db=document.getElementById('drillbtn'); if(_db) _db.style.display='';   // the plot hides it again when it carries its own Re-split
   _curView=v;   // remember which band view is open so a band change (zoom/Update) can refresh it
@@ -1591,6 +1615,27 @@ def index():
 @app.route("/plotly.js")
 def plotlyjs():
     return Response(_PLOTLY, mimetype="text/javascript")
+
+
+@app.route("/api/memory-budget")
+def api_memory_budget_get():
+    import padb_sizeguard
+    return jsonify(padb_sizeguard.budget_info())
+
+
+@app.route("/api/memory-budget", methods=["POST"])
+def api_memory_budget_set():
+    """Save the memory budget (same setting as the web app's panel) and apply it to this session's engine at once."""
+    import padb_sizeguard
+    body = request.get_json(force=True) or {}
+    try:
+        info = padb_sizeguard.set_budget(body.get("gb"))
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    except OSError as exc:
+        return jsonify(ok=False, error="could not write the config: %s" % exc), 500
+    lim = DS.set_memory_budget() if hasattr(DS, "set_memory_budget") else None
+    return jsonify(ok=True, engine_limit_gb=lim, **info)
 
 
 @app.route("/api/meta")
@@ -1957,13 +2002,49 @@ def _effective_band_cap(ds=None) -> int:
     return max(VIEW_BAND_MAX_ROWS, int(mx or 0))
 
 
-def _band_guard_html(view: str, n: int, flo: float, fhi: float) -> str:
+GUARD_BAND_BUTTONS = 40     # most named bands offered as buttons on the guard card
+
+
+def _guard_band_buttons(filt=None) -> str:
+    """The card's band buttons: one per NAMED band (a single named band always opens, whatever the cap), with the number of points
+    it holds under the CURRENT filters. Each button moves the main page's window to that band and re-opens this view there.
+    Empty string when the dataset has no named bands."""
+    import html as _h
+    try:
+        bands = list(getattr(DS, "bands", None) or [])
+    except Exception:  # noqa: BLE001
+        bands = []
+    if not bands:
+        return ""
+    out = []
+    for b in bands[:GUARD_BAND_BUTTONS]:
+        lo = b.get("wlo") if b.get("wlo") is not None else b.get("lo")
+        hi = b.get("whi") if b.get("whi") is not None else b.get("hi")
+        if lo is None or hi is None:
+            continue
+        try:
+            cnt = int(DS.band_row_count(lo, hi, filt)) if hasattr(DS, "band_row_count") else int(b.get("count") or 0)
+        except Exception:  # noqa: BLE001
+            cnt = int(b.get("count") or 0)
+        name = _h.escape(str(b.get("name") or "band"))
+        dis = " disabled title='no points in this band under the current filters'" if cnt == 0 else ""
+        out.append("<button type='button' class='bb' data-lo='%r' data-hi='%r'%s onclick=\"parent.openBandRange(%r,%r)\">%s <small>(%s points)</small></button>"
+                   % (float(lo), float(hi), dis, float(lo), float(hi), name, format(cnt, ",")))
+    more = len(bands) - GUARD_BAND_BUTTONS
+    if more > 0:
+        out.append("<span style='color:#777;font-size:12px'>and %d more band(s) -- use Segment step on the main page</span>" % more)
+    return ("<p><b>Open one named band instead:</b></p><div class='bbs'>" + " ".join(out) + "</div>") if out else ""
+
+
+def _band_guard_html(view: str, n: int, flo: float, fhi: float, filt=None) -> str:
     return (
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
         "<style>body{font-family:Arial,sans-serif;margin:0;padding:28px;color:#333;"
         "background:#fff}.card{max-width:640px;margin:6vh auto;border:1px solid #e0905a;"
         "background:#fff7ef;border-radius:8px;padding:20px 24px}h2{margin:0 0 8px;color:#c04000}"
-        "code{background:#eee;padding:1px 5px;border-radius:3px}</style></head><body>"
+        "code{background:#eee;padding:1px 5px;border-radius:3px}.bbs{display:flex;flex-wrap:wrap;gap:6px}"
+        ".bb,.ra{font:13px Arial;padding:4px 10px;border:1px solid #c07030;background:#fff;border-radius:4px;cursor:pointer}"
+        ".bb:hover,.ra:hover{background:#ffe9d6}.bb:disabled{opacity:.45;cursor:default}</style></head><body>"
         f"<div class='card'><h2>Band too large for the {view} view</h2>"
         f"<p>This frequency band (<b>{flo:g} - {fhi:g}</b>) has <b>{n:,} points</b>. "
         f"A band view embeds every point in the band, so a band this large renders slowly "
@@ -1972,8 +2053,10 @@ def _band_guard_html(view: str, n: int, flo: float, fhi: float) -> str:
         "modebar Zoom on the main overview plot above (it re-queries as you zoom), or type a "
         "smaller min/max and click <b>Update</b> &mdash; then open this view again. The main "
         "overview plot itself stays fast at any size (it is server-side decimated).</p>"
+        + _guard_band_buttons(filt) +
         "<p><b>Or</b> tick <b>Render even if too large</b> beside <i>Full render</i> and open it again &mdash; it can be slow and "
-        "needs a lot of memory, but it will render.</p>"
+        "needs a lot of memory, but it will render. "
+        "<button type='button' class='ra' onclick=\"parent.renderAnyway()\">Render this band anyway</button></p>"
         f"<p style='color:#777;font-size:12px'>Threshold: {_effective_band_cap():,} points "
         "(a single named band always opens; wider ranges are capped here).</p></div></body></html>"
     )
@@ -2179,7 +2262,7 @@ def _render_view_band(view: str, flo: float, fhi: float, full: bool = False,
         tmp = Path(tempfile.mkdtemp(prefix="padbview_"))
         out = str(tmp / f"guard_{view}.html")
         with open(out, "w", encoding="utf-8") as f:
-            f.write(_band_guard_html(view, n, flo, fhi))
+            f.write(_band_guard_html(view, n, flo, fhi, filt))
         _band_cache[key] = (out, n)
         return out, n
     if t2 is None:

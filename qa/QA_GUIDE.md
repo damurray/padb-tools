@@ -1,5 +1,21 @@
 # PADB Tools — QA Guide
 
+## Fast and overnight gates (2026-12-18)
+
+The full self-check takes about 50 minutes on a quiet machine (twice that when the machine is busy), so the gate is split:
+
+| Tier | Command | What it runs | When |
+|---|---|---|---|
+| **Fast** (blocks a ship) | `py qa/qa_selfcheck.py --tier fast --record` | every suite not classed slow in `qa/gate_tiers.json`, plus any slow suite `qa_changed` maps to the files you changed. An **unmapped** changed file runs everything. | before every commit |
+| **Bulleit gate** (blocks a ship) | `py qa/known_good.py --record` | previous commit vs working tree, byte for byte (0 different, 0 error, 0 skipped) | before every commit |
+| **Full / overnight** | `py qa/qa_selfcheck.py --record` (or `scripts/overnight_gate.ps1`) | every suite | nightly, and after large changes |
+
+`py qa/ship_check.py` answers "may this tree ship?": the fast gate and known_good must be GREEN **on exactly this tree** (a tree fingerprint; any edit after the gate ran fails it); the last overnight result is shown (RED blocks unless `--accept-overnight-red`; older than 48 hours is a warning). `--tier fast --plan` shows what would run without running it. `--only <suite> ...` runs named suites. A partial run refuses `--update-baseline`.
+
+What is given up compared with running everything before every ship: a slow suite that a changed file does not map to is not run until the overnight run. The map (`qa/qa_changed.py`) is the safeguard, and `qa_registry` fails if a suite is unreachable from it. Reclassify from measured times after a full run on a quiet machine: `py qa/gate_tiers.py --from-ledger --threshold 120`. The ledger (`qa/.gate_ledger.json`) and overnight logs (`qa/.overnight/`) are per-clone and git-ignored. The overnight scheduled task is **not** registered; `scripts/register_overnight_gate.ps1` shows what it would do and only registers with `-Register`.
+
+A suite that prints no summary line (a crash or timeout, not "browser unavailable") is rerun once, because a browser suite can lose a page load to machine load. A suite that fails twice stays RED and the report keeps both attempts.
+
 How to QA a padb-tools change (or another group's own extractions) with minimal
 PADB runs and mostly-automated verification. Every tool here is standalone and
 portable — point it at your own data with `--root` / `--job` / a manifest.
