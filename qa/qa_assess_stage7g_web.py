@@ -130,7 +130,11 @@ def web_tests(plot):
     check("W5a-1 the purpose is stored stripped (padding in the request never reaches the job file)", json.loads(ap.read_text(encoding="utf-8")).get("purpose") == "NPI", json.loads(ap.read_text(encoding="utf-8")))
     r = client.post("/api/assess-purpose", json={"path": str(ap), "purpose": "NPI", "purpose_file": "pp.json"})
     after = json.loads(ap.read_text(encoding="utf-8"))
-    check("W5c both keys can be set together; the other keys are untouched", after == {**before, "purpose": "NPI", "purpose_file": "pp.json"}, after)
+    _want = {**before, "purpose": "NPI", "purpose_file": "pp.json"}
+    # on a failure say WHICH keys differ (this check failed once in a fast-tier run and passed 11 of 11 alone: keep the evidence next time)
+    check("W5c both keys can be set together; the other keys are untouched", after == _want,
+          {"status": r.status_code, "body": r.get_json(silent=True),
+           "differs": {k: (after.get(k, "<absent>"), _want.get(k, "<absent>")) for k in set(after) | set(_want) if after.get(k, "<absent>") != _want.get(k, "<absent>")}})
     r = client.post("/api/assess-purpose", json={"path": str(ap), "purpose": "", "purpose_file": ""})
     after = json.loads(ap.read_text(encoding="utf-8"))
     check("W5d an empty purpose removes both keys and restores the original content", r.status_code == 200 and after == before, after)
