@@ -44,6 +44,7 @@ from flask import Flask, Response, jsonify, request
 
 import padb_bands
 import padb_brand
+import padb_palette
 import padb_limits
 import padb_viewsel as _viewsel
 from padb_core import Dataset as _CoreDataset, FilterSpec, FilterConfig, lockio
@@ -1018,7 +1019,7 @@ function buildConds(){
   document.getElementById('condbtn').style.display='';
   buildCondRow();
 }
-var PAL=['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd','#8c564b','#e377c2','#7f7f7f','#bcbd22','#17becf'], GRP_MAX=60, GRP_WARN=25, LEG_AUTO_MAX=12, LEG_TOP_PX=44, _grpCount=null;
+var PAL=@@PAL_CLASSIC@@, GRP_MAX=60, GRP_WARN=25, LEG_AUTO_MAX=12, LEG_TOP_PX=44, _grpCount=null;
 function _grpCard(key){
   // how many distinct values a key has (so the size of a grouping is visible BEFORE it is chosen)
   if(key==='site') return ((META&&META.sites)||[]).length;
@@ -1609,7 +1610,7 @@ boot();
 
 @app.route("/")
 def index():
-    return Response(_PAGE.replace("__LOGO__", padb_brand.LOGO_DATA_URI), mimetype="text/html")
+    return Response(_PAGE.replace("__LOGO__", padb_brand.LOGO_DATA_URI).replace("@@PAL_CLASSIC@@", padb_palette.js_array(padb_palette.CLASSIC)), mimetype="text/html")
 
 
 @app.route("/plotly.js")

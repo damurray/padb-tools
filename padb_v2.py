@@ -94,6 +94,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent))
 import padb_bands
 import padb_brand
+import padb_palette
 from padb_names import filename_stem_variants
 
 # ---------------------------------------------------------------------------
@@ -792,11 +793,7 @@ def render_env_coverage(
             '</div>\n'
         )
 
-    palette = [
-        "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
-        "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
-        "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5",
-    ]
+    palette = list(padb_palette.EXTENDED)
 
     html = _pp._build_env_coverage_html(
         env_data=env_data,

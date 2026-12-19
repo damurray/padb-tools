@@ -22,6 +22,7 @@ import base64
 import html
 import json
 import padb_limits as _padb_limits
+import padb_palette
 import math
 import re
 from pathlib import Path
@@ -9196,8 +9197,7 @@ function saveCSV(withExcluded){
   URL.revokeObjectURL(url);
 }
 
-var PALETTE=['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd',
-             '#8c564b','#e377c2','#7f7f7f','#bcbd22','#17becf'];
+var PALETTE=@@PAL_CLASSIC_5@@;
 function normColor(lbl){
   return lbl==='Normal'?'green':lbl==='Marginal'?'orange':'red';
 }
@@ -11183,6 +11183,7 @@ function toggleStatWorkflow(){_afToggleWorkflow(STAT_AF);}
 /* END */
 
 """
+_STAT_SUMMARY_JS = _STAT_SUMMARY_JS.replace("@@PAL_CLASSIC_5@@", padb_palette.js_array(padb_palette.CLASSIC, per_line=5, indent=13))
 
 
 def _is_coverage_identifier_dim(key: str) -> bool:
@@ -14553,11 +14554,7 @@ def de_summary(csv_path: Path, cfg: dict, output_html: Path) -> None:
             "vals": _ser_vals_sum,
         })
 
-    palette = [
-        "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
-        "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
-        "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5",
-    ]
+    palette = list(padb_palette.EXTENDED)
 
     def _first_int(col):
         if col not in df.columns:
@@ -14665,8 +14662,7 @@ def stat_boxplot(csv_path: Path, cfg: dict, output_html: Path, interactive: bool
     df["_freq_cat"] = df["Frequency_MHz"].map(freq_cat_map)
     freq_cat_order = [_freq_label(f) for f in sorted_freqs]
 
-    palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
-               "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"]
+    palette = list(padb_palette.CLASSIC)
 
     fig = go.Figure()
     for i, (cond, cdf) in enumerate(df.groupby("_cond")):
@@ -16122,7 +16118,7 @@ function _boxDistStats(vals){
   return {n:n,mean:mean,median:PADB_pct(s,50),std:std,min:s[0],max:s[n-1],
           p5:PADB_pct(s,5),p95:PADB_pct(s,95)};
 }
-var _BOX_DIST_PAL=['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd','#8c564b','#e377c2','#7f7f7f','#bcbd22','#17becf','#393b79','#637939'];
+var _BOX_DIST_PAL=@@PAL_BOXDIST@@;
 var _boxDistShowKde=true;
 /* Gaussian KDE (Silverman bandwidth) + a modality hint: count prominent KDE peaks and the
    bimodality coefficient BC=(skew^2+1)/(kurt_excess+3) (>~0.555 leans bimodal). Advisory only
@@ -19017,6 +19013,7 @@ function loadState(){
   PADB_lockInit();
 })();
 """
+_STAT_BOXPLOT_INTERACTIVE_JS = _STAT_BOXPLOT_INTERACTIVE_JS.replace("@@PAL_BOXDIST@@", padb_palette.js_array(padb_palette.BOX_DIST))
 
 
 def _aggregate_box_data_by_temp(
@@ -20050,8 +20047,7 @@ def _stat_boxplot_interactive(csv_path: Path, cfg: dict, output_html: Path) -> N
 
     lo_js = "null" if np.isnan(lo_spec) else repr(float(lo_spec))
     hi_js = "null" if np.isnan(hi_spec) else repr(float(hi_spec))
-    palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
-               "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"]
+    palette = list(padb_palette.CLASSIC)
 
     # These drive the Serial/Port filter panels. Compute them from the
     # DataFrame directly rather than from box_data's vals_detail: under
@@ -20111,9 +20107,7 @@ def _stat_boxplot_interactive(csv_path: Path, cfg: dict, output_html: Path) -> N
 _SUMPLOT_JS = r"""
 /* globals: DATA, COND_DIMS, FREQ_MIN, FREQ_MAX, HI_SPEC, LO_SPEC,
             Y_LABEL, Y_LIM, TITLE, LOG_X */
-var PALETTE=['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd',
-             '#8c564b','#e377c2','#7f7f7f','#bcbd22','#17becf',
-             '#aec7e8','#ffbb78','#98df8a','#ff9896','#c5b0d5'];
+var PALETTE=@@PAL_EXTENDED_5@@;
 
 /* Above this many active conditions, rebuilding the Results Table on every
    filter change gets slow enough to make the whole page feel unresponsive
@@ -22376,6 +22370,7 @@ function sumRunWorkflow(){_afRunWorkflow(SUM_AF);}
 function sumGenReport(){_afGenerateReport(SUM_AF);}
 function toggleSumWorkflow(){_afToggleWorkflow(SUM_AF);}
 """
+_SUMPLOT_JS = _SUMPLOT_JS.replace("@@PAL_EXTENDED_5@@", padb_palette.js_array(padb_palette.EXTENDED, per_line=5, indent=13))
 
 
 def _build_summary_html(
@@ -23212,7 +23207,7 @@ function _hLockApply(o){
 PADB_lockRegister({read:_hLockRead,apply:_hLockApply});
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){setTimeout(PADB_lockInit,400);}); else setTimeout(PADB_lockInit,400);
 function _hAutoBins(vals){ if(vals.length<2) return 10; var s=vals.slice().sort(function(a,b){return a-b;}); var iqr=_hpct(s,75)-_hpct(s,25); var w=iqr>0?2*iqr/Math.pow(vals.length,1/3):0; var span=s[s.length-1]-s[0]; var n=(w>0&&span>0)?Math.ceil(span/w):30; return Math.max(5,Math.min(200,n)); }
-var _HCOLORS=['#4a78c0','#c0504a','#4aa564','#9a6fb0','#d08a34','#3aa0a0','#b05070','#7f7f2f','#5b8fd0','#d06a6a'];
+var _HCOLORS=@@PAL_CLASSIC@@;
 function hSetAuto(){ document.getElementById('h_binmode').value='auto'; update(); }
 function hSetManual(){ document.getElementById('h_binmode').value='manual'; update(); }
 /* Hover that names the units in each bar. A histogram trace cannot carry per-bin text, so the bars
@@ -23673,6 +23668,7 @@ function histRunWorkflow(){_afRunWorkflow(HIST_AF);}
 function histGenReport(){_afGenerateReport(HIST_AF);}
 function toggleHistWorkflow(){_afToggleWorkflow(HIST_AF);}
 """
+_HISTOGRAM_JS = _HISTOGRAM_JS.replace("@@PAL_CLASSIC@@", padb_palette.js_array(padb_palette.CLASSIC))
 
 
 def histogram(csv_path: Path, cfg: dict, output_html: Path) -> None:

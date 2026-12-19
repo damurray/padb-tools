@@ -1906,6 +1906,20 @@ def purposes():
     return jsonify(profiles=profiles, problems=problems)
 
 
+
+def _replace_file(tmp, dst, tries: int = 8, delay: float = 0.06) -> None:
+    """os.replace(tmp, dst), retried briefly when Windows refuses it (PermissionError: a virus scanner, the search indexer or OneDrive
+    holds the freshly written file for a moment). The last failure is raised, never swallowed: a save that really cannot happen says so."""
+    for i in range(tries):
+        try:
+            os.replace(tmp, dst)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(delay * (i + 1))
+
+
 @app.route("/api/assess-purpose", methods=["POST"])
 def assess_purpose():
     """Set (or, with an empty purpose, remove) `purpose` / `purpose_file` on an existing *_assess_job.json in the Data
@@ -1947,7 +1961,7 @@ def assess_purpose():
     tmp = p.with_name(p.name + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(text)
-    os.replace(tmp, p)
+    _replace_file(tmp, p)
     return jsonify(ok=True, changed=True, backup=str(backup))
 
 
@@ -2398,7 +2412,7 @@ def save_job_file():
     tmp = p.with_name(p.name + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(text.replace("\n", eol))
-    os.replace(tmp, p)
+    _replace_file(tmp, p)
     return jsonify(ok=True, changed=True, backup=str(backup))
 
 
@@ -2508,7 +2522,7 @@ def save_job_bands():
                 old.unlink()
     tmp = target.with_name(target.name + ".part")
     tmp.write_text(json.dumps(doc, indent=2), encoding="utf-8")
-    os.replace(tmp, target)
+    _replace_file(tmp, target)
     return jsonify(ok=True, file=str(target), backup=str(backup) if backup else None, bands=clean,
                    shared_with=_jobs_sharing_results(p, d))
 
@@ -2679,7 +2693,7 @@ def _write_lists(lists: dict[str, list[str]]) -> None:
     tmp = p.with_name(p.name + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"lists": lists}, f, indent=2)
-    os.replace(tmp, p)
+    _replace_file(tmp, p)
 
 
 @app.route("/api/job-lists")

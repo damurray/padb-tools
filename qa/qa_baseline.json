@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 157,
+      "passed": 159,
       "failed": 0
     },
     "qa_padb": {
@@ -85,7 +85,7 @@
       "failed": 0
     },
     "qa_webapp": {
-      "passed": 143,
+      "passed": 145,
       "failed": 0
     },
     "qa_regressions": {
@@ -318,6 +318,10 @@
     },
     "qa_viewer_guardbands": {
       "passed": 6,
+      "failed": 0
+    },
+    "qa_palette": {
+      "passed": 10,
       "failed": 0
     }
   }

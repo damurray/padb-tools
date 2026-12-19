@@ -259,6 +259,40 @@ def test_edit_job_file():
           same["changed"] is False and len(list(_TMP.glob("edt_v2_job.json.bak_*"))) == 1)
 
 
+def test_save_survives_transient_lock():
+    """A Windows scanner / indexer / OneDrive can hold a freshly written file for a moment, and os.replace then raises PermissionError.
+    Saves (job editor, assessment purpose, bands, lists) retry briefly; a lock that never clears is reported, not swallowed."""
+    _clear_jobs_dir()
+    jp = _write_job("lock_v2_job.json", {"csv_path": "x.csv", "views": ["v0"]})
+    q = str(jp)
+    real = padb_web.os.replace
+    calls = {"n": 0}
+
+    def flaky(a, b, _fails=[2]):
+        calls["n"] += 1
+        if _fails[0] > 0:
+            _fails[0] -= 1
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        return real(a, b)
+    padb_web.os.replace = flaky
+    try:
+        r = client.post("/api/job-file", json={"path": q, "text": json.dumps({"csv_path": "x.csv", "views": ["v9"]})})
+    finally:
+        padb_web.os.replace = real
+    check("a save that meets a brief file lock is retried and succeeds (2 refusals, then the write)",
+          r.status_code == 200 and json.loads(jp.read_text(encoding="utf-8"))["views"] == ["v9"] and calls["n"] == 3,
+          (r.status_code, calls, jp.read_text(encoding="utf-8")[:80]))
+    def never(a, b):
+        raise PermissionError(13, "locked")
+    padb_web.os.replace = never
+    try:
+        r2 = client.post("/api/job-file", json={"path": q, "text": json.dumps({"csv_path": "x.csv", "views": ["v10"]})})
+    finally:
+        padb_web.os.replace = real
+    check("a lock that never clears is reported (HTTP 500), and the job file keeps its last good content",
+          r2.status_code == 500 and json.loads(jp.read_text(encoding="utf-8"))["views"] == ["v9"], (r2.status_code, jp.read_text(encoding="utf-8")[:80]))
+
+
 def test_job_history_and_restore():
     _clear_jobs_dir()
     for b in _TMP.glob("*.bak_*"):
@@ -268,7 +302,7 @@ def test_job_history_and_restore():
     # three rapid saves (same second) must give three distinct backups
     for v in ("v1", "v2", "v3"):
         r = client.post("/api/job-file", json={"path": q, "text": json.dumps({"csv_path": "x.csv", "views": [v]})})
-        assert r.status_code == 200, r.get_json()
+        assert r.status_code == 200, (r.status_code, r.get_data(as_text=True)[:300])
     lst = client.get("/api/job-backups", query_string={"path": q}).get_json()
     names = [b["name"] for b in lst["backups"]]
     check("3 rapid saves keep 3 distinct backups (none overwritten)", len(names) == 3 == len(set(names)), f"{names}")
@@ -975,7 +1009,7 @@ def main() -> None:
                test_delete_shared_results_dir, test_execute_and_status, test_no_padb,
                test_padbloader_picker, test_watcher_panel, test_generate_reduce, test_compare_reduce_on_merged,
                test_link_reduce_report_in_index, test_open_viewer,
-               test_single_instance_guard,
+               test_single_instance_guard, test_save_survives_transient_lock,
                test_generate_job_cmd_build, test_convert_validation,
                test_orphaned_and_active, test_upload_validation):
         try:
