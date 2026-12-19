@@ -27,3 +27,10 @@ def js_array(colors, per_line: int = 0, indent: int = 0) -> str:
         return "[" + ",".join(q) + "]"
     rows = [",".join(q[i:i + per_line]) for i in range(0, len(q), per_line)]
     return "[" + (",\n" + " " * indent).join(rows) + "]"
+
+
+# --- Plot look shared with the viewer (the HTML pages keep their own literals; they already agree with these) ---
+# The boxed legend and the plot margins every page uses; the viewer's overview plot adopts them so a plot there looks
+# like the same plot on an HTML page. Right-hand room for a right-placed legend is the viewer's own business.
+LEGEND_BOX = {"bgcolor": "rgba(255,255,255,0.85)", "bordercolor": "#ccc", "borderwidth": 1}
+MARGIN = {"l": 60, "b": 60, "t": 60, "r": 30}

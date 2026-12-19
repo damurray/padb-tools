@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-18 (v4.1) - Viewer overview plot adopts the pages' legend box and margins
+
+- `padb_palette.py` also holds `LEGEND_BOX` (white 85%, #ccc, 1 px: what the HTML pages draw) and `MARGIN` (l60 b60 t60 r30). The viewer's overview plot now uses them (boxed legend; left/bottom/top margins like a page; 250 px right room only while a legend is shown). HTML pages are untouched. `qa_palette` 13 (PL-LOOK, -USE, -PAGES; fails when the viewer goes back to a private literal); `qa_viewer_ui` 222 (legend-off now leaves the 30 px page margin, was 10).
+- Still different, on purpose or not yet done: the legend control wording (viewer Auto/On/Off = visibility; pages Right/Below = placement), page background/text colour of the viewer chrome.
+
 ## 2026-12-18 (v4.1) - One shared series palette (the histogram now matches); saves retry a brief Windows file lock
 
 - **`padb_palette.py`** is the single definition of the series colours. The same ten colours were typed in eight places (padb_v2, six in padb_plots, the viewer); each now reads the shared list, and the page text is character-identical to before (Bulleit gate: 10 same, 0 different). The one exception is on purpose: the **histogram view** used its own hand-picked set and now uses the shared one like every other view. `qa_palette` (10): the lists equal the old copies, each generated JS array equals the old text, no product file writes the palette as a list again, the histogram uses it; fails when a copy is re-added or a colour changed.

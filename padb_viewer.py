@@ -1019,7 +1019,7 @@ function buildConds(){
   document.getElementById('condbtn').style.display='';
   buildCondRow();
 }
-var PAL=@@PAL_CLASSIC@@, GRP_MAX=60, GRP_WARN=25, LEG_AUTO_MAX=12, LEG_TOP_PX=44, _grpCount=null;
+var LOOK=@@LOOK@@;var PAL=@@PAL_CLASSIC@@, GRP_MAX=60, GRP_WARN=25, LEG_AUTO_MAX=12, LEG_TOP_PX=44, _grpCount=null;
 function _grpCard(key){
   // how many distinct values a key has (so the size of a grouping is visible BEFORE it is chosen)
   if(key==='site') return ((META&&META.sites)||[]).length;
@@ -1581,11 +1581,11 @@ async function update(){
   // are more than LEG_AUTO_MAX groups -- the group is in every point's hover text.
   const _lm=document.getElementById('legsel').value, _ng=r.traces.length;
   const _showLeg=_lm==='on'||(_lm==='auto'&&_ng<=LEG_AUTO_MAX);
-  await Plotly.react('plot',traces,{margin:{t:_limAnn.length?28:10,r:_showLeg?250:10},showlegend:_showLeg,annotations:_limAnn,
+  await Plotly.react('plot',traces,{margin:{l:LOOK.margin.l,b:LOOK.margin.b,t:_limAnn.length?28:LOOK.margin.t,r:_showLeg?250:LOOK.margin.r},showlegend:_showLeg,annotations:_limAnn,
       xaxis:{title:{text:META.x_label},range:[flo,fhi]},
       yaxis:{title:{text:META.value_label}},
       // y is lowered by the height of Plotly's tool strip (top right, ~34 px) so the first legend entry is not covered by it
-      legend:{orientation:'v',x:1.01,xanchor:'left',y:Math.max(0.5,1-LEG_TOP_PX/Math.max(200,document.getElementById('plot').clientHeight||500)),yanchor:'top',font:{size:11},tracegroupgap:2,itemsizing:'constant'}},{responsive:true});
+      legend:{orientation:'v',x:1.01,xanchor:'left',y:Math.max(0.5,1-LEG_TOP_PX/Math.max(200,document.getElementById('plot').clientHeight||500)),yanchor:'top',font:{size:11},tracegroupgap:2,itemsizing:'constant',bgcolor:LOOK.legend.bgcolor,bordercolor:LOOK.legend.bordercolor,borderwidth:LOOK.legend.borderwidth}},{responsive:true});
   if(!_relayoutHooked){ document.getElementById('plot').on('plotly_relayout',_onRelayout); _relayoutHooked=true; }
   // Keep the guard up until Plotly has settled: a late react-induced relayout (slow WebGL on
   // big pages) must not be read as a user Reset/zoom and overwrite the stepped window.
@@ -1610,7 +1610,7 @@ boot();
 
 @app.route("/")
 def index():
-    return Response(_PAGE.replace("__LOGO__", padb_brand.LOGO_DATA_URI).replace("@@PAL_CLASSIC@@", padb_palette.js_array(padb_palette.CLASSIC)), mimetype="text/html")
+    return Response(_PAGE.replace("__LOGO__", padb_brand.LOGO_DATA_URI).replace("@@PAL_CLASSIC@@", padb_palette.js_array(padb_palette.CLASSIC)).replace("@@LOOK@@", json.dumps({"legend": padb_palette.LEGEND_BOX, "margin": padb_palette.MARGIN})), mimetype="text/html")
 
 
 @app.route("/plotly.js")

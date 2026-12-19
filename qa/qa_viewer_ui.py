@@ -348,7 +348,7 @@ def main() -> int:
         page.select_option("#legsel", "off")
         page.wait_for_timeout(1200)
         lay = page.evaluate("(() => { const l = document.getElementById('plot').layout; return {show: l.showlegend, r: l.margin && l.margin.r}; })()")
-        check("INV-GRPUI: Legend: off hides it and gives the plot the width back", lay["show"] is False and lay["r"] <= 20, lay)
+        check("INV-GRPUI: Legend: off hides it and gives the plot the width back (the shared page margin, 30 px, not the 250 px legend room)", lay["show"] is False and lay["r"] == 30, lay)
         page.select_option("#legsel", "auto")
         page.evaluate("LEG_AUTO_MAX = 3")
         page.click("text=Update")

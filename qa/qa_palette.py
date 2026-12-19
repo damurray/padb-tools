@@ -71,6 +71,17 @@ def main():
     page = pv.app.test_client().get("/").get_data(as_text=True) if hasattr(pv, "app") else ""
     check("PL-VIEWER: the viewer page carries the same ten colours and no unresolved placeholder",
           ("var PAL=" + OLD_JS_VIEWER) in page and "@@PAL" not in page, page[:80] if page else "no app/page")
+    import json as _json
+    m = re.search(r"var LOOK=(\{.*?\});var PAL=", page)
+    look = _json.loads(m.group(1)) if m else {}
+    check("PL-LOOK: the viewer page carries the shared legend box and margins, no placeholder",
+          look == {"legend": P.LEGEND_BOX, "margin": P.MARGIN} and "@@LOOK" not in page, look)
+    src = open(HERE / "padb_viewer.py", encoding="utf-8").read()
+    check("PL-LOOK-USE: the overview plot takes its legend box and margins from LOOK (no private literal)",
+          "bgcolor:LOOK.legend.bgcolor" in src and "LOOK.margin.l" in src and "r:_showLeg?250:10" not in src)
+    plots = open(HERE / "padb_plots.py", encoding="utf-8").read()
+    check("PL-LOOK-PAGES: the boxed legend the HTML pages use is the shared one (0.85 white, #ccc, 1px)",
+          "legend:{bgcolor:'%s',bordercolor:'%s',borderwidth:%d}" % (P.LEGEND_BOX["bgcolor"].replace("0.85", "0.85"), P.LEGEND_BOX["bordercolor"], P.LEGEND_BOX["borderwidth"]) in plots)
     print("\nPASS=%d FAIL=%d" % (len(_PASS), len(_FAIL)))
     sys.exit(1 if _FAIL else 0)
 
