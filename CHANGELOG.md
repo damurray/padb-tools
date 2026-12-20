@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-19 (v4.1) - Viewer: Export data (CSV) of the filtered population
+
+- New **Export data (CSV)** button and `GET /api/export`: every row, every original column, of the population the overview plot is filtered to (same FilterSpec as the plot, counts and band views, so Site / Temperature / Serial / condition / Passing-Failing / x window all apply). Not the decimated points drawn. DuckDB engine only (the pandas fallback answers 501 with the reason). `X-Rows` carries the row count; the status line shows it.
+- `qa_viewer_export` (7): all rows and columns, Site, window, Passing/Failing (exact complement, failing rows really exceed the limit), exported rows == the plot's `n_total` for four specs, header, and a real click download. Mutation (export ignoring the filter) fails 3 checks.
+
 ## 2026-12-18 (v4.1) - Viewer overview plot adopts the pages' legend box and margins
 
 - `padb_palette.py` also holds `LEGEND_BOX` (white 85%, #ccc, 1 px: what the HTML pages draw) and `MARGIN` (l60 b60 t60 r30). The viewer's overview plot now uses them (boxed legend; left/bottom/top margins like a page; 250 px right room only while a legend is shown). HTML pages are untouched. `qa_palette` 13 (PL-LOOK, -USE, -PAGES; fails when the viewer goes back to a private literal); `qa_viewer_ui` 222 (legend-off now leaves the 30 px page margin, was 10).

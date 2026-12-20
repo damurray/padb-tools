@@ -31,6 +31,7 @@ import os
 import re
 import socket
 import sys
+import shutil
 import tempfile
 import threading
 import time
@@ -567,6 +568,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
   <button onclick="update()">Update</button>
   <button onclick="resetFilters()" title="Clear every filter: conditions, serials, sites, temperatures and Show (pass/fail) go back to everything. The x window and Group by are kept -- use Full range (Segment step bar) for the x window.">Reset</button>
   <button onclick="exportFilter()" title="Save the current filter (conditions, sites, temperatures, window, pass/fail) as a file the HTML pages can import (their lock bar -> Import), or another viewer.">Export filter</button>
+  <button id="expdata" onclick="exportData()" title="Save EVERY row of the filtered population in the current x window (all original columns) as a CSV file -- what the plot, counts and band views are filtered to, not the decimated points drawn.">Export data (CSV)</button>
   <button onclick="document.getElementById('filein').click()" title="Apply a filter file exported from an HTML page's lock bar or from another viewer. Conditions or values that do not exist in this dataset are skipped (and listed).">Import filter</button>
   <input type="file" id="filein" accept=".json,application/json" style="display:none" onchange="importFilter(this.files[0]);this.value=''">
   <button onclick="resetAll()" title="Clear every saved filter/window/group-by choice for this dataset and reload the defaults">Reset all</button>
@@ -1126,6 +1128,19 @@ function syncCondRow(){
   });
 }
 // --- Export / import the filter as the shared lock file (mapping done server-side, once) -------
+async function exportData(){
+  var flo=parseFloat(document.getElementById('flo').value), fhi=parseFloat(document.getElementById('fhi').value);
+  var st=document.getElementById('status'); st.textContent='exporting the filtered population...';
+  try{
+    var resp=await fetch('/api/export?'+specQS(isFinite(flo)?flo:META.x_min,isFinite(fhi)?fhi:META.x_max).slice(1));
+    if(!resp.ok){ var e={}; try{e=await resp.json();}catch(_){} st.textContent='export failed: '+(e.error||resp.status); return; }
+    var n=resp.headers.get('X-Rows'), blob=await resp.blob();
+    var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='padb_filtered_population.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },500);
+    st.textContent='exported '+Number(n).toLocaleString()+' rows (the filtered population in the window)';
+    window.__lastExportRows=+n;
+  }catch(err){ st.textContent='export failed: '+err; }
+}
 async function exportFilter(){
   var flo=parseFloat(document.getElementById('flo').value), fhi=parseFloat(document.getElementById('fhi').value);
   var r=await (await fetch('/api/filter/export',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -1723,6 +1738,37 @@ CURVE_STEP_CAP = 100
 def _curve_kind():
     k = (request.args.get("kind", "limit") or "limit").lower()
     return k if k in ("limit", "spec", "unc") else "limit"
+
+
+@app.route("/api/export")
+def api_export():
+    """The filtered population behind the overview plot, every original column, as a CSV download.
+
+    Same predicate as the plot and the band views (one FilterSpec), but ALL rows -- not the decimated drawing."""
+    if not hasattr(DS, "band_table"):
+        return jsonify({"ok": False, "error": "export needs the DuckDB engine (this viewer is on the pandas fallback)"}), 501
+    import pyarrow.csv as pacsv
+    spec = _spec_from_request()
+    t = DS.band_table(spec.lo, spec.hi, _filt_of(spec))
+    tmp = Path(tempfile.mkdtemp(prefix="padbexp_"))
+    out = tmp / "padb_filtered_population.csv"
+    pacsv.write_csv(t, str(out))
+
+    def _stream():
+        try:
+            with open(out, "rb") as fh:
+                while True:
+                    b = fh.read(1 << 20)
+                    if not b:
+                        break
+                    yield b
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    resp = Response(_stream(), mimetype="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="padb_filtered_population.csv"',
+                             "Content-Length": str(out.stat().st_size)})
+    resp.headers["X-Rows"] = str(t.num_rows)
+    return resp
 
 
 @app.route("/api/limit_curves")
