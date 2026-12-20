@@ -938,7 +938,7 @@ function buildLayout(filtered){
                          curX?{range:curX,autorange:false}:{}),
     yaxis:Object.assign({title:{text:Y_LABEL}},curY?{range:curY,autorange:false}:{}),
     shapes:_hideSpec?[]:shapes,annotations:_hideSpec?[]:annotations,height:520,
-    legend:{bgcolor:'rgba(255,255,255,0.8)',bordercolor:'#ccc',borderwidth:1},
+    legend:{bgcolor:'rgba(255,255,255,0.85)',bordercolor:'#ccc',borderwidth:1},
     margin:{l:60,r:30,t:60,b:60}
   };
 }
@@ -1906,7 +1906,7 @@ def _write(fig: go.Figure, output_html: Path, cfg: dict) -> None:
     fig.update_layout(
         title=dict(text=title, x=0.5, font=dict(size=15)),
         template="plotly_white",
-        legend=dict(bgcolor="rgba(255,255,255,0.8)", bordercolor="#ccc", borderwidth=1),
+        legend=dict(bgcolor="rgba(255,255,255,0.85)", bordercolor="#ccc", borderwidth=1),
         margin=dict(l=60, r=30, t=60, b=60),
         height=480,
     )
@@ -20765,7 +20765,7 @@ function buildLayout(){
   /* Legend placement is user-selectable (Inside / Right / Below / Hidden) so the plot area
      can be maximised when the legend isn't needed -- or kept off the data when it is. */
   var _lp=(document.getElementById('sum_legend_pos')||{}).value||'inside';
-  var _lg={bgcolor:'rgba(255,255,255,0.8)',bordercolor:'#ccc',borderwidth:1};
+  var _lg={bgcolor:'rgba(255,255,255,0.85)',bordercolor:'#ccc',borderwidth:1};
   var _mg={l:60,r:30,t:60,b:60}, _ht=520;
   if(_lp==='right'){ Object.assign(_lg,{orientation:'v',x:1.01,xanchor:'left',y:1,yanchor:'top'}); _mg.r=210; }
   else if(_lp==='below'){ Object.assign(_lg,{orientation:'h',x:0,xanchor:'left',y:-0.16,yanchor:'top'}); _mg.b=150; _ht=580; }

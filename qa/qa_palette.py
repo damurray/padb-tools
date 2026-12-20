@@ -80,8 +80,9 @@ def main():
     check("PL-LOOK-USE: the overview plot takes its legend box and margins from LOOK (no private literal)",
           "bgcolor:LOOK.legend.bgcolor" in src and "LOOK.margin.l" in src and "r:_showLeg?250:10" not in src)
     plots = open(HERE / "padb_plots.py", encoding="utf-8").read()
-    check("PL-LOOK-PAGES: the boxed legend the HTML pages use is the shared one (0.85 white, #ccc, 1px)",
-          "legend:{bgcolor:'%s',bordercolor:'%s',borderwidth:%d}" % (P.LEGEND_BOX["bgcolor"].replace("0.85", "0.85"), P.LEGEND_BOX["bordercolor"], P.LEGEND_BOX["borderwidth"]) in plots)
+    leg = re.findall(r"legend\s*[:=]\s*(?:dict\(|\{)?\s*bgcolor\s*[:=]\s*[\"']([^\"']+)[\"']", plots)
+    check("PL-LOOK-PAGES: every boxed legend the HTML pages draw uses the shared box colour (%s), none a different white" % P.LEGEND_BOX["bgcolor"],
+          len(leg) >= 5 and all(c == P.LEGEND_BOX["bgcolor"] for c in leg), [c for c in leg if c != P.LEGEND_BOX["bgcolor"]] or len(leg))
     print("\nPASS=%d FAIL=%d" % (len(_PASS), len(_FAIL)))
     sys.exit(1 if _FAIL else 0)
 
