@@ -524,7 +524,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
  .dd-badge.active{display:inline}
  /* Same look as the custom (padb_v2) pages: Arial, grey rounded control bars, bordered buttons and inputs. */
  html{overflow-y:scroll}
- body{font-family:Arial,sans-serif;background:#fafafa;padding:8px 8px 0}
+ body{font-family:Arial,sans-serif;background:#fff;color:#000;padding:8px 8px 0}
  header{border-radius:6px 6px 0 0}
  #bar,#condrow,#condpanel,#limedit,#fltedit,#segbar,#bandedit,#viewbar,#bandbar{background:#f0f2f5 !important;border:0 !important;border-radius:6px;margin-bottom:4px;padding:8px 14px !important;font-size:13px !important}
  #limedit,#fltedit,#bandedit,#condpanel{background:#fff !important;border:1px solid #ddd !important}

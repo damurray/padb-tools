@@ -83,6 +83,10 @@ def main():
     leg = re.findall(r"legend\s*[:=]\s*(?:dict\(|\{)?\s*bgcolor\s*[:=]\s*[\"']([^\"']+)[\"']", plots)
     check("PL-LOOK-PAGES: every boxed legend the HTML pages draw uses the shared box colour (%s), none a different white" % P.LEGEND_BOX["bgcolor"],
           len(leg) >= 5 and all(c == P.LEGEND_BOX["bgcolor"] for c in leg), [c for c in leg if c != P.LEGEND_BOX["bgcolor"]] or len(leg))
+    css_m = re.search(r"Same look as the custom \(padb_v2\) pages.*?body\{([^}]*)\}", src, re.S)
+    body_css = css_m.group(1) if css_m else ""
+    check("PL-CHROME: the viewer page uses the same page background and text colour as the HTML pages (white, black) -- no private tint",
+          "background:#fff" in body_css and "color:#000" in body_css and "#fafafa" not in body_css, body_css)
     print("\nPASS=%d FAIL=%d" % (len(_PASS), len(_FAIL)))
     sys.exit(1 if _FAIL else 0)
 
