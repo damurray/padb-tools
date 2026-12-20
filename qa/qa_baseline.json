@@ -48,6 +48,10 @@
       "passed": 222,
       "failed": 0
     },
+    "qa_curve_lines": {
+      "passed": 12,
+      "failed": 0
+    },
     "qa_limits_views": {
       "passed": 28,
       "failed": 0

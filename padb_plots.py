@@ -3393,6 +3393,7 @@ def _build_av_freq_html(df: pd.DataFrame, cfg: dict, title: str) -> str:
         + _COMMON_JS + "\n"
         + "PADB_limovPrepass(DATA, 'Frequency_MHz');\n"
         + _AV_FREQ_JS
+        + (_CURVE_LINES_JS if (cfg or {}).get("curve_lines") else "")
         + "</script>\n</body>\n</html>"
     )
     return html
@@ -4064,6 +4065,102 @@ update();
 # lo, hi, n, specRelevant}; meta is {primary,k,basisLabel,bucketLabel,valueLabel,
 # towardFail,exportFnName}.
 # ---------------------------------------------------------------------------
+# Per-curve limit / spec / uncertainty lines for the scatter page (job key curve_lines, default OFF -- when off this block is not in
+# the page at all, so every existing page is byte-identical). It WRAPS buildTraces/buildLayout rather than editing them: the original
+# runs, then its merged spec lines (the mask traces, or the flat shapes with the "multiple differing limits" suppression) are replaced
+# by one line per DISTINCT curve of the filtered, grouped population -- the same rule the viewer's overview plot uses.
+_CURVE_LINES_JS = r"""
+/* ---- Per-curve limit / spec / uncertainty lines (curve_lines) ---- */
+var _CURVE_PAL=@@PAL_CLASSIC@@, _CURVE_CAP=20;
+var _CURVE_FIELDS={limit:['Upper_Limit','Lower_Limit','Limit'],spec:['Spec_Hi','Spec_Lo','Spec'],unc:['Unc_Hi','Unc_Lo','Uncertainty']};
+var _curveKind=(function(){var k=_stGet('curve_kind');return _CURVE_FIELDS[k]?k:'limit';})();
+function _curveOf(rows,field,hiSide,flat){
+  var m={},mixed=false;
+  rows.forEach(function(r){
+    var v=_scatSpecNum(r[field]); if(v===null) return;
+    var x=r.Frequency_MHz;
+    if(!(x in m)) m[x]=v;
+    else { if(m[x]!==v) mixed=true; m[x]=flat?Math.max(m[x],v):(hiSide?Math.min(m[x],v):Math.max(m[x],v)); }
+  });
+  var xs=Object.keys(m).map(Number).sort(function(a,b){return a-b;});
+  return {xs:xs,ys:xs.map(function(x){return m[x];}),mixed:mixed};
+}
+function _curveGroups(filtered){
+  var sel=document.getElementById('groupby');
+  var cols=Array.from((sel&&sel.selectedOptions)||[]).map(function(o){return o.value;}).filter(function(v){return v;});
+  var g={};
+  filtered.forEach(function(r){
+    var key=cols.length?cols.map(function(gc){var v=r[gc];return String(v===null||v===undefined?'(none)':v);}).join('  |  '):'(all)';
+    (g[key]=g[key]||[]).push(r);
+  });
+  return g;
+}
+function _curveTraces(filtered,dataTraces){
+  var kind=_curveKind, F=_CURVE_FIELDS[kind], lab=F[2];
+  var hide=document.getElementById('hide_spec_chk').checked;
+  var groups=_curveGroups(filtered), reg={}, order=[], mixed=0;
+  dataTraces.forEach(function(t,i){
+    var rows=groups[t.name]; if(!rows) return;
+    [[F[0],true,'Upper'],[F[1],false,'Lower']].forEach(function(sd){
+      var c=_curveOf(rows,sd[0],sd[1],kind==='unc'); if(!c.xs.length) return;
+      if(c.mixed) mixed++;
+      var sig=sd[2]+'|'+c.xs.map(function(x,j){return x+':'+c.ys[j].toFixed(6);}).join(',');
+      if(!reg[sig]){ reg[sig]={sig:sig,side:sd[2],xs:c.xs,ys:c.ys,groups:[],idx:i}; order.push(reg[sig]); }
+      reg[sig].groups.push(t.name);
+    });
+  });
+  order.sort(function(a,b){return (a.xs[0]-b.xs[0])||(a.ys[0]-b.ys[0])||(a.side<b.side?-1:1);});
+  var shown=order.slice(0,_CURVE_CAP), mt=_specMaskType(), out=[];
+  shown.forEach(function(c){
+    var shared=c.groups.length>1, col=shared?'#777':_CURVE_PAL[c.idx%_CURVE_PAL.length];
+    var nm=c.side+' '+lab.toLowerCase()+(shared?' (shared by '+c.groups.length+' groups)':(c.groups[0]==='(all)'?'':' ('+c.groups[0]+')'));
+    out.push({type:mt,mode:c.xs.length<2?'markers':'lines',x:c.xs,y:c.ys,
+      line:{shape:_specLineShape,color:col,dash:'dash',width:1.5},marker:{color:col,size:6},name:nm,visible:!hide,
+      hovertemplate:'<b>'+nm+'</b><br>'+X_SHORT_LABEL+': %{x:.4f} '+X_UNIT+'<br>'+lab+': %{y:.4f}<br>'+
+        (shared?c.groups.join('<br>'):'')+'<extra></extra>'});
+  });
+  _curveNote(order.length,shown.length,mixed,kind,order.length===0);
+  return out;
+}
+function _curveNote(n,shown,mixed,kind,none){
+  var plot=document.getElementById('plot'); if(!plot||!plot.parentNode) return;
+  var el=document.getElementById('curve_lines_note');
+  if(!el){ el=document.createElement('div'); el.id='curve_lines_note';
+    el.style.cssText='margin:4px 0;padding:5px 9px;background:#f4f8ff;border:1px solid #9bb7e0;border-radius:4px;font-size:12px;color:#234;';
+    plot.parentNode.insertBefore(el,plot); }
+  var t='';
+  if(none) t='No '+kind+' values in the filtered population, so no '+kind+' lines are drawn.';
+  else t=shown+' distinct '+kind+' line'+(shown===1?'':'s')+' for the filtered, grouped population (a line used by one group takes its colour; one shared by several is grey, hover lists the groups).'
+        +(n>shown?' <b>'+(n-shown)+' more not drawn</b> (cap '+_CURVE_CAP+'): filter or group more finely to see them.':'')
+        +(mixed?' <b>A plotted group pools conditions whose values differ</b>; its line shows the most stringent value -- group by a finer condition.':'');
+  el.innerHTML=t; el.style.display=(none&&kind==='limit')?'none':'';
+}
+var _origBuildTraces=buildTraces;
+buildTraces=function(filtered){
+  var t=_origBuildTraces(filtered), nm=_lastMaskTraces.length;
+  if(nm) t=t.slice(0,t.length-nm);
+  var c=_curveTraces(filtered,t); _lastMaskTraces=c; return t.concat(c);
+};
+var _origBuildLayout=buildLayout;
+buildLayout=function(filtered){
+  var L=_origBuildLayout(filtered);
+  _lastSpecShapes=[]; _lastSpecAnnotations=[]; _specConflictN=null; L.shapes=[]; L.annotations=[];
+  return L;
+};
+(function(){
+  var hs=document.getElementById('hide_spec_chk'); if(!hs||!hs.parentNode) return;
+  var lab=document.createElement('label');
+  lab.title='Which lines to draw: the per-measurement LIMIT, the datasheet SPEC, or the UNCERTAINTY. One line per distinct curve of the filtered, grouped population. Display only -- pass/fail is judged per point.';
+  lab.innerHTML='Lines:<select id="curve_kind_sel"><option value="limit">Limit</option><option value="spec">Spec</option><option value="unc">Uncertainty</option></select>';
+  hs.parentNode.parentNode.insertBefore(lab,hs.parentNode.nextSibling);
+  var sel=document.getElementById('curve_kind_sel'); sel.value=_curveKind;
+  sel.onchange=function(){ _curveKind=sel.value; _stSet('curve_kind',_curveKind); update(); };
+  var w=document.getElementById('spec_shape_wrap'); if(w) w.style.display='';
+  try{ update(); }catch(e){}
+})();
+"""
+_CURVE_LINES_JS = _CURVE_LINES_JS.replace("@@PAL_CLASSIC@@", padb_palette.js_array(padb_palette.CLASSIC))
+
 _COMMON_JS = r"""
 /* Shared prelude included by EVERY interactive view (hardening 2026-09-15) --
    single source of truth for cross-view rules, so a fix can't land in one view and

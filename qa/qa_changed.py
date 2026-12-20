@@ -27,7 +27,7 @@ import qa_selfcheck as S  # noqa: E402
 
 # Shared page JS / view builders: everything that renders or checks an HTML page.
 _PAGES = ["qa_truth", "qa_regressions", "qa_js_segments", "qa_stats_recompute", "qa_histogram", "qa_filters_pages", "qa_limits_inpage",
-          "qa_filter_interchange", "qa_compress", "qa_parity", "qa_limits_views", "qa_jobs_table"]
+          "qa_filter_interchange", "qa_compress", "qa_parity", "qa_limits_views", "qa_jobs_table", "qa_curve_lines"]
 _VIEWER = ["qa_viewer_export", "qa_viewer_guardbands", "qa_memory_budget", "qa_viewer", "qa_viewer_ui", "qa_viewer_parity", "qa_viewer_job", "qa_viewer_litebox", "qa_viewer_limits", "qa_core", "qa_limits", "qa_limits_views", "qa_viewer_scale"]
 _WEBAPP = ["qa_webapp", "qa_webapp_chain", "qa_jobs_table", "qa_webapp_bands", "qa_websecurity", "qa_webapp_assess_tools"]
 _LOADER = ["qa_loader_adapter", "qa_run_dates", "qa_loader_hz", "qa_loader_nox", "qa_loader_status", "qa_loader_xrank", "qa_loader_setup", "qa_step_setup",

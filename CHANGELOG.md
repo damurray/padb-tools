@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-19 (v4.1) - Scatter page: per-curve limit / spec / uncertainty lines (`curve_lines`, opt-in)
+
+- New job key **`curve_lines`** (default off). On, the scatter page replaces its merged spec line (the mask trace, or the flat lines that are hidden under "multiple differing spec limits") with ONE line per distinct curve of the filtered, grouped population -- the rule the viewer's overview plot uses: a curve used by one group takes that group's colour, one shared by several is grey ("shared by N groups"), capped at 20 with a note saying how many are not drawn, and a note when a group pools conditions whose limits differ (its line is the most stringent value). A **Lines: Limit / Spec / Uncertainty** selector chooses the field. Display only; pass/fail is unchanged. Hide spec lines and the spec-line shape control apply to them.
+- Off (the default) the added script is not in the page at all, so every existing page is byte-identical (the Bulleit gate). The code wraps `buildTraces` / `buildLayout` from a separate appended block instead of editing them. Opt-in rather than default so no Bulleit page changes until the lines have been looked at on real data.
+- `qa_curve_lines` (12): off-page carries none of it; Group by Site gives 3 curves with the shared one grey and each curve equal to the pandas oracle (a step stays a step); pooled line is the most stringent per x and says so; no flat shapes alongside; Spec on data with no spec says so; Hide spec lines hides them; 25 curves -> 20 + "5 more not drawn". Mutation (a curve per group, no sharing) fails 2 checks.
+
 ## 2026-12-19 (v4.1) - Viewer: Export data (CSV) of the filtered population
 
 - New **Export data (CSV)** button and `GET /api/export`: every row, every original column, of the population the overview plot is filtered to (same FilterSpec as the plot, counts and band views, so Site / Temperature / Serial / condition / Passing-Failing / x window all apply). Not the decimated points drawn. DuckDB engine only (the pandas fallback answers 501 with the reason). `X-Rows` carries the row count; the status line shows it.

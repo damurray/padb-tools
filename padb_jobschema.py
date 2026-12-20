@@ -87,6 +87,7 @@ SCHEMA = {
                         enum=("lo", "hi", "both", "none", "auto")),
     "spec_interp": F("str", "plot", "analysis", "Shape of the scatter spec line between points.",
                      enum=("step", "linear", "spline")),
+    "curve_lines": F("bool", "plot", "analysis", "Scatter page: draw one limit / spec / uncertainty line per distinct curve of the filtered, grouped population (like the viewer) instead of the merged spec line. Off = unchanged page."),
     "spec_limits": F("list", "plot", "analysis", "Manual [lower, upper] spec for the V1 plots (null = none).",
                      length=2, item_types=NUM + ("null",)),
     "limits_file": F("str", "plot", "analysis", "A limit-overrides file (relative to the job file)."),
