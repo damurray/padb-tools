@@ -1,5 +1,10 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-20 (v4.1) - Master audit (on demand, gate-guarded)
+
+- New `qa/master_audit.py`: slow whole-surface audit (stats vs an independent recomputation, cross-view agreement, band edges, every control exercised with exact point-count oracles on the scatter page) on two synthetic sets and the real Harmonics Env_Dataset2. In no tier; **refuses to run unless the gate ledger has a GREEN record for this exact tree**. Reports to `qa/audit_reports/` (ignored). `qa_master_audit` (11) pins the refusal rules and the audit's own measuring sticks. See `qa/QA_GUIDE.md`.
+- First results: Harmonics 16,787 stat_summary and 16,787 boxplot cells all equal the independent recomputation, and the two views agree cell for cell; synthetic sets clean. Coverage limits are listed in the guide.
+
 ## 2026-12-19 (v4.1) - Scatter page: per-curve limit / spec / uncertainty lines (`curve_lines`, opt-in)
 
 - New job key **`curve_lines`** (default off). On, the scatter page replaces its merged spec line (the mask trace, or the flat lines that are hidden under "multiple differing spec limits") with ONE line per distinct curve of the filtered, grouped population -- the rule the viewer's overview plot uses: a curve used by one group takes that group's colour, one shared by several is grey ("shared by N groups"), capped at 20 with a note saying how many are not drawn, and a note when a group pools conditions whose limits differ (its line is the most stringent value). A **Lines: Limit / Spec / Uncertainty** selector chooses the field. Display only; pass/fail is unchanged. Hide spec lines and the spec-line shape control apply to them.

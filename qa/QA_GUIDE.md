@@ -1,5 +1,18 @@
 # PADB Tools — QA Guide
 
+## Master audit (on demand, 2026-12-20)
+
+`py qa/master_audit.py` is the slow whole-surface consistency audit. It is **in no tier and never runs by itself**, and it **refuses to start unless the gate ledger holds a GREEN fast-tier or full self-check for this exact tree** (same fingerprint: edit anything after the gate and it refuses until the gate is re-run; there is no override). Run the gate, then the audit, without touching the tree in between. `--list` shows whether it is allowed.
+
+It audits synthetic sets with known answers (`syn1` ALC/port/serial fixture with a value ON a band edge; `syn2` multi-temperature, odd repeats, a failing DUT, an all-equal cell, a single-DUT cell, values on the limit, frequencies on the band edges) and the real Harmonics Env_Dataset2 CSV:
+
+- **stats**: every condition x frequency cell of stat_summary and boxplot (n, mean, sample std, quartiles, per-DUT values) against an independent pandas recomputation from the source rows (tolerance 2e-4 absolute; a relative tolerance once let 0.07 dB through).
+- **cross**: the two views agree cell for cell.
+- **bands**: the edge rule `lo <= x < hi` (top edge kept) partitions the data, and stepping the scatter to a band draws exactly that band's rows.
+- **controls**: every select, checkbox and slider on every page is exercised; no page error, the plot stays, and on the scatter page the points drawn equal what the checkboxes, temperature boxes and frequency window select from the page's raw rows (which are themselves compared with the source). Controls that never change anything are listed for review.
+
+Reports go to `qa/audit_reports/` (git-ignored). The audit's own rules are the fast suite `qa_master_audit` (refusal cases, oracle, tolerance, band rule). Each pass was shown to fail on a broken version (a 0.05 dB oracle error, an off-by-one window edge, an inclusive band rule). Not yet covered: the summary, distribution and env_coverage tables, non-Room temperatures in the aggregate views, the viewer pages, and statistics under a live filter.
+
 ## Fast and overnight gates (2026-12-18)
 
 The full self-check takes about 50 minutes on a quiet machine (twice that when the machine is busy), so the gate is split:

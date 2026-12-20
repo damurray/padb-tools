@@ -19,3 +19,4 @@ _pyi_build/
 qa/.gate_ledger.json
 qa/.gate_ledger.tmp
 qa/.overnight/
+qa/audit_reports/

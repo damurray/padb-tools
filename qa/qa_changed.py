@@ -48,6 +48,7 @@ RULES: list[tuple[str, list[str]]] = [
     ("qa/gate_*.py", ["qa_gate_tiers"]),
     ("qa/gate_tiers.json", ["qa_gate_tiers"]),
     ("qa/ship_check.py", ["qa_gate_tiers"]),
+    ("qa/master_audit.py", ["qa_master_audit"]),
     ("qa/known_good.py", ["qa_gate_tiers"]),
     ("qa/qa_selfcheck.py", ["qa_registry", "qa_gate_tiers"]),
     ("qa_changed.py", ["qa_registry"]),
