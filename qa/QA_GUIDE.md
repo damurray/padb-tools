@@ -1,5 +1,9 @@
 # PADB Tools — QA Guide
 
+## Web app interface mode (2026-12-21)
+
+`qa_webapp_interface` (fast tier, ~2 min): the mode logic and the route table (`padb_interface`), the API, a 403 for every operation of the off source in both single-source modes (and never for the on source or a shared operation), the page in each mode (text, file filter, tags, the "both" page byte for byte equal to the previous commit's template), and a real browser in each mode. `qa_selfcheck` pins `PADB_INTERFACE_MODE=both` for every suite it runs, so a saved mode never changes what the other suites see; run a webapp suite by hand with the mode saved as something else and it will see 403s (set `PADB_INTERFACE_MODE=both`). Mutations that must fail it: refused() never refuses, the server guard removed, the CSS rule removed, the "both" wording changed, the run-job refusal removed, prefix over-matching.
+
 ## First-contact report and the centre-plus-offset rule (2026-12-20)
 
 `qa_first_contact` (fast tier, ~20 s) builds synthetic padbloader files (IF flatness centre x offset grid with the sum stored, a reference copy, two devices, rows with no frequency; phase noise; harmonics; a near-miss sum) and pins: the detector (`padb_first_contact.detect_centre_offset`), the rule on the in-memory and streaming paths, that an explicit `x_col` wins, that the rule does not fire on the guard files, and what the sidecar report says. Mutations that must fail it: drop the exact-sum requirement, drop the straddle-zero decidability test, make the adapter ignore the rule, make `x_col` lose to the rule, skip the rule in the stream path, keep the summed column in Group.

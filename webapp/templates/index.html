@@ -5,34 +5,43 @@
 <title>padb-tools</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body data-mode="{{ interface_mode }}">
 <header>
   <img class="brand" src="{{ url_for('static', filename='keysight-logo.png') }}" alt="Keysight">
   <h1>padb-tools</h1>
-  <p class="subtitle">Local web UI &mdash; drop a pod or a parquet, generate jobs, run them.</p>
+  <p class="subtitle">Local web UI &mdash; {% if interface_mode == 'padb_r' %}drop a pod, generate jobs, run them.{% elif interface_mode == 'padbloader' %}drop a parquet, generate plot jobs, run them.{% else %}drop a pod or a parquet, generate jobs, run them.{% endif %}</p>
+  <div id="interfaceModeRow" title="Which data sources this page offers. 'PADB-R.exe and padbloader' (the default) shows everything. Pick one to hide what you do not use; the hidden operations are also refused by the server. Saved per user in padb_config.json. Jobs, results and plots are never changed by this setting.">
+    Data sources:
+    <select id="interfaceMode">
+      <option value="both"{% if interface_mode == 'both' %} selected{% endif %}>PADB-R.exe and padbloader</option>
+      <option value="padb_r"{% if interface_mode == 'padb_r' %} selected{% endif %}>PADB-R.exe only</option>
+      <option value="padbloader"{% if interface_mode == 'padbloader' %} selected{% endif %}>padbloader only</option>
+    </select>
+    <span id="interfaceModeMsg" class="muted"></span>
+  </div>
 </header>
 
 <nav id="chainStrip" aria-label="Dependency chain of operations"></nav>
 
 <main>
   <section id="upload-section" data-chain-reads="source" data-chain-writes="dataset" data-chain-note="A pod only makes job files; a parquet also becomes the dataset">
-    <h2>1. Drop a .pod file (or a padbloader .parquet)</h2>
+    <h2>1. {% if interface_mode == 'padb_r' %}Drop a .pod file{% elif interface_mode == 'padbloader' %}Drop a padbloader .parquet{% else %}Drop a .pod file (or a padbloader .parquet){% endif %}</h2>
     <div id="dropzone" title="Saves the pod into your data directory -- overwrites an existing pod of the same name (re-dropping an already-onboarded pod to regenerate its job.json is the normal case, not a collision to avoid).">
-      <p>Drag a <code>.pod</code> file here, or click to choose one<br>or drop a padbloader <code>.parquet</code> to generate plot jobs from it</p>
-      <input type="file" id="fileInput" accept=".pod,.parquet" hidden>
+      <p>{% if interface_mode == 'padb_r' %}Drag a <code>.pod</code> file here, or click to choose one{% elif interface_mode == 'padbloader' %}Drag a padbloader <code>.parquet</code> here, or click to choose one, to generate plot jobs from it{% else %}Drag a <code>.pod</code> file here, or click to choose one<br>or drop a padbloader <code>.parquet</code> to generate plot jobs from it{% endif %}</p>
+      <input type="file" id="fileInput" accept="{% if interface_mode == 'padb_r' %}.pod{% elif interface_mode == 'padbloader' %}.parquet{% else %}.pod,.parquet{% endif %}" hidden>
     </div>
-    <div class="toolbar" id="parquetPathRow">
+    <div class="toolbar" id="parquetPathRow" data-source="padbloader">
       <label title="Use a padbloader parquet that is already on disk IN PLACE (no upload / copy -- these files can be hundreds of MB). Same result as dropping it above: its algorithms are listed and Generate Plot Jobs writes one PADB-style parquet + one *_v2_job.json per ticked algorithm.">Or use a padbloader parquet already on disk
         <input type="text" id="parquetPathInput" size="62" placeholder="C:\path	o\padbloader_YYYYMMDD_HHMMSS.parquet"></label>
       <button type="button" id="parquetPathBtn" title="List this parquet's algorithms (nothing is copied or written yet).">Use this path</button>
       <button type="button" id="padbloaderBrowseBtn" title="List the parquet files in PadbLoader's export folder (found the way PadbLoader finds it), newest first -- pick one to use it in place.">Browse PadbLoader files</button>
     </div>
-    <div id="padbloaderPicker" class="panel hidden">
+    <div id="padbloaderPicker" class="panel hidden" data-source="padbloader">
       <div class="toolbar"><strong id="padbloaderPickerTitle">PadbLoader files</strong>
         <button type="button" id="padbloaderPickerClose">Close</button></div>
       <div id="padbloaderPickerBody"></div>
     </div>
-    <details id="watcherPanel" class="panel">
+    <details id="watcherPanel" class="panel" data-source="padbloader">
       <summary title="Analyse PadbLoader's scheduled parquet files automatically (padb_watch): what has been done, with links to the results."><strong>PadbLoader watcher</strong> <span id="watcherSummary"></span></summary>
       <div class="toolbar">
         <label title="The watcher's output folder: its results, snapshots of the input files and its ledger. The status below is read from here.">Output folder
@@ -50,7 +59,7 @@
       </div>
       <div id="watcherBody"></div>
     </details>
-    <details id="memoryPanel" class="panel">
+    <details id="memoryPanel" class="panel" data-source="padbloader">
       <summary title="How much memory padb-tools may use to read a big parquet. Auto = what is free right now. A fixed budget keeps room for your other programs (it also sizes the conversion and viewer engines); a load that would not fit is refused or streamed instead of thrashing the machine."><strong>Memory budget</strong> <span id="memSummary" class="muted"></span></summary>
       <div class="toolbar">
         <label title="Gigabytes padb-tools may use for one conversion / build / viewer session. Between 1 and this machine's memory.">Budget <input type="number" id="memGb" min="1" step="0.5" style="width:90px"> GB</label>
@@ -86,14 +95,14 @@
         <thead><tr><th>#</th><th>Type</th><th>Name</th><th>Output File</th></tr></thead>
         <tbody></tbody>
       </table>
-      <div class="toolbar">
+      <div class="toolbar" data-source="padb_r">
         <label title="Target database site (e.g. AMC2) -- retags AnalyticName/OutputConfig_OutputFile so the converted pod's CSVs won't collide with the original site's output filenames.">Convert to
           <select id="convertPodSite"></select>
         </label>
         <label class="inline" title="Allow overwriting an already-converted pod of the same name."><input type="checkbox" id="convertPodForce"> Overwrite existing</label>
         <button id="convertPodBtn" title="Writes a new, site-retagged copy of this pod (Device_Server/Device_Database + per-analytic name/output-file suffix) -- never modifies the original pod.">Convert Pod</button>
       </div>
-      <pre id="convertPodLog" class="hidden"></pre>
+      <pre id="convertPodLog" class="hidden" data-source="padb_r"></pre>
     </div>
   </section>
 
@@ -137,7 +146,7 @@
   </section>
   <section id="generate-placeholder">
     <h2>2. Generate a job.json</h2>
-    <p class="hint">Drop a pod or a parquet in step 1 first &mdash; this step appears here once there is something to generate jobs from.</p>
+    <p class="hint">{% if interface_mode == 'padb_r' %}Drop a pod in step 1 first{% elif interface_mode == 'padbloader' %}Drop a parquet in step 1 first{% else %}Drop a pod or a parquet in step 1 first{% endif %} &mdash; this step appears here once there is something to generate jobs from.</p>
   </section>
 
   <h2 id="compareAssessHeading" style="margin-top:1.5em;margin-bottom:.3em">3. Data Compares and Assessments</h2>
@@ -328,12 +337,12 @@
       <button id="removeFromListBtn" class="secondary" title="Removes the checked jobs from the list shown in the List dropdown. The job files themselves are not deleted." disabled>Remove checked from list</button>
       <button id="renameListBtn" class="secondary" title="Renames the list shown in the List dropdown." disabled>Rename list</button>
       <button id="deleteListBtn" class="secondary" title="Deletes the list shown in the List dropdown. Only the list is removed -- no job files are deleted." disabled>Delete list</button>
-      <button id="selectAllRunnableBtn" class="secondary" title="Checks every currently-visible Run job and unchecks everything else -- the safe way to bulk-select for Run Selected without also grabbing Plot jobs, which would just fail.">Select All Runnable</button>
+      <button id="selectAllRunnableBtn" class="secondary" data-source="padb_r" title="Checks every currently-visible Run job and unchecks everything else -- the safe way to bulk-select for Run Selected without also grabbing Plot jobs, which would just fail.">Select All Runnable</button>
       <button id="selectFilteredBtn" class="secondary" title="Checks every job matching the current Mode/Kind/Name filters (all rows shown in the table), Run and Plot alike, and unchecks everything else.">Select Filtered</button>
       <button id="runSelectedBtn" title="Queues every checked job. PADB-R.exe runs are strictly serialized (one at a time, others wait as queued); Run jobs are always queued ahead of Plot jobs regardless of selection order, since a Plot job may read a CSV its own Run job just produced.">Run Selected</button>
       <label title="Off by default: builds locally only (--no-publish). Check to also publish results to each job's own configured publish_to on the network share. Never rewrites the job file -- it's a per-run choice."><input type="checkbox" id="publishCheckbox" data-chain-reads="plots,assess" data-chain-writes="publish" data-chain-note="Copies finished results to the share"> Publish to share after run</label>
     </div>
-    <div id="padbMissingNote" class="hidden" role="status" style="margin:6px 0;padding:6px 10px;background:#eef2f7;border:1px solid #b8c4d4;border-radius:4px;color:#33445a;font-size:13px">
+    <div id="padbMissingNote" class="hidden" data-source="padb_r" role="status" style="margin:6px 0;padding:6px 10px;background:#eef2f7;border:1px solid #b8c4d4;border-radius:4px;color:#33445a;font-size:13px">
       PADB-R.exe was not found<span id="padbMissingPath"></span>, so extraction (Run) jobs are greyed out. Plot and assessment jobs, and everything built from padbloader parquet files, work as usual.
       If PADB is installed elsewhere, set <code>padb_exe</code> in your padb_config.json and reload.
     </div>
@@ -350,7 +359,7 @@
       <button class="chip" id="chipClear" title="Switch every chip off and clear the Find box.">Clear</button>
     </div>
     <details id="optionalActions" class="optional-actions">
-      <summary title="Optional per-job actions -- not part of the required drop &rarr; generate &rarr; run flow. Collapsed by default to reduce clutter."><span class="opt-chip">optional</span> More actions &mdash; PDF report, Test-point Reduce, Schedule, Convert site</summary>
+      <summary title="Optional per-job actions -- not part of the required drop &rarr; generate &rarr; run flow. Collapsed by default to reduce clutter."><span class="opt-chip">optional</span> More actions &mdash; PDF report, Test-point Reduce{% if interface_mode != 'padbloader' %}, Schedule, Convert site{% endif %}</summary>
     <div class="toolbar">
       <span class="opt-chip" title="Optional -- not part of the required drop &rarr; generate &rarr; run flow.">optional</span>
       <button id="generatePdfBtn" data-chain-reads="plots" data-chain-writes="plots" data-chain-note="Adds a PDF beside the built plots; nothing is rebuilt" title="Generate the comprehensive multi-view PDF report NOW from the checked jobs' already-built results -- no plot rebuild. Use this to defer the (minutes-long) PDF cost until you actually want it, e.g. after reviewing/filtering. Saved as &lt;prefix&gt;_report.pdf and linked from the results index.">Generate PDF report (on demand)</button>
@@ -416,7 +425,7 @@
         </div>
       </details>
     </div>
-    <div class="toolbar">
+    <div class="toolbar" data-source="padb_r">
       <span class="opt-chip" title="Optional -- not part of the required drop &rarr; generate &rarr; run flow.">optional</span>
       <label title="Weekly runs on the checked days below; Daily runs every day.">Schedule
         <select id="scheduleType">
@@ -437,7 +446,7 @@
       <button id="scheduleSelectedBtn" data-chain-reads="" data-chain-writes="source,dataset,plots" data-chain-note="Starts the chain on a timer (a run job extracts, then plots)" title="Creates/updates a Windows Task Scheduler entry per checked job, named PADB_&lt;job stem&gt; -- runs as your own user account (not SYSTEM) so network publish paths stay accessible.">Schedule Selected</button>
       <button id="unscheduleSelectedBtn" class="secondary" title="Removes the Task Scheduler entry for each checked job, if one exists.">Unschedule Selected</button>
     </div>
-    <div class="toolbar">
+    <div class="toolbar" data-source="padb_r">
       <span class="opt-chip" title="Optional -- not part of the required drop &rarr; generate &rarr; run flow.">optional</span>
       <label title="Target database site (e.g. AMC2) to convert the checked job(s) to. Optional -- pick a site only if you want to clone the checked job(s) to another site.">Convert to
         <select id="convertJobSite"></select>
@@ -462,8 +471,8 @@
 
   <section id="status-section">
     <h2>5. Running Jobs</h2>
-    <p class="hint">PADB-R.exe runs are strictly serialized &mdash; only one job runs at a time, others wait as "queued."</p>
-    <div class="toolbar">
+    <p class="hint" data-source="padb_r">PADB-R.exe runs are strictly serialized &mdash; only one job runs at a time, others wait as "queued."</p>
+    <div class="toolbar" data-source="padb_r">
       <button id="cleanupPadbBtn" class="secondary" title="Finds PADB-R.exe processes launched in batch mode (-f switchfile) system-wide -- never an idle GUI window opened by hand. Exists for the case where a Flask restart orphans a still-running extraction, invisible to the fresh process's own empty queue. Shows exactly what it found before killing anything.">Clean up orphaned PADB-R</button>
     </div>
     <div id="statusPanels" title="One card per job queued this session (cleared on page reload) -- badge shows queued/running/done/failed/cancelled, with a live tail of the job's own console output below it."></div>

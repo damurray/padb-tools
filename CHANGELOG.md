@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-21 (v4.1) - Web app interface mode: PADB-R.exe only, padbloader only, or both
+
+- New `padb_interface.py` and a **Data sources** selector in the page header. The mode (`interface_mode` in `padb_config.json`: `both` default / `padb_r` / `padbloader`) decides what the page OFFERS; it never touches a job file, a result or a built page.
+- The page hides what the mode does not use (blocks tagged `data-source`, one CSS rule on `body[data-mode]`; the step-1 wording, file filter and the "more actions" line are rendered per mode). PADB-R only: no parquet path row, PadbLoader picker, watcher or memory panel. padbloader only: no pod conversion, Select All Runnable, schedule, site conversion or orphaned-PADB clean-up, and the Kind filter has no "Run jobs" (run jobs stay listed, greyed, like a machine with no PADB-R.exe). Shared: jobs table, plots, compares, assessments, PDF, publish, viewer, reference data.
+- The server REFUSES the off source's operations (403 with the reason; table in `padb_interface.SOURCE_OF`), and an extraction job cannot be queued in padbloader-only mode (a dry run is still allowed). Environment `PADB_INTERFACE_MODE` overrides the saved key; the QA gate pins it to `both` for every suite.
+- Mode `both` renders the page byte for byte as before (pinned against the previous commit's template). `qa_webapp_interface` (59: unit, API, server, page, real browser in each mode); six breakages each fail it.
+
 ## 2026-12-20 (v4.1) - First-contact report; centre-plus-offset axis rule (padbloader adapter)
 
 - New `padb_first_contact.py`: every guess the adapter makes on a file it has not seen (swept x, outer loop, main result, limits, rows with no x, several devices under one title) is recorded with how it was decided (`rule` / `guess` / `user` / `default`), the evidence, what was passed over and a flag, and written as a sidecar `<job>_first_contact.json` beside each job. `py padb_first_contact.py <sidecar or folder>` prints it. The job file and the pages are untouched (the sidecar is a new file).

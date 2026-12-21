@@ -1087,7 +1087,9 @@ function _escHtml(s) {
 
 // PADB-R.exe present? Set from /api/config (loadPublishConfig); until it answers assume yes so nothing flickers grey.
 let padbAvailable = true;
-function padbOff(job) { return !padbAvailable && job.kind === "run"; }
+// Interface mode (padb_interface): which data sources the page offers; the server refuses the others as well.
+const IFACE_MODE = document.body.dataset.mode || "both";
+function padbOff(job) { return (!padbAvailable || IFACE_MODE === "padbloader") && job.kind === "run"; }
 
 function buildJobRow(job, groupId, visible) {
   const tr = document.createElement("tr");
@@ -1102,9 +1104,10 @@ function buildJobRow(job, groupId, visible) {
   if (padbOff(job)) {
     // Extraction needs PADB-R.exe, which this machine does not have: grey the row, keep it listed and editable.
     cb.disabled = true;
-    cb.title = "Needs PADB-R.exe, which was not found on this machine";
+    const why = IFACE_MODE === "padbloader" ? "Extraction is switched off: this page is set to padbloader only" : "Needs PADB-R.exe, which was not found on this machine";
+    cb.title = why;
     tr.classList.add("padb-off");
-    tr.title = "Extraction job: needs PADB-R.exe, which was not found on this machine";
+    tr.title = "Extraction job: " + why.charAt(0).toLowerCase() + why.slice(1);
   }
   td.appendChild(cb);
   tr.appendChild(td);
@@ -1561,6 +1564,7 @@ document.getElementById("deleteSelectedBtn").addEventListener("click", async () 
 
 async function loadSites() {
   const res = await fetch("/api/sites");
+  if (!res.ok) return;                 // switched off by the interface mode (padbloader only): no site conversion on this page
   const data = await res.json();
   for (const selId of ["convertPodSite", "convertJobSite"]) {
     const sel = document.getElementById(selId);
@@ -2400,3 +2404,25 @@ _js("jobSetupRebuild").addEventListener("click", async () => {
   for (const jobId of data.job_ids) startPolling(jobId);
   if (data.job_ids.length) scrollJobStatusIntoView(data.job_ids[0]);
 });
+
+
+// ---- Interface mode selector (header): saves the mode, then reloads so the page and the server agree ----
+(function () {
+  const sel = document.getElementById("interfaceMode");
+  if (!sel) return;
+  if (IFACE_MODE === "padbloader") {            // no extraction in this mode: the Kind filter has no "Run jobs"
+    const k = document.getElementById("kindFilter");
+    const o = k && k.querySelector('option[value="run"]');
+    if (o) { o.remove(); if (!k.value) k.value = "all"; }
+  }
+  sel.addEventListener("change", async () => {
+    const msg = document.getElementById("interfaceModeMsg");
+    msg.textContent = "Saving...";
+    const r = await fetch("/api/interface-mode", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                    body: JSON.stringify({ mode: sel.value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { msg.textContent = j.error || ("failed (" + r.status + ")"); sel.value = IFACE_MODE; return; }
+    if (j.note) alert(j.note);
+    location.reload();
+  });
+})();

@@ -201,6 +201,8 @@ Opt-in (`build_pdf_report`/`--pdf-report`) multi-view PDF (cover + every view wi
 
 ## Web app (`webapp/padb_web.py`)
 
+**Interface mode (2026-12-21):** `padb_interface.py` + the header **Data sources** selector (`interface_mode` in `padb_config.json`: `both` default / `padb_r` / `padbloader`). The page hides the off source (`data-source` tags + one CSS rule) AND the server refuses its operations (403; table `SOURCE_OF`) -- a new operation of one source must be added to that table and tagged. Mode `both` is byte-identical to the old page. `PADB_INTERFACE_MODE` overrides (the QA gate pins `both`); pinned by `qa_webapp_interface`.
+
 Local Flask on 127.0.0.1:5000. Full text (job editor, bands editor, job lists, loopback guard, subprocess lifetime): `docs/dev/webapp.md`.
 
 - **Run model:** one background worker + `queue.Queue` is the serialization point; `kind` = run / plot / assess; an interactive `*_run_job.json` auto-chains its `*_v2_job.json` siblings; publish is opt-in per run (default `--no-publish`).

@@ -54,6 +54,7 @@ sys.path.insert(0, str(TOOLS_DIR))
 import padb_batch  # noqa: E402
 import padb_config  # noqa: E402
 import padb_convert_site  # noqa: E402
+import padb_interface  # noqa: E402
 import padb_loader_adapter  # noqa: E402
 import padb_make_v2_job  # noqa: E402
 import padb_plots as _pp  # noqa: E402
@@ -121,6 +122,16 @@ def _loopback_guard():
         site = request.headers.get("Sec-Fetch-Site")
         if site is not None and site.strip().lower() not in ("same-origin", "none"):
             return _guard_refusal("cross-site request")
+    return None
+
+
+@app.before_request
+def _interface_mode_guard():
+    """An operation of a data source the interface mode switches off (padb_interface) is refused here, not just hidden on the page:
+    a hidden button is not a guard.  Mode "both" (the default) refuses nothing."""
+    why = padb_interface.refused(request.path, padb_interface.get_mode())
+    if why:
+        return jsonify(error=why, interface_mode=padb_interface.get_mode()), 403
     return None
 
 # ---------------------------------------------------------------------------
@@ -933,7 +944,29 @@ def _port_in_use(host: str = "127.0.0.1", port: int = 5000) -> bool:
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", interface_mode=padb_interface.get_mode())
+
+
+@app.route("/api/interface-mode")
+def get_interface_mode():
+    """Which data sources the page offers: {mode, modes, labels, from_env}.  from_env = the environment override is in force."""
+    return jsonify(mode=padb_interface.get_mode(), modes=list(padb_interface.MODES), labels=padb_interface.LABELS,
+                   from_env=bool(padb_interface.normalise(os.environ.get(padb_interface.ENV))))
+
+
+@app.route("/api/interface-mode", methods=["POST"])
+def set_interface_mode():
+    """Save the interface mode ("both" | "padb_r" | "padbloader") in padb_config.json.  The page reloads to apply it."""
+    body = request.get_json(force=True) or {}
+    try:
+        mode = padb_interface.set_mode(body.get("mode"))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except OSError as exc:
+        return jsonify(error=f"could not write config: {exc}"), 500
+    note = ("The environment variable %s is set on this machine and takes precedence over what you saved." % padb_interface.ENV
+            if padb_interface.normalise(os.environ.get(padb_interface.ENV)) else "")
+    return jsonify(ok=True, mode=mode, note=note, config_path=str(padb_interface.padb_settings_path()))
 
 
 # A page of a padbloader job gets a small "Change x-axis / data setup" button when it is served by the web app. It is added
@@ -2964,6 +2997,13 @@ def execute_job():
             cfg = {}
         return {"run": 0, "assess": 2}.get(_job_kind(cfg), 1)   # extraction first, assessments after the plots
     paths = sorted(paths, key=_kind_rank)
+
+    # padbloader-only mode: extraction (Run) jobs are off, the same refusal as the other PADB-R operations.
+    if not dry_run and padb_interface.run_jobs_off(padb_interface.get_mode()):
+        runs = [Path(q).name for q in paths if _kind_rank(q) == 0]
+        if runs:
+            return jsonify(error="%s Extraction jobs cannot be run: %s" % (padb_interface.refused("/api/generate-job", "padbloader"), ", ".join(runs)),
+                           interface_mode="padbloader"), 403
 
     # No PADB-R.exe on this machine (R&D users often have none): extraction (Run) jobs cannot work, so say so now instead of queuing a job
     # that fails later. A dry run only prints the command and never starts PADB, so it stays allowed. Plot and assessment jobs never need it.
