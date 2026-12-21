@@ -29,7 +29,7 @@ import qa_selfcheck as S  # noqa: E402
 _PAGES = ["qa_truth", "qa_regressions", "qa_js_segments", "qa_stats_recompute", "qa_histogram", "qa_filters_pages", "qa_limits_inpage",
           "qa_filter_interchange", "qa_compress", "qa_parity", "qa_limits_views", "qa_jobs_table", "qa_curve_lines", "qa_audit_smoke"]
 _VIEWER = ["qa_viewer_export", "qa_viewer_guardbands", "qa_memory_budget", "qa_viewer", "qa_viewer_ui", "qa_viewer_parity", "qa_viewer_job", "qa_viewer_litebox", "qa_viewer_limits", "qa_core", "qa_limits", "qa_limits_views", "qa_viewer_scale"]
-_WEBAPP = ["qa_webapp", "qa_webapp_refdata", "qa_webapp_interface", "qa_webapp_chain", "qa_jobs_table", "qa_webapp_bands", "qa_websecurity", "qa_webapp_assess_tools"]
+_WEBAPP = ["qa_webapp", "qa_webapp_refdata", "qa_webapp_interface", "qa_webapp_audit", "qa_webapp_chain", "qa_jobs_table", "qa_webapp_bands", "qa_websecurity", "qa_webapp_assess_tools"]
 _LOADER = ["qa_loader_adapter", "qa_run_dates", "qa_loader_hz", "qa_loader_nox", "qa_loader_status", "qa_loader_xrank", "qa_first_contact", "qa_loader_setup", "qa_step_setup",
            "qa_site_compare", "qa_plausibility", "qa_bigdata", "qa_csv_to_parquet"]
 _ASSESS = ["qa_assess_stage0", "qa_assess_stage1", "qa_assess_stage2", "qa_assess_stage3", "qa_assess_stage4", "qa_assess_stage4b",
@@ -55,6 +55,8 @@ RULES: list[tuple[str, list[str]]] = [
     ("qa/qa_refdata.py", ["qa_refdata"]),
     ("padb_interface.py", ["qa_webapp_interface", "qa_webapp", "qa_webapp_chain", "qa_jobs_table", "qa_websecurity"]),
     ("qa/qa_webapp_interface.py", ["qa_webapp_interface"]),
+    ("qa/webapp_audit*.py", ["qa_webapp_audit", "qa_master_audit"]),
+    ("qa/qa_webapp_audit.py", ["qa_webapp_audit"]),
     ("padb_first_contact.py", _LOADER),
     ("qa/qa_first_contact.py", ["qa_first_contact"]),
     ("qa/known_good.py", ["qa_gate_tiers", "qa_refdata"]),
@@ -91,7 +93,7 @@ RULES: list[tuple[str, list[str]]] = [
     ("padb_run.py", ["qa_padb", "qa_regressions", "qa_webapp"]),
     ("padb_make_*.py", ["qa_padb", "qa_webapp", "qa_jobschema"]),
     ("padb_config.py", ["qa_padb", "qa_webapp", "qa_memory_budget"]),
-    ("padb_settings.py", ["qa_memory_budget", "qa_separation", "qa_bigdata"]),
+    ("padb_settings.py", ["qa_memory_budget", "qa_separation", "qa_bigdata", "qa_webapp_interface", "qa_refdata", "qa_webapp_refdata"]),
     ("padb_brand.py", ["qa_regressions"]),
 ]
 # Files that change no behaviour: nothing to run (the compile check still does).

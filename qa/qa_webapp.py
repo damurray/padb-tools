@@ -479,6 +479,20 @@ def test_delete_shared_results_dir():
     entry = (r.get_json().get("results") or [{}])[0]
     check("delete-job reports 'not found' for a missing path (no crash)",
           r.status_code == 200 and entry.get("error") == "not found", f"entry={entry}")
+    # only a *_job.json directly in the Data folder can be deleted: any other path is refused per entry and left alone
+    keep = _TMP.parent / "qa_webapp_keepme.txt"
+    keep.write_text("keep", encoding="utf-8")
+    inner = _TMP / "sub"
+    inner.mkdir(exist_ok=True)
+    (inner / "x_job.json").write_text("{}", encoding="utf-8")
+    pod = _TMP / "keep.pod"
+    pod.write_text("x", encoding="utf-8")
+    r = client.post("/api/delete-job", json={"paths": [str(keep), str(pod), str(inner / "x_job.json")]})
+    res = r.get_json().get("results") or []
+    check("delete-job refuses a file outside the Data folder, a non-job file, and a job file in a sub-folder (nothing removed)",
+          r.status_code == 200 and len(res) == 3 and all(e.get("ok") is False and "refused" in str(e.get("error")) for e in res)
+          and keep.exists() and pod.exists() and (inner / "x_job.json").exists(), f"res={res}")
+    keep.unlink()
 
 
 def test_no_padb():

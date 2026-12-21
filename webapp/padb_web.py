@@ -2927,6 +2927,12 @@ def delete_jobs():
     results = []
     for job_path in targets:
         entry = {"path": str(job_path), "ok": False, "deleted_results": False, "note": ""}
+        # Only a *_job.json directly in the Data folder may be deleted here (the same rule as the job editor): a request naming any other
+        # file is refused for that entry and nothing is removed.
+        if job_path.parent != DATA_DIR.resolve() or not job_path.name.endswith("_job.json"):
+            entry["error"] = "not a job file in the Data folder -- refused"
+            results.append(entry)
+            continue
         if not job_path.exists():
             entry["error"] = "not found"
             results.append(entry)

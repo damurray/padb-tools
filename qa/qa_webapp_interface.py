@@ -105,6 +105,29 @@ def unit():
     check("IM-UNIT a prefix does not over-match (generate-job vs generate-parquet-jobs; schedule vs schedules)",
           pi.source_of("/api/generate-job") == "padb_r" and pi.source_of("/api/generate-parquet-jobs") == "padbloader"
           and pi.source_of("/api/schedules") is None and pi.source_of("/api/sitesX") is None)
+    import padb_settings as ps
+    real, calls = os.replace, []
+
+    def flaky(a, b):
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError("locked")
+        return real(a, b)
+    src, dst = _TMP / "r_src.txt", _TMP / "r_dst.txt"
+    src.write_text("x", encoding="utf-8")
+    os.replace = flaky
+    try:
+        ps.replace_file(src, dst, tries=5, delay=0.001)
+        ok_retry = dst.exists() and len(calls) == 3
+        os.replace = lambda a, b: (_ for _ in ()).throw(PermissionError("always"))
+        try:
+            ps.replace_file(src, dst, tries=3, delay=0.001)
+            raised = False
+        except PermissionError:
+            raised = True
+    finally:
+        os.replace = real
+    check("IM-UNIT a save retries a transient Windows file lock, and still raises when the lock never clears", ok_retry and raised, (ok_retry, raised))
     check("IM-UNIT the reason names the switched-off source and the way back",
           "PADB-R.exe is switched off" in (pi.refused("/api/upload-pod", "padbloader") or "")
           and "interface mode" in (pi.refused("/api/upload-pod", "padbloader") or ""))

@@ -14,6 +14,10 @@ The gate and the audits need REAL data, and which datasets exist depends on whos
 
 `qa/qa_audit_smoke.py` runs the master audit's STATS, CROSS and BANDS passes on syn1 in the fast tier. It shares the audit's oracle, so mutating the oracle (+0.05) or the band rule (inclusive upper edge) in `master_audit.py` must fail it (both proven). The full audit stays on demand behind the GREEN-gate guard.
 
+## Web app audit (on demand, 2026-12-21)
+
+`py qa/webapp_audit.py` (`--list`, `--passes cases,modes,ui,inventory`): every route, request field and control of the web app, derived from the app itself, in a throwaway folder of synthetic data (PADB-R.exe never launched). Refuses unless a GREEN gate record matches this exact tree. Exit 0 clean, 1 findings, 2 refused, 3 no browser for the UI pass. Report under `qa/audit_reports/`. A new route, request field or control needs a case (`@covers(...)` in `webapp_audit_cases*.py`; a control is claimed by the browser pass actually driving it in `webapp_audit_ui_flows*.py`) or an entry in `WAIVED` with a reason. `qa/qa_webapp_audit.py` (fast tier) fails when a route or field has no case. The audit's own teeth were proven by breaking the app five ways (see CHANGELOG).
+
 ## Master audit (on demand, 2026-12-20)
 
 `py qa/master_audit.py` is the slow whole-surface consistency audit. It is **in no tier and never runs by itself**, and it **refuses to start unless the gate ledger holds a GREEN fast-tier or full self-check for this exact tree** (same fingerprint: edit anything after the gate and it refuses until the gate is re-run; there is no override). Run the gate, then the audit, without touching the tree in between. `--list` shows whether it is allowed.

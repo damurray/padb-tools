@@ -60,7 +60,7 @@ def save(entries: list[dict]) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
     tmp.write_text(json.dumps({"version": 1, "datasets": entries}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    padb_settings.replace_file(tmp, p)
     return p
 
 

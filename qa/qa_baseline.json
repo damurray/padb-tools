@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 171,
+      "passed": 178,
       "failed": 0
     },
     "qa_padb": {
@@ -21,7 +21,11 @@
       "failed": 0
     },
     "qa_webapp_interface": {
-      "passed": 59,
+      "passed": 60,
+      "failed": 0
+    },
+    "qa_webapp_audit": {
+      "passed": 17,
       "failed": 0
     },
     "qa_first_contact": {
@@ -97,7 +101,7 @@
       "failed": 0
     },
     "qa_webapp": {
-      "passed": 145,
+      "passed": 146,
       "failed": 0
     },
     "qa_regressions": {
@@ -349,7 +353,7 @@
       "failed": 0
     },
     "qa_audit_smoke": {
-      "passed": 5,
+      "passed": 6,
       "failed": 0
     },
     "qa_webapp_refdata": {

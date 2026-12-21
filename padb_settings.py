@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 PADB_DIR = Path.home() / "OneDrive - Keysight Technologies" / "Documents" / "Padb"
@@ -24,6 +25,19 @@ def read_value(key: str, default=None):
         return d.get(key, default) if isinstance(d, dict) else default
     except (OSError, ValueError):
         return default
+
+
+def replace_file(tmp, dst, tries: int = 8, delay: float = 0.06) -> None:
+    """os.replace(tmp, dst), retried briefly when Windows refuses it (PermissionError: a virus scanner, the search indexer or OneDrive holds
+    the freshly written file for a moment).  The last failure is raised, never swallowed.  Same rule as the web app's job editor."""
+    for i in range(tries):
+        try:
+            os.replace(tmp, dst)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(delay * (i + 1))
 
 
 def write_value(key: str, value) -> Path:
@@ -42,5 +56,5 @@ def write_value(key: str, value) -> Path:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=4, ensure_ascii=False)
         f.write("\n")
-    os.replace(tmp, CONFIG_PATH)
+    replace_file(tmp, CONFIG_PATH)
     return CONFIG_PATH
