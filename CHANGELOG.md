@@ -1,5 +1,13 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-20 (v4.1) - Reference-data registry, audit smoke subset
+
+- New `padb_refdata.py` (analysis layer): a per-user registry (`padb_reference_data.json` beside `padb_config.json`) of the REAL datasets the Bulleit gate and the master audit compare against, with `facts()` (rows, serials, temperatures, limits, DUTs per cell, and what the set CANNOT prove, e.g. one DUT per cell cannot verify std/quartiles), `score()`/`recommend()`/`discover()` (rank candidates by how much of the audit they exercise). With no registry nothing changes: `known_good.json` and the built-in Harmonics path are used as before.
+- `qa/known_good.py` reads registry entries with role `gate` (a job in the Data folder by name, others by path); `qa/master_audit.py` reads role `audit` entries (any registered name works in `--datasets`; the default is syn1, syn2 and every usable registered set).
+- Web app: **Reference data** panel (register / remove / Suggest, facts and limits-of-proof per entry) over `GET/POST /api/refdata`, `/api/refdata/facts`, `/api/refdata/discover`, `DELETE /api/refdata/<name>`; a file must exist to be registered.
+- New `qa/qa_audit_smoke.py` (fast tier): the master audit's STATS, CROSS and BANDS passes on the small synthetic set (54 checks), using the audit's own oracle; fails if too few checks ran. Mutation proofs: oracle +0.05 and an inclusive band rule both fail it.
+- QA: `qa_refdata` (31), `qa_webapp_refdata` (25, API + real browser), `qa_audit_smoke` (5). A first version of `facts()` counted DUTs per raw Group (which carries the Serial Number key) and reported one DUT per cell on a 5-DUT set: caught by its own test, fixed with `cell_group`.
+
 ## 2026-12-20 (v4.1) - Master audit (on demand, gate-guarded)
 
 - New `qa/master_audit.py`: slow whole-surface audit (stats vs an independent recomputation, cross-view agreement, band edges, every control exercised with exact point-count oracles on the scatter page) on two synthetic sets and the real Harmonics Env_Dataset2. In no tier; **refuses to run unless the gate ledger has a GREEN record for this exact tree**. Reports to `qa/audit_reports/` (ignored). `qa_master_audit` (11) pins the refusal rules and the audit's own measuring sticks. See `qa/QA_GUIDE.md`.

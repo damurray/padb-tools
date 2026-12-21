@@ -1,5 +1,11 @@
 # PADB Tools — QA Guide
 
+## Reference data and the audit smoke subset (2026-12-20)
+
+The gate and the audits need REAL data, and which datasets exist depends on whose machine it is. Each user registers theirs: `padb_reference_data.json` beside `padb_config.json`, edited in the web app's **Reference data** panel (or `padb_refdata.add`). Roles: `gate` (a job or a padbloader parquet, compared byte for byte by `known_good.py`) and `audit` (a job or PADB-style CSV the master audit builds pages from). No registry = the built-in lists and Harmonics path, unchanged. `facts()` states what a set cannot prove (one DUT per cell cannot verify std/quartiles; one temperature leaves the aggregate views untested; no limits leaves pass/fail untested); Suggest ranks unregistered datasets by how much of the audit they exercise.
+
+`qa/qa_audit_smoke.py` runs the master audit's STATS, CROSS and BANDS passes on syn1 in the fast tier. It shares the audit's oracle, so mutating the oracle (+0.05) or the band rule (inclusive upper edge) in `master_audit.py` must fail it (both proven). The full audit stays on demand behind the GREEN-gate guard.
+
 ## Master audit (on demand, 2026-12-20)
 
 `py qa/master_audit.py` is the slow whole-surface consistency audit. It is **in no tier and never runs by itself**, and it **refuses to start unless the gate ledger holds a GREEN fast-tier or full self-check for this exact tree** (same fingerprint: edit anything after the gate and it refuses until the gate is re-run; there is no override). Run the gate, then the audit, without touching the tree in between. `--list` shows whether it is allowed.

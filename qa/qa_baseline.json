@@ -335,6 +335,18 @@
     "qa_palette": {
       "passed": 14,
       "failed": 0
+    },
+    "qa_refdata": {
+      "passed": 31,
+      "failed": 0
+    },
+    "qa_audit_smoke": {
+      "passed": 5,
+      "failed": 0
+    },
+    "qa_webapp_refdata": {
+      "passed": 25,
+      "failed": 0
     }
   }
 }

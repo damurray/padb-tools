@@ -56,6 +56,39 @@ COUNT = {"checks": 0}
 
 
 # ----------------------------------------------------------------------------------------------------- guard
+def registered_sources() -> dict[str, Path]:
+    """Real data sets the user registered for the audit (padb_refdata, role 'audit'): name -> a CSV or PADB-style parquet.
+    An entry whose file is missing or is not a PADB-style table is left out and said so by `registered_problems`."""
+    sys.path.insert(0, str(HERE))
+    import padb_refdata
+    out = {}
+    for e in padb_refdata.audit_entries():
+        f = padb_refdata.facts(e)
+        dp = f.get("data_path") or f.get("resolved_path")
+        if f.get("exists") and not f.get("problems") and f.get("format") == "padb-style" and dp:
+            out[e["name"]] = Path(dp)
+    return out
+
+
+def registered_problems() -> list[str]:
+    sys.path.insert(0, str(HERE))
+    import padb_refdata
+    msgs = []
+    for e in padb_refdata.audit_entries():
+        f = padb_refdata.facts(e)
+        if f.get("problems") or f.get("format") != "padb-style":
+            msgs.append("%s: %s" % (e["name"], "; ".join(f.get("problems") or ["not a PADB-style table (convert a padbloader file to a job first)"])))
+    return msgs
+
+
+def default_datasets() -> str:
+    """syn1, syn2 and every registered real set; with none registered, the built-in Harmonics path when it exists."""
+    names = list(registered_sources())
+    if not names and HARM_CSV.exists():
+        names = ["harm"]
+    return ",".join(["syn1", "syn2"] + names)
+
+
 def guard() -> tuple[bool, str]:
     """(allowed, why).  Allowed only when a GREEN gate record has THIS tree's fingerprint."""
     fp = gate_ledger.fingerprint()
@@ -516,10 +549,12 @@ def report(started, ds_done, guard_msg, passes):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
-    ap.add_argument("--datasets", default="syn1,syn2,harm")
+    ap.add_argument("--datasets", default=None, help="comma list: syn1, syn2, harm (built-in path) or any registered name (default: all available)")
     ap.add_argument("--passes", default="stats,cross,bands,controls")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args(argv)
+    if not a.datasets:
+        a.datasets = default_datasets()
     ok, why = guard()
     print("master_audit: " + ("ALLOWED -- " if ok else "REFUSED -- ") + why)
     if a.list:
@@ -537,6 +572,9 @@ def main(argv=None) -> int:
     started = time.time()
     done = []
     views = ["scatter", "boxplot", "stat_summary", "summary"]
+    reg = registered_sources()
+    for msg in registered_problems():
+        info("setup", "registry", "-", "registered data set not usable", msg)
     try:
         for ds in [d for d in a.datasets.split(",") if d]:
             print("\n== data set %s ==" % ds)
@@ -549,12 +587,15 @@ def main(argv=None) -> int:
             elif ds == "syn2":
                 src = make_syn2(d)
                 bands = d / "padb_viewer_bands.json"
+            elif ds in reg:
+                src = reg[ds]
             elif ds == "harm":
                 if not HARM_CSV.exists():
                     info("setup", ds, "-", "skipped", "real Harmonics CSV not found at %s" % HARM_CSV)
                     continue
                 src = HARM_CSV
             else:
+                info("setup", ds, "-", "skipped", "no such data set (not syn1/syn2/harm and not in the reference registry)")
                 continue
             pages = build_pages(src, d / "pages", views)
             if not pages:

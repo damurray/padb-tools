@@ -59,6 +59,27 @@
         <span id="memMsg"></span>
       </div>
     </details>
+    <details id="refdataPanel" class="panel">
+      <summary title="The REAL datasets the Bulleit gate and the audits compare against, so they use YOUR data and not paths from someone else's machine. Nothing registered = the gate and audits run on their built-in lists / synthetic data only."><strong>Reference data</strong> <span id="refSummary" class="muted"></span></summary>
+      <div id="refNone" class="muted hidden" style="margin:6px 0">No reference data registered on this machine. The gate and the audits then use only their built-in lists and synthetic data, and say so. Press <em>Suggest</em> to see which of your datasets would exercise the audit best.</div>
+      <table id="refTable" class="hidden" style="font-size:12px;margin:6px 0">
+        <thead><tr><th title="Name used by the gate and the audit">Name</th><th title="job = a plot job in the Data folder; parquet = a padbloader file; csv = a PADB-style CSV">Kind</th><th>Family</th><th title="gate = compared byte for byte old vs new code; audit = built into pages and checked against an independent recomputation">Used for</th><th title="What the file is and what it can and cannot prove">Facts</th><th></th></tr></thead>
+        <tbody id="refBody"></tbody>
+      </table>
+      <div class="toolbar" style="flex-wrap:wrap;gap:6px">
+        <input type="text" id="refName" placeholder="name" style="width:110px" title="1-48 letters, digits, _ . -">
+        <select id="refKind" title="job: a *_v2_job.json in the Data folder (a bare file name is looked up there). parquet: a padbloader file (gate only). csv: a PADB-style CSV (audit only).">
+          <option value="job">job</option><option value="parquet">parquet</option><option value="csv">csv</option></select>
+        <input type="text" id="refPath" placeholder="file name in the Data folder, or a full path" style="width:300px">
+        <input type="text" id="refFamily" placeholder="family (e.g. Bulleit harmonics)" style="width:180px">
+        <label title="Compare pages / conversions byte for byte old vs new code (jobs and parquets)"><input type="checkbox" id="refGate" checked> gate</label>
+        <label title="Use in the master audit and its smoke subset (jobs and CSVs)"><input type="checkbox" id="refAudit" checked> audit</label>
+        <button type="button" id="refAdd" title="Register this dataset. The file must exist.">Register</button>
+        <button type="button" id="refSuggest" title="Look in the Data and Downloads folders for datasets not registered yet and rank them by how much of the audit they exercise (DUTs per cell, temperatures, limits). Opens files, so it can take a moment.">Suggest</button>
+        <span id="refMsg"></span>
+      </div>
+      <div id="refSuggestions"></div>
+    </details>
     <div id="uploadResult" class="panel hidden">
       <h3 id="uploadPodName"></h3>
       <table id="analyticsTable" title="Every Type=80/60/90 analytic found in the pod -- only Type=80 (Scatter) and Type=60 (Environmental) have usable CSV loaders in this tool.">

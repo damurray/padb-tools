@@ -29,6 +29,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 CFG = json.load(open(Path(__file__).resolve().parent / "known_good.json", encoding="utf-8"))
+sys.path.insert(0, str(HERE))
+import padb_refdata  # noqa: E402  (the per-user reference registry; with none registered CFG is unchanged)
+CFG, REGISTRY_NOTES = padb_refdata.gate_overrides(CFG)
+for _n in REGISTRY_NOTES:
+    print("known_good: " + _n)
+
+
+def _lab(name):
+    """A job may be given by absolute path (registry): file-name-safe label for caches and temp folders."""
+    return Path(name).name
 PY = sys.executable
 
 
@@ -117,17 +127,17 @@ def pages(old_tree, new_tree, tmp, commit=None, use_cache=True, only=None):
         t0 = time.time()
         cf = None
         if use_cache and commit:
-            cf = CACHE / commit / (name[:60] + "_" + _cache_key(name) + ".json")
+            cf = CACHE / commit / (_lab(name)[:60] + "_" + _cache_key(name) + ".json")
         cached = json.load(open(cf, encoding="utf-8")) if (cf and cf.exists()) else None
         if cached:
             a1, a2, e1 = cached["a1"], cached["a2"], ""
         else:
-            a1, e1 = _build_page_set(old_tree, name, tmp / ("o1_" + name[:30]))
-            a2, e2 = _build_page_set(old_tree, name, tmp / ("o2_" + name[:30]))
+            a1, e1 = _build_page_set(old_tree, name, tmp / ("o1_" + _lab(name)[:30]))
+            a2, e2 = _build_page_set(old_tree, name, tmp / ("o2_" + _lab(name)[:30]))
             if cf and a1 is not None:
                 cf.parent.mkdir(parents=True, exist_ok=True)
                 json.dump({"a1": a1, "a2": a2}, open(cf, "w", encoding="utf-8"))
-        b, e3 = _build_page_set(new_tree, name, tmp / ("n_" + name[:30]))
+        b, e3 = _build_page_set(new_tree, name, tmp / ("n_" + _lab(name)[:30]))
         if a1 is None or b is None:
             rows.append((name, "ERROR", (e1 or e3)[-160:])); continue
         nondet = [k for k in a1 if a2 is None or a1.get(k) != a2.get(k)]

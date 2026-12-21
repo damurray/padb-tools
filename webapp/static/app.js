@@ -1882,6 +1882,81 @@ document.getElementById("memSave").addEventListener("click", () => {
 document.getElementById("memAuto").addEventListener("click", () => saveMemoryBudget(null));
 loadMemoryBudget();
 
+// Reference data (padb_refdata): the real datasets the gate and the audits compare against, registered per user.
+function _refEsc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function _refFactsText(f) {
+  if (!f) return "";
+  if (!f.exists) return "<span class='err'>" + _refEsc((f.problems || ["not found"])[0]) + "</span>";
+  if (f.problems && f.problems.length) return "<span class='err'>" + _refEsc(f.problems[0]) + "</span>";
+  const bits = [f.rows + " rows" + (f.sampled ? " (sampled)" : ""), f.serials + " serials", f.temps + " temp" + (f.temps === 1 ? "" : "s"),
+    f.has_limits ? "limits" : "no limits", "median " + f.median_duts_per_cell + " DUT/cell"];
+  return _refEsc(bits.join(", ")) + (f.limits_of_proof && f.limits_of_proof.length
+    ? "<br><span class='muted'>Cannot prove: " + f.limits_of_proof.map(_refEsc).join("; ") + "</span>" : "");
+}
+async function loadRefdata() {
+  try {
+    const d = await (await fetch("/api/refdata")).json();
+    const none = document.getElementById("refNone"), tbl = document.getElementById("refTable"), body = document.getElementById("refBody");
+    document.getElementById("refSummary").textContent = d.problem ? "- registry unreadable: " + d.problem
+      : (d.entries.length ? "- " + d.entries.length + " registered" : "- none registered");
+    none.classList.toggle("hidden", d.entries.length > 0);
+    tbl.classList.toggle("hidden", d.entries.length === 0);
+    body.innerHTML = "";
+    for (const e of d.entries) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = "<td>" + _refEsc(e.name) + "</td><td>" + _refEsc(e.kind) + "</td><td>" + _refEsc(e.family) + "</td><td>" +
+        _refEsc((e.roles || []).join(", ")) + "</td><td class='reffacts'>checking...</td><td><button type='button' class='refdel' title='Remove from the registry (the file itself is not touched)'>Remove</button></td>";
+      body.appendChild(tr);
+      tr.querySelector(".refdel").addEventListener("click", async () => {
+        await fetch("/api/refdata/" + encodeURIComponent(e.name), { method: "DELETE" });
+        loadRefdata();
+      });
+      fetch("/api/refdata/facts?name=" + encodeURIComponent(e.name)).then(r => r.json()).then(j => {
+        tr.querySelector(".reffacts").innerHTML = j.facts ? _refFactsText(j.facts) : _refEsc(j.error || "");
+      }).catch(() => { tr.querySelector(".reffacts").textContent = "could not read the file"; });
+    }
+  } catch (e) { /* the panel stays as it was */ }
+}
+async function addRefdata() {
+  const msg = document.getElementById("refMsg");
+  const roles = [];
+  if (document.getElementById("refGate").checked) roles.push("gate");
+  if (document.getElementById("refAudit").checked) roles.push("audit");
+  const body = { name: document.getElementById("refName").value.trim(), kind: document.getElementById("refKind").value,
+    path: document.getElementById("refPath").value.trim(), family: document.getElementById("refFamily").value.trim(), roles };
+  const res = await fetch("/api/refdata", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await res.json();
+  if (!res.ok) { msg.className = "err"; msg.textContent = d.error || ("Failed (" + res.status + ")"); return; }
+  msg.className = ""; msg.textContent = "Registered " + body.name + ".";
+  loadRefdata();
+}
+async function suggestRefdata() {
+  const box = document.getElementById("refSuggestions"), msg = document.getElementById("refMsg");
+  box.textContent = "Looking at your datasets..."; msg.textContent = "";
+  try {
+    const d = await (await fetch("/api/refdata/discover")).json();
+    if (!d.candidates.length) { box.textContent = "Nothing new found in the Data or Downloads folders."; return; }
+    box.innerHTML = "<table style='font-size:12px'><thead><tr><th>Score</th><th>Candidate</th><th>Why</th><th></th></tr></thead><tbody></tbody></table>";
+    const tb = box.querySelector("tbody");
+    for (const c of d.candidates.slice(0, 15)) {
+      const tr = document.createElement("tr");
+      const lim = (c.facts && c.facts.limits_of_proof && c.facts.limits_of_proof.length) ? "<br><span class='muted'>Cannot prove: " + c.facts.limits_of_proof.map(_refEsc).join("; ") + "</span>" : "";
+      tr.innerHTML = "<td>" + c.score + "</td><td>" + _refEsc(c.kind) + ": " + _refEsc(c.path) + "</td><td>" + _refEsc((c.reasons || []).join("; ")) + lim +
+        "</td><td><button type='button' class='refuse' title='Fill the form above with this candidate'>Use</button></td>";
+      tr.querySelector(".refuse").addEventListener("click", () => {
+        document.getElementById("refName").value = c.name; document.getElementById("refKind").value = c.kind;
+        document.getElementById("refPath").value = c.path;
+        document.getElementById("refGate").checked = c.roles.indexOf("gate") >= 0;
+        document.getElementById("refAudit").checked = c.roles.indexOf("audit") >= 0 && c.kind !== "parquet";
+      });
+      tb.appendChild(tr);
+    }
+  } catch (e) { box.textContent = "Could not look for datasets."; }
+}
+document.getElementById("refAdd").addEventListener("click", addRefdata);
+document.getElementById("refSuggest").addEventListener("click", suggestRefdata);
+loadRefdata();
+
 // Real report (2026-08-28): a page refresh loses the Running Jobs panel
 // entirely, even though the job itself is still running server-side --
 // startPolling() was only ever called right after THIS tab's own

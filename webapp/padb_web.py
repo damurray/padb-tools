@@ -1646,6 +1646,70 @@ def set_config():
 
 
 # ---------------------------------------------------------------------------
+# Reference data -- the per-user registry of REAL datasets the gate (qa/known_good.py) and the audits compare against
+# (padb_refdata).  Config-only: nothing here reads or writes job results.  GET is cheap (no file is opened); facts and discovery open files,
+# so they are separate calls.  A file must exist to be registered (a typo is caught now, not at the next gate run).
+# ---------------------------------------------------------------------------
+
+def _refdata_dirs() -> list:
+    return [DATA_DIR, Path.home() / "Downloads"]
+
+
+@app.route("/api/refdata")
+def refdata_list():
+    import padb_refdata
+    ents, problem = padb_refdata.load()
+    return jsonify(entries=ents, registry_path=str(padb_refdata.registry_path()), problem=problem,
+                   roles=list(padb_refdata.ROLES), kinds=list(padb_refdata.KINDS))
+
+
+@app.route("/api/refdata/facts")
+def refdata_facts():
+    import padb_refdata
+    name = request.args.get("name", "")
+    for e in padb_refdata.load()[0]:
+        if e.get("name") == name:
+            f = padb_refdata.facts(e)
+            sc, why = padb_refdata.score(f)
+            return jsonify(name=name, facts=f, score=sc, reasons=why)
+    return jsonify(error="no registered dataset named %r" % name), 404
+
+
+@app.route("/api/refdata/discover")
+def refdata_discover():
+    """Candidates on disk that are not registered, best first: plot jobs in the Data folder and parquets in the Data and Downloads folders."""
+    import padb_refdata
+    return jsonify(candidates=padb_refdata.discover(_refdata_dirs()))
+
+
+@app.route("/api/refdata", methods=["POST"])
+def refdata_add():
+    import padb_refdata
+    body = request.get_json(silent=True) or {}
+    e = {"name": str(body.get("name", "")).strip(), "kind": body.get("kind"), "path": str(body.get("path", "")).strip(),
+         "family": str(body.get("family", "") or "").strip(), "roles": body.get("roles") or [], "note": str(body.get("note", "") or "")}
+    why = padb_refdata.check_entry(e)
+    if why:
+        return jsonify(error=why), 400
+    if not padb_refdata.resolve_path(e).exists():
+        return jsonify(error="file not found: %s" % padb_refdata.resolve_path(e)), 400
+    ok, why = padb_refdata.add(e)
+    if not ok:
+        return jsonify(error=why), 409
+    f = padb_refdata.facts(e)
+    sc, reasons = padb_refdata.score(f)
+    return jsonify(ok=True, entry=e, facts=f, score=sc, reasons=reasons)
+
+
+@app.route("/api/refdata/<name>", methods=["DELETE"])
+def refdata_remove(name):
+    import padb_refdata
+    if not padb_refdata.remove(name):
+        return jsonify(error="no registered dataset named %r" % name), 404
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------------------
 # Compare mode -- pair two already-extracted CSVs (e.g. two sites' own runs
 # of conceptually the same test) into a compare_csv V2 job (see padb_v2.py /
 # CLAUDE.md "Cross-site comparison"). Every CSV a user could pick from was
