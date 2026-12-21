@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-20 (v4.1) - First-contact report; centre-plus-offset axis rule (padbloader adapter)
+
+- New `padb_first_contact.py`: every guess the adapter makes on a file it has not seen (swept x, outer loop, main result, limits, rows with no x, several devices under one title) is recorded with how it was decided (`rule` / `guess` / `user` / `default`), the evidence, what was passed over and a flag, and written as a sidecar `<job>_first_contact.json` beside each job. `py padb_first_contact.py <sidecar or folder>` prints it. The job file and the pages are untouched (the sidecar is a new file).
+- New axis rule, by arithmetic not names: when one numeric column equals the sum of two others on EVERY row that has all three (IF flatness: Frequency = Center Frequency + Offset), the offset (the part whose values straddle zero, >= 3 values) is the swept x (inner loop), the centre is the outer loop (`step_default`), and the summed column and any copy of the centre (a reference frequency) leave Group. An explicit `x_col` / saved data setup always wins. It does not fire on phase noise (constant carrier, one-sided offsets), harmonics (a product) or a sum that is wrong on any row.
+- On the real UXA file (19,438 rows): x = offset (27 values) instead of Frequency (485 values, which had forced the scatter+summary-only wide-sweep views); the 6 rows with no frequency and the 3 devices under one title are flagged.
+- Same decisions on the in-memory and streaming paths (DuckDB twin of the sum test). `qa_first_contact` (30): detector units, rule, explicit x_col, guards, stream parity, report contents; six mutations each fail it.
+
 ## 2026-12-20 (v4.1) - Reference-data registry, audit smoke subset
 
 - New `padb_refdata.py` (analysis layer): a per-user registry (`padb_reference_data.json` beside `padb_config.json`) of the REAL datasets the Bulleit gate and the master audit compare against, with `facts()` (rows, serials, temperatures, limits, DUTs per cell, and what the set CANNOT prove, e.g. one DUT per cell cannot verify std/quartiles), `score()`/`recommend()`/`discover()` (rank candidates by how much of the audit they exercise). With no registry nothing changes: `known_good.json` and the built-in Harmonics path are used as before.

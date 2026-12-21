@@ -352,7 +352,37 @@ def _primitives_from_df(g, df_all, x_col):
     P["limit_nonnull"] = {c: int(g[c].notna().sum()) for c, _d in CARRY_COLS if c in cols}
     P["order"] = {c: e["rate"] for c, e in order_evidence(
         g, [c for c in P["c_stats"] if P["c_stats"][c][1] > 1 and not SETTINGS_REF_RE.search(str(c))][:ORDER_MAX_COLS]).items()}
+    P["n_devices"] = int(g["device"].nunique()) if "device" in cols else 1
+    P["centre_offset"] = _centre_offset_df(g, P["x_cand"])
     return P
+
+
+def _centre_offset_df(g, cand):
+    """The centre-plus-offset structure of the group (padb_first_contact.detect_centre_offset) on an in-memory frame."""
+    import numpy as np
+    import padb_first_contact as fc
+    num = {}
+
+    def col(c):
+        if c not in num:
+            num[c] = pd.to_numeric(g[c], errors="coerce").to_numpy(dtype=float)
+        return num[c]
+
+    def match(t, a, b):
+        T, A, B = col(t), col(a), col(b)
+        ok = ~(np.isnan(T) | np.isnan(A) | np.isnan(B))
+        n = int(ok.sum())
+        if not n:
+            return 0, 0, 0.0, 0.0, 0.0, 0.0
+        T, A, B = T[ok], A[ok], B[ok]
+        nm = int((np.abs(T - (A + B)) <= 1e-6 * np.maximum(1.0, np.abs(T))).sum())
+        return n, nm, float(A.min()), float(A.max()), float(B.min()), float(B.max())
+
+    def same(a, b):
+        A, B = col(a), col(b)
+        ok = ~(np.isnan(A) | np.isnan(B))
+        return bool(ok.any()) and bool((np.isnan(A) == np.isnan(B)).all()) and bool((A[ok] == B[ok]).all())
+    return fc.detect_centre_offset(cand, match, same)
 
 
 SETUP_FILE = "padbloader_setup.json"
@@ -427,6 +457,11 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log, setu
     units = P["units_first"] if P["units_first"] is not None else _units_from_label(algo)
     F["units"] = "" if multi else units
     xc = pick_x_name(P["columns"], P["x_distinct"], x_col, P.get("x_cand"))
+    xc_named = xc                                       # what the name / ranking rules chose, for the first-contact report
+    co = None if x_col else P.get("centre_offset")      # an explicit x_col / saved setup always wins over the rule
+    F["centre_offset"] = co
+    if co and xc != co["offset"]:
+        xc = co["offset"]                               # inner loop = x; the centre (outer loop) becomes the step condition
     if xc not in P["columns"]:
         # a test with NO swept x (a sensor reading, a time, a slope): the file has no x column at all. There is nothing to
         # plot against, so the output carries no x column and the job goes to the histogram view (n_x == 0).
@@ -460,6 +495,10 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log, setu
     for c in P["columns"]:
         if not c.startswith("c_") or c == xc or P["c_stats"].get(c, (0, 0))[0] == 0:
             continue
+        if co and (c == co["total"] or c in co["redundant"]):
+            log("  note: %s left out of Group (%s)" % (c, "centre + offset, derived from the two axes" if c == co["total"]
+                                                        else "equal to the centre frequency on every row"))
+            continue
         if SETTINGS_REF_RE.search(lab.get(c, c)):
             log("  note: %s dropped from Group (a reference to a settings object, not a setting value)" % c)
             continue
@@ -479,6 +518,10 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log, setu
     else:
         F["n_steps"], F["bad_steps"], F["has_step"] = 1, [], False
     F["step_default"] = _outer_loop_key(P.get("order"), F["keys"], xc)
+    if co:
+        _cl = dict(F["keys"]).get(co["centre"])
+        if _cl:
+            F["step_default"] = _cl                     # the structure says the centre is the outer loop, whatever the order evidence
     F["limit_cols"] = [(src, dst) for src, dst in CARRY_COLS if P["limit_nonnull"].get(src, 0) > 0]
     F["has_lim"] = any(s in LIMIT_SRC for s, _d in F["limit_cols"])           # "has limits" means the TEST limit, not spec / uncertainty
     F["has_unc"] = any(s.startswith("uncert") for s, _d in F["limit_cols"])
@@ -487,7 +530,10 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log, setu
         win, ranked = rank_x(P.get("x_cand"))
         std = xc in ("c_frequency_offset", "c_frequency") or _X_ALT_RE.match(xc) or _X_OFFS_RE.match(xc)
         others = [(c, d) for c, d in ranked if c != xc]
-        if std and others:
+        if co:
+            log("  note: swept x = %s (%d values) by the centre + offset rule: %s = %s + %s on every row; %s is the outer loop"
+                % (xc, F["n_x"], co["total"], co["centre"], co["offset"], co["centre"]))
+        elif std and others:
             log("  note: swept x = %s (%d values); other varying columns: %s" % (
                 xc, F["n_x"], ", ".join("%s (%d)" % t for t in others[:5])))
         elif not std:
@@ -501,7 +547,59 @@ def _facts_from_primitives(P, algo, combine_results, x_col, lab, unit, log, setu
             F["warnings"].append(w_)
             log("  WARNING: " + w_)
     F["wide"] = F["n_x"] > WIDE_X
+    _first_contact_decisions(F, P, xc, xc_named, x_col, setup, lab)
     return F
+
+
+def _first_contact_decisions(F, P, xc, xc_named, x_col, setup, lab):
+    """Record what was decided and how (padb_first_contact); changes nothing."""
+    import padb_first_contact as fc
+    L = lambda c: lab.get(c, c)
+    co = F.get("centre_offset")
+    cand = sorted(((c, d) for c, d in (P.get("x_cand") or {}).items() if c != xc), key=lambda t: (-t[1], t[0]))
+    alts = ["%s (%d values)" % (L(c), d) for c, d in cand[:5]]
+    if xc is None:
+        fc.record(F, "Swept x axis", "none (histogram of the values)", fc.HOW_DEFAULT,
+                  "no numeric column varies enough to be an axis", alts, flag=bool(alts))
+    elif x_col:
+        fc.record(F, "Swept x axis", L(xc), fc.HOW_USER, "x_col given%s" % (" (saved data setup)" if (setup or {}).get("x_col") else ""), alts)
+    elif co:
+        fc.record(F, "Swept x axis", "%s (%d values)" % (L(xc), F["n_x"]), fc.HOW_RULE,
+                  "%s = %s + %s on every one of %d rows; the offset runs %g..%g, so it is the inner loop and the centre (%d values) the outer"
+                  % (L(co["total"]), L(co["centre"]), L(co["offset"]), co["n"], co["offset_range"][0], co["offset_range"][1], co["n_centre"]),
+                  ["%s (%d values; would have been chosen by name)" % (L(xc_named), P["x_distinct"].get(xc_named, 0))]
+                  if xc_named != xc else [], flag=xc_named != xc)
+    else:
+        fc.record(F, "Swept x axis", "%s (%d values)" % (L(xc), F["n_x"]),
+                  fc.HOW_DEFAULT if xc in ("c_frequency_offset", "c_frequency") or _X_ALT_RE.match(xc) or _X_OFFS_RE.match(xc) else fc.HOW_GUESS,
+                  "chosen by column name, else by how many distinct values it takes", alts,
+                  flag=bool(alts) and rank_x(P.get("x_cand"))[0] is None)
+    if co:
+        fc.record(F, "Outer loop (Step by condition)", L(co["centre"]), fc.HOW_RULE,
+                  "the centre of the centre + offset structure", [])
+        if co["redundant"]:
+            fc.record(F, "Columns equal to an axis", ", ".join(L(c) for c in co["redundant"]), fc.HOW_RULE,
+                      "identical to the centre (or offset) on every row; left out of Group", [])
+        fc.record(F, "Derived column", L(co["total"]), fc.HOW_RULE, "centre + offset; left out of Group (it would repeat the two axes)", [])
+    elif F.get("step_default"):
+        fc.record(F, "Outer loop (Step by condition)", F["step_default"], fc.HOW_GUESS,
+                  "changes rarely between consecutive measurements while another condition changes at almost every step", [])
+    if F.get("multi"):
+        fc.record(F, "Main result", F["result_default"], fc.HOW_GUESS,
+                  "%d results in the file; the one named in the algorithm, else the most rows" % len(F["dat_units"]),
+                  [F["rlabel"][d] for d in F["dat_units"] if F["rlabel"][d] != F["result_default"]],
+                  flag=True)
+    if F.get("has_lim"):
+        fc.record(F, "Limits", "carried from the file (limit columns)", fc.HOW_DEFAULT, "", [])
+    else:
+        fc.record(F, "Limits", "none in the file", fc.HOW_DEFAULT, "the spec direction is chosen on the page", [])
+    nn = (P.get("c_stats") or {}).get(xc, (P["n_rows"], 0))[0] if xc else P["n_rows"]
+    if xc and P["n_rows"] > nn:
+        fc.record(F, "Rows with no x value", "%d of %d" % (P["n_rows"] - nn, P["n_rows"]), fc.HOW_GUESS,
+                  "they stay in the data with no x, so they are not on the plots", [], flag=True)
+    if P.get("n_devices", 1) > 1:
+        fc.record(F, "Several devices in one test", "%d devices; the job is titled after the first (%s)" % (P["n_devices"], F["device0"]),
+                  fc.HOW_GUESS, "one job per algorithm, not per device", [], flag=True)
 
 
 def _build_output(g, F, use_runtime):
@@ -793,6 +891,8 @@ def _write_job(F, algo, slug, jp, stem, lab, publish_to, views, fmt, data_path, 
         job["publish_to"] = publish_to.replace("{algo}", slug)
     with open(jp, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(job, fh, indent=2)
+    import padb_first_contact
+    padb_first_contact.write(F, algo, jp, job.get("views"))      # a sidecar beside the job; never touches the job or the pages
     return {"algorithm": algo, "status": "ok", "rows": n_out_rows,
             "serials": F["n_serials"], "limits": F["has_lim"],
             "data_path": data_path, "job_path": jp, "wide": wide,

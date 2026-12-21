@@ -76,6 +76,15 @@ def wait(job_id, timeout=8.0):
     return {"status": "timeout"}
 
 
+def _post_wait(path, tool, **options):
+    """Post one tool run and let it finish before the next (the page runs one job at a time, so a post made while the
+    previous one is still queued is refused; on a loaded gate the default wait is not enough)."""
+    r = post(path, tool, **options)
+    if r.status_code == 200:
+        wait(list(padb_web._jobs)[-1], timeout=60.0)
+    return r.status_code
+
+
 def post(path, tool, **options):
     return client.post("/api/assess-tool", json={"path": str(path), "tool": tool, "options": options})
 
@@ -241,7 +250,8 @@ def main():
           all(post(job, "rollup", confidence=c).status_code == 200 for c in ("0.5", "0.999")))
     wait(list(padb_web._jobs)[-1])
     check("N11c pretest min_fail 1 and sensitivity target 0.001 / 0.999 are accepted (the open ends are exclusive, not tighter)",
-          post(job, "pretest", min_fail="1").status_code == 200 and post(job, "sensitivity", target_yield="0.001").status_code == 200 and post(job, "sensitivity", target_yield="0.999").status_code == 200)
+          _post_wait(job, "pretest", min_fail="1") == 200 and _post_wait(job, "sensitivity", target_yield="0.001") == 200
+          and _post_wait(job, "sensitivity", target_yield="0.999") == 200)
     wait(list(padb_web._jobs)[-1])
     for bad_jobs, why in (("x", "not a list"), ([str(job)], "the chosen job listed again"), ([str(second), str(second)], "a job twice"),
                           ([str(plot)], "a plot job"), ([str(_TMP / "missing_assess_job.json")], "a missing file"), ([str(HERE / "qa" / "assess_fixtures.py")], "a file outside the job set")):

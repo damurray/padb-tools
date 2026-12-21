@@ -265,7 +265,29 @@ def _primitives(src: _Src, group_sql, gparams, where, params, x_col, all_where, 
             tot, ch = src.one(q, params + gparams + [str(main)])[0]
             if tot and tot >= 3:
                 order[c] = round(float(ch) / float(tot), 3)
-    return {"base_algo": str(base), "n_rows": int(n), "n_serials": int(n_serials), "device0": str(dev), "columns": cols,
+    import padb_first_contact as fc
+    base_sql = "FROM src WHERE %s AND %s AND %s" % (where, valid, group_sql)
+    base_par = params + gparams
+
+    def _num(c):
+        return "CAST(%s AS DOUBLE)" % _id(c)
+
+    def _match(t, a, b):
+        both = "%s IS NOT NULL AND %s IS NOT NULL AND %s IS NOT NULL" % (_num(t), _num(a), _num(b))
+        r = src.one("SELECT count(*) FILTER (WHERE %s), count(*) FILTER (WHERE %s AND abs(%s - (%s + %s)) <= 1e-6 * greatest(1.0, abs(%s))), "
+                    "min(%s), max(%s), min(%s), max(%s) %s" % (both, both, _num(t), _num(a), _num(b), _num(t),
+                                                               _num(a), _num(a), _num(b), _num(b), base_sql), base_par)[0]
+        n, nm = int(r[0] or 0), int(r[1] or 0)
+        return (n, nm) + tuple(float(v) if v is not None else 0.0 for v in r[2:6])
+
+    def _same(a, b):
+        r = src.one("SELECT count(*) FILTER (WHERE %s IS DISTINCT FROM %s), count(*) FILTER (WHERE %s IS NOT NULL) %s"
+                    % (_num(a), _num(b), _num(a), base_sql), base_par)[0]
+        return int(r[1] or 0) > 0 and int(r[0] or 0) == 0
+    centre_offset = fc.detect_centre_offset(x_cand, _match, _same)
+    n_devices = int(src.one("SELECT count(DISTINCT device) %s" % base_sql, base_par)[0][0]) if "device" in cols else 1
+    return {"centre_offset": centre_offset, "n_devices": n_devices,
+            "base_algo": str(base), "n_rows": int(n), "n_serials": int(n_serials), "device0": str(dev), "columns": cols,
             "dat_units": dat_units, "main": str(main), "units_first": (str(units_first) if units_first is not None else None),
             "c_stats": c_stats, "run_nonnull": run_nonnull, "x_distinct": x_distinct, "x_cand": x_cand, "x_max": x_max, "rng": rng, "steps": steps, "limit_nonnull": lim_nn, "order": order}
 

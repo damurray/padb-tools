@@ -1,5 +1,9 @@
 # PADB Tools — QA Guide
 
+## First-contact report and the centre-plus-offset rule (2026-12-20)
+
+`qa_first_contact` (fast tier, ~20 s) builds synthetic padbloader files (IF flatness centre x offset grid with the sum stored, a reference copy, two devices, rows with no frequency; phase noise; harmonics; a near-miss sum) and pins: the detector (`padb_first_contact.detect_centre_offset`), the rule on the in-memory and streaming paths, that an explicit `x_col` wins, that the rule does not fire on the guard files, and what the sidecar report says. Mutations that must fail it: drop the exact-sum requirement, drop the straddle-zero decidability test, make the adapter ignore the rule, make `x_col` lose to the rule, skip the rule in the stream path, keep the summed column in Group.
+
 ## Reference data and the audit smoke subset (2026-12-20)
 
 The gate and the audits need REAL data, and which datasets exist depends on whose machine it is. Each user registers theirs: `padb_reference_data.json` beside `padb_config.json`, edited in the web app's **Reference data** panel (or `padb_refdata.add`). Roles: `gate` (a job or a padbloader parquet, compared byte for byte by `known_good.py`) and `audit` (a job or PADB-style CSV the master audit builds pages from). No registry = the built-in lists and Harmonics path, unchanged. `facts()` states what a set cannot prove (one DUT per cell cannot verify std/quartiles; one temperature leaves the aggregate views untested; no limits leaves pass/fail untested); Suggest ranks unregistered datasets by how much of the audit they exercise.
