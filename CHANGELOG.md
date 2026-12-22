@@ -1,5 +1,14 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-21 (v4.1) - Convergence: legend visibility and position, slow-update chip (HTML pages and viewer)
+
+- Legend VISIBILITY and POSITION are two separate choices on both sides now. HTML pages gain **Legend: on / auto / off** (`padb_legend_vis`, `PADB_legendVis` in `_LEGEND_JS`): auto hides the legend above 12 named groups (the viewer's `LEG_AUTO_MAX`), off hides it, on shows it. Nothing stored = the page's own behaviour as before; the summary view keeps its own Inside / Right / Below / Hidden control. The viewer gains **Legend position: right / below** (`#legpos`, saved with the dataset's state) -- horizontal under the plot, bottom margin grown to fit; Right is byte-for-byte the old layout.
+- The viewer shows the same "Updating plot..." chip as the HTML pages when a query is still running after 400 ms (the pages key on the previous update's time instead); the first-load / band overlay text now reads "Loading plot data..." on both sides.
+- Text and box sizes were measured, not changed: select / number / text boxes are already 13 px with the same padding and border on both sides.
+- Pinned by `TR-LEGVIS` (qa_truth, 6 more), `INV-LEGPOS` and `INV-CHIP` (qa_viewer_ui, 3 more); each fails on a broken version (threshold raised to 99, chip timer removed, Below forced off).
+- Every HTML page's shared JS changed, so the Bulleit check reports the pages as different by design.
+- Found while gating this: registering a 708 MB job in the Reference data panel made the web app fetch every registered dataset's facts (a 500 000-row read) on EVERY page load, which held the busy bar on and failed `qa_jobs_table` JT-BUSY (and one `qa_loader_adapter` UI check). The panel now asks for the facts only when it is OPENED, and that lookup never drives the busy bar (`BUSY_IGNORE`). Pinned by a new JT-BUSY check (a closed panel makes no facts request; fails when the guard is removed).
+
 ## 2026-12-21 (v4.1) - Web app audit (on demand)
 
 - New `qa/webapp_audit.py` (+ `webapp_audit_cases.py`, `_cases_intake.py`, `_ui.py`, `_ui_flows.py`, `_ui_flows2.py`): an on-demand audit of every feature and setting of the web app, behind the same GREEN-gate guard as the master audit (no override flag). Everything runs in a throwaway folder of synthetic data; PADB-R.exe is never launched (worker, taskkill, scheduler, launchers and process probes are replaced; the config and reference-data files are redirected).

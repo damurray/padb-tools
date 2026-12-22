@@ -4,7 +4,7 @@
 // table.  Wraps fetch once, so every present and future call is covered; background polling is exempt.
 // ---------------------------------------------------------------------------
 const BUSY_DELAY_MS = 300;
-const BUSY_IGNORE = /\/api\/(job-status|active-jobs|generate-task)\b/;
+const BUSY_IGNORE = /\/api\/(job-status|active-jobs|generate-task|refdata\/facts)\b/;
 let _busyClickBtn = null, _busyClickAt = 0, _busyInflight = 0, _busyBarTimer = null;
 document.addEventListener("click", (e) => {
   const b = e.target && e.target.closest ? e.target.closest("button") : null;
@@ -1915,12 +1915,16 @@ async function loadRefdata() {
         await fetch("/api/refdata/" + encodeURIComponent(e.name), { method: "DELETE" });
         loadRefdata();
       });
+      // The facts read the dataset (rows, serials, temperatures): seconds for a big file.  Only when the panel is OPEN -- not on every page load,
+      // where a registered 700 MB job held the whole page up (2026-12-21); opening the panel loads them (see the toggle listener below).
+      if (!document.getElementById("refdataPanel").open) { tr.querySelector(".reffacts").textContent = "open this panel to check"; continue; }
       fetch("/api/refdata/facts?name=" + encodeURIComponent(e.name)).then(r => r.json()).then(j => {
         tr.querySelector(".reffacts").innerHTML = j.facts ? _refFactsText(j.facts) : _refEsc(j.error || "");
       }).catch(() => { tr.querySelector(".reffacts").textContent = "could not read the file"; });
     }
   } catch (e) { /* the panel stays as it was */ }
 }
+(function () { const p = document.getElementById("refdataPanel"); if (p) p.addEventListener("toggle", () => { if (p.open) loadRefdata(); }); })();
 async function addRefdata() {
   const msg = document.getElementById("refMsg");
   const roles = [];

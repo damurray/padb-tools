@@ -289,6 +289,13 @@ def main() -> int:
     page.wait_for_timeout(1000)
     SLOW_MS.clear()
     check("JT-BUSY: background polling (job-status) never shows the indicator", not s_poll["bar"] and not s_poll["btn"], s_poll)
+    # the Reference data panel loads each registered dataset's facts only when OPENED; for a big file that read takes many seconds and used to
+    # hold the whole page up on every load (found 2026-12-21, a 708 MB job registered). A closed panel makes no facts request at all.
+    page.evaluate("() => { window.__factsReq = 0; var f = window.fetch; window.fetch = function (u) { if (/refdata\\/facts/.test(String(u))) window.__factsReq++; return f.apply(this, arguments); }; }")
+    page.evaluate("() => loadRefdata()")
+    page.wait_for_timeout(600)
+    closed_req = page.evaluate("() => window.__factsReq")
+    check("JT-BUSY: a closed Reference data panel asks for no dataset facts (no slow read on page load)", closed_req == 0, closed_req)
     # a request that REJECTS (connection refused) must not leak the in-flight count: the next slow request still ends clean
     page.evaluate("() => fetch('http://127.0.0.1:1/x').catch(() => {})")
     page.wait_for_timeout(500)

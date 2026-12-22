@@ -5004,6 +5004,12 @@ function PADB_ownLegendControl(){ return !!document.getElementById('sum_legend_p
 function PADB_legendPos(){ try{ return localStorage.getItem(PADB_LEG_KEY)==='below'?'below':'right'; }catch(e){ return 'right'; } }
 /* 'below' for the page's CURRENT choice: the summary view's own dropdown, else the shared remembered one. */
 function PADB_legendBelow(){ var o=document.getElementById('sum_legend_pos'); return o?(o.value==='below'):(PADB_legendPos()==='below'); }
+/* Legend VISIBILITY (the viewer's Legend: auto / on / off, 2026-12-21): a separate choice from the position above. Nothing stored = the page's own
+   behaviour, byte for byte what it did before this control existed. 'off' hides the legend; 'auto' hides it above PADB_LEG_AUTO_MAX named groups (it
+   would cover the plot; the group is in every point's hover text); 'on' shows it whatever the count. Same 12 as the viewer's LEG_AUTO_MAX. */
+var PADB_LEGVIS_KEY='padb_legend_vis', PADB_LEG_AUTO_MAX=12;
+function PADB_legendVis(){ try{ var v=localStorage.getItem(PADB_LEGVIS_KEY); return (v==='auto'||v==='on'||v==='off')?v:''; }catch(e){ return ''; } }
+function PADB_legendNamed(data){ var n=0; (data||[]).forEach(function(tr){ if(tr&&tr.showlegend!==false&&tr.name) n++; }); return n; }
 var PADB_LEG_MAXPX=320, PADB_LEG_HIDEPX=640;  /* a legend taller than this (thousands of traces) is capped; the rest is reached by scrolling it */
 (function(){
   if(typeof Plotly==='undefined'||Plotly._padbLeg) return; Plotly._padbLeg=true;
@@ -5012,6 +5018,12 @@ var PADB_LEG_MAXPX=320, PADB_LEG_HIDEPX=640;  /* a legend taller than this (thou
     Plotly[fn]=function(gd,data,layout,config){
       try{
         var el=(typeof gd==='string')?document.getElementById(gd):gd;
+        if(el&&(el.id==='plot'||el.id==='kde_plot')&&!PADB_ownLegendControl()&&PADB_legendVis()){
+          var _vm=PADB_legendVis(), _nn=PADB_legendNamed(data);
+          layout=layout||{};
+          if(_vm==='off'||(_vm==='auto'&&_nn>PADB_LEG_AUTO_MAX)) layout.showlegend=false;
+          else if(_vm==='on'&&_nn>0) layout.showlegend=true;
+        }
         if(el&&(el.id==='plot'||el.id==='kde_plot')&&PADB_legendBelow()){
           layout=layout||{};
           var _own=PADB_ownLegendControl(), _h0=layout.height||null, _b0=(layout.margin&&layout.margin.b)||0;
@@ -5065,8 +5077,13 @@ function PADB_legendBar(){
   if(!gd||document.getElementById('padb_legend_bar')||PADB_ownLegendControl()) return;
   var bar=document.createElement('div'); bar.id='padb_legend_bar';
   bar.style.cssText='font:12px system-ui,Segoe UI,sans-serif;color:#555;padding:2px 10px';
-  bar.innerHTML='Legend: <select id="padb_legend_sel" title="Where the plot legend goes. Below the plot gives the data the full width (useful when there are many conditions)."><option value="right">Right of the plot</option><option value="below">Below the plot</option></select>';
+  bar.innerHTML='Legend: <select id="padb_legend_vis" title="Whether the plot legend is shown. Auto hides it when there are more than 12 groups (it would cover the plot; hover a point to see its group). On always shows it; Off hides it. Unset = this page\'s own default."><option value="on">on</option><option value="auto">auto</option><option value="off">off</option></select> <select id="padb_legend_sel" title="Where the plot legend goes. Below the plot gives the data the full width (useful when there are many conditions)."><option value="right">Right of the plot</option><option value="below">Below the plot</option></select>';
   gd.parentNode.insertBefore(bar,gd);
+  var vsel=document.getElementById('padb_legend_vis'); vsel.value=PADB_legendVis()||'on';
+  vsel.onchange=function(){
+    try{ localStorage.setItem(PADB_LEGVIS_KEY,vsel.value); }catch(e){}
+    if(typeof update==='function'){ try{ update(); return; }catch(e){} }
+  };
   var sel=document.getElementById('padb_legend_sel'); sel.value=PADB_legendPos();
   sel.onchange=function(){
     try{ localStorage.setItem(PADB_LEG_KEY,sel.value); }catch(e){}

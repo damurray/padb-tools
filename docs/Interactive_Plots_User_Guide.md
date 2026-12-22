@@ -14,6 +14,8 @@ Pages served by the web app for a padbloader job also carry a **Change x-axis / 
 
 **Legend: Right / Below the plot** — a selector above the plot. *Below* lays the legend out horizontally under the plot; after each draw the bottom margin is grown to the legend's real height, so a busy legend never covers the x-axis (very long legends scroll inside the plot area). The choice is remembered for every page.
 
+**Legend: on / auto / off** — next to it. *Auto* hides the legend when there are more than 12 groups (it would cover the plot; hover a point to see its group), *off* hides it, *on* always shows it. Position and visibility are independent. The viewer has the same two controls.
+
 A large view can take a few seconds to parse and draw its data. While it does, the page shows a **"Loading plot data…" spinner** so it never just looks dead — the spinner clears automatically once the plot has rendered. If a page is genuinely enormous (hundreds of MB), see **Large-dataset viewer** below.
 
 Which views a result has depends on the data — not every result has all of them (see **"Why don't I see a Distribution/Env Coverage/Summary view?"** below):

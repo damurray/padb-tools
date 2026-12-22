@@ -360,6 +360,40 @@ def main() -> int:
         page.wait_for_timeout(1200)
         lay = page.evaluate("(() => { const l = document.getElementById('plot').layout; return {show: l.showlegend, r: l.margin && l.margin.r}; })()")
         check("INV-GRPUI: Legend: on forces it back even with many groups", lay["show"] is True and lay["r"] >= 200, lay)
+        # INV-LEGPOS: the legend POSITION is its own choice (Right / Below), separate from whether it is shown (auto / on / off)
+        _lg = "(() => { const l = document.getElementById('plot').layout; return {show: l.showlegend, ori: l.legend && l.legend.orientation, b: l.margin && l.margin.b, r: l.margin && l.margin.r, y: l.legend && l.legend.y}; })()"
+        lay_r = page.evaluate(_lg)
+        page.select_option("#legpos", "below")
+        page.wait_for_timeout(1200)
+        lay_b = page.evaluate(_lg)
+        page.select_option("#legsel", "off")
+        page.wait_for_timeout(1200)
+        lay_off = page.evaluate(_lg)
+        page.select_option("#legsel", "on")
+        page.select_option("#legpos", "right")
+        page.wait_for_timeout(1200)
+        lay_r2 = page.evaluate(_lg)
+        check("INV-LEGPOS: Right is vertical in a reserved right margin; Below is horizontal under the plot with a bigger bottom margin and no right reserve; Right restores it",
+              lay_r["ori"] == "v" and lay_b["ori"] == "h" and lay_b["y"] == 0 and lay_b["b"] > lay_r["b"] and lay_b["r"] < lay_r["r"]
+              and lay_r2["ori"] == "v" and lay_r2["b"] == lay_r["b"] and lay_r2["r"] == lay_r["r"], (lay_r, lay_b, lay_r2))
+        check("INV-LEGPOS: position does not override visibility (Below + off = no legend, plot margin back to the shared 30 px)",
+              lay_off["show"] is False and lay_off["r"] == 30, lay_off)
+        # INV-CHIP: a SLOW query shows the same 'Updating plot...' chip as the HTML pages; a fast one never does
+        # the delay is in the PAGE (a wrapped fetch), not in a Playwright route handler: a sync handler that sleeps blocks the test thread itself
+        page.evaluate("""() => { window.__fetch0 = window.fetch; window.fetch = function(u, o) {
+            return /api\\/scatter/.test(String(u)) ? new Promise(function(r){ setTimeout(r, 1200); }).then(function(){ return window.__fetch0(u, o); }) : window.__fetch0(u, o); }; }""")
+        page.click("text=Update")
+        page.wait_for_timeout(700)
+        chip_on = page.evaluate("(() => { const c = document.getElementById('padb_upd_busy'); return !!c && c.style.display === 'block' && /Updating plot/.test(c.innerText); })()")
+        page.wait_for_timeout(2200)
+        chip_off = page.evaluate("(() => { const c = document.getElementById('padb_upd_busy'); return !c || c.style.display === 'none'; })()")
+        page.evaluate("() => { window.fetch = window.__fetch0; }")
+        page.evaluate("window.__chipSeen = false; new MutationObserver(function(){ var c = document.getElementById('padb_upd_busy'); if (c && c.style.display === 'block') window.__chipSeen = true; }).observe(document.body, {subtree: true, attributes: true, childList: true})")
+        page.click("text=Update")
+        page.wait_for_timeout(1500)
+        chip_fast = page.evaluate("window.__chipSeen")
+        check("INV-CHIP: a slow query (1.2 s) shows the 'Updating plot...' chip while it runs and removes it afterwards; a fast one never shows it",
+              chip_on and chip_off and chip_fast is False, (chip_on, chip_off, chip_fast))
         def _long(route):
             resp = route.fetch()
             body = resp.json()

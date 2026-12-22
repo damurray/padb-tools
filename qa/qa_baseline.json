@@ -57,7 +57,7 @@
       "failed": 0
     },
     "qa_viewer_ui": {
-      "passed": 222,
+      "passed": 225,
       "failed": 0
     },
     "qa_curve_lines": {
@@ -165,7 +165,7 @@
       "failed": 0
     },
     "qa_truth": {
-      "passed": 330,
+      "passed": 336,
       "failed": 0
     },
     "qa_histogram": {
@@ -285,7 +285,7 @@
       "failed": 0
     },
     "qa_jobs_table": {
-      "passed": 64,
+      "passed": 65,
       "failed": 0
     },
     "qa_loader_setup": {

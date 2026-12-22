@@ -19,6 +19,7 @@ the bands is exercised).
   TR-STATS   per-frequency n / mean / s / quartiles / whiskers / tolerance interval equal an independent recompute
   TR-BUSY    a slow user-triggered update shows an 'Updating plot...' chip (deferred, still correct); fast pages and programmatic calls never defer
   TR-LEGEND  Legend: Right / Below the plot -- horizontal under the plot, remembered
+  TR-LEGVIS  Legend on / auto / off (auto hides above 12 groups; unset = the page's own behaviour), a separate choice from the position
   TR-BANDBTN a button per named band beside Segment by (disabled when empty); a click steps to that band in every view
   TR-BANDS   a named-band step shows exactly the points inside [lo, hi] (lo <= x < hi, the top band keeps its upper edge), band by band; the viewer
              engines (DuckDB, pandas) count the same rows; the spec-segment edges are the truth's step positions
@@ -527,6 +528,28 @@ def check_browser(B, br):
     leg3 = page.evaluate("() => ({sel: document.getElementById('padb_legend_sel').value, o: (document.getElementById('plot').layout.legend || {}).orientation})")
     page.evaluate("() => localStorage.removeItem('padb_legend_pos')")
     check("TR-LEGEND[%s]: the choice survives a fresh load of the page (Below, horizontal)" % tag, leg3["sel"] == "below" and leg3["o"] == "h", leg3)
+    # TR-LEGVIS: legend VISIBILITY (on / auto / off) is a separate choice from its position; nothing stored = the page's own behaviour;
+    # auto hides it above 12 named groups (the viewer's rule); off hides it; on shows it whatever the count; remembered
+    page.evaluate("() => localStorage.removeItem('padb_legend_vis')")
+    _lv = """async (a) => { var gd = document.getElementById('plot'); var d = [];
+        for (var i = 0; i < a.n; i++) d.push({type:'scatter', x:[1], y:[1], mode:'markers', showlegend:true, name:'g' + i});
+        var lay = JSON.parse(JSON.stringify(gd.layout)); delete lay.showlegend;
+        if (a.mode) localStorage.setItem('padb_legend_vis', a.mode); else localStorage.removeItem('padb_legend_vis');
+        await Plotly.react(gd, d, lay); return gd._fullLayout.showlegend; }"""
+    v_unset = page.evaluate(_lv, {"n": 20, "mode": ""})
+    v_auto_many = page.evaluate(_lv, {"n": 20, "mode": "auto"})
+    v_auto_few = page.evaluate(_lv, {"n": 12, "mode": "auto"})
+    v_off = page.evaluate(_lv, {"n": 3, "mode": "off"})
+    v_on = page.evaluate(_lv, {"n": 20, "mode": "on"})
+    vsel0 = page.evaluate("() => { localStorage.removeItem('padb_legend_vis'); return document.getElementById('padb_legend_vis') ? document.getElementById('padb_legend_vis').value : null; }")
+    check("TR-LEGVIS[%s]: unset leaves the page's own legend alone; auto hides it above 12 groups and keeps it at 12; off hides it; on shows it for 20 groups" % tag,
+          v_unset is True and v_auto_many is False and v_auto_few is True and v_off is False and v_on is True and vsel0 == "on",
+          (v_unset, v_auto_many, v_auto_few, v_off, v_on, vsel0))
+    page.select_option("#padb_legend_vis", "off")
+    page.wait_for_timeout(700)
+    v_ui = page.evaluate("() => ({stored: localStorage.getItem('padb_legend_vis'), show: document.getElementById('plot')._fullLayout.showlegend})")
+    page.evaluate("() => localStorage.removeItem('padb_legend_vis')")
+    check("TR-LEGVIS[%s]: the Legend on/auto/off selector redraws the real plot and is remembered" % tag, v_ui["stored"] == "off" and v_ui["show"] is False, v_ui)
     # TR-LOCKBAR: the floating lock / Global Filter panel collapses to one line (David 2026-12-07: it is often in the way), the line still SHOWS
     # the Global Filter count and INSPECT (never hides the state that explains an empty plot), the choice is remembered across a reload, and
     # a fresh page starts expanded

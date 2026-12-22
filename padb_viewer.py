@@ -557,6 +557,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
     title="Colour/split the overview points by Site, Serial Number, Temperature or any condition. Display only -- does not filter. A dropdown: click outside it to close.">Group by &#9662;</button>
   <div class="dd-panel" id="grppanel" onclick="event.stopPropagation()" style="min-width:430px;max-width:640px;max-height:70vh;font-size:12px"></div></span>
   <label title="The legend lists one entry per group. Auto hides it when there are more than 12 groups (it would cover the plot); hover a point to see its group. 'on' always shows it -- a scrollable list at the right of the plot."><select id="legsel" onchange="update()"><option value="auto">Legend: auto</option><option value="on">Legend: on</option><option value="off">Legend: off</option></select></label>
+  <label title="Where the legend goes when it is shown. Right = a scrollable list at the right of the plot. Below = a horizontal block under the plot, which gives the data the full width (useful when there are many groups)."><select id="legpos" onchange="update()"><option value="right">Legend position: right</option><option value="below">Legend position: below</option></select></label>
   <button id="fltbtn" onclick="toggleFltEdit()" style="display:none" title="Choose which conditions are offered as filters, in what order and under what names -- including ones the automatic rules hide (single-valued, serial-like, many values). A condition that is not offered puts no restriction on the data.">Edit filters</button>
   <button id="condbtn" onclick="toggleConds()" style="display:none"
     title="Filter by condition (every Key: value in the Group text). Unticking a value hides those points in the plot AND in the band views.">Conditions &#9662;</button>
@@ -625,7 +626,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
       font:14px system-ui,Segoe UI,sans-serif;color:#333">
       <div style="width:40px;height:40px;border:4px solid #cfe0f5;border-top-color:#0066cc;border-radius:50%;
         animation:vspin .8s linear infinite;margin-bottom:12px"></div>
-      <div id="vbusytxt">Rendering band view&hellip;</div></div>
+      <div id="vbusytxt">Loading plot data&hellip;</div></div>
     <iframe id="vframe" style="width:100%;height:78vh;border:0"></iframe>
   </div>
 </div>
@@ -692,7 +693,7 @@ function saveState(){
     var o={flo:document.getElementById('flo').value, fhi:document.getElementById('fhi').value,
       maxpts:document.getElementById('maxpts').value,
       sites_off:unc('.sitechk'), temps_off:unc('.tempchk'), serials_off:unc('.serchk'), conds_off:conds,
-      by:selectedBy(), leg:document.getElementById('legsel').value, lim:document.getElementById('showlim').checked,
+      by:selectedBy(), leg:document.getElementById('legsel').value, legpos:document.getElementById('legpos').value, lim:document.getElementById('showlim').checked,
       pf:(document.querySelector('input[name="pf"]:checked')||{}).value||'all',
       segbasis:document.getElementById('segbasis').value, segIdx:_segIdx, segauto:document.getElementById('segauto').checked,
       full:document.getElementById('fullrender').checked};
@@ -714,6 +715,7 @@ async function loadState(){
     syncCondRow();
     if(o.by){ document.querySelectorAll('.grpchk').forEach(function(c){ c.checked=has(o.by,c.value); }); }
     if(o.leg){ var _ls=document.getElementById('legsel'); if(_ls.querySelector('option[value="'+o.leg+'"]')) _ls.value=o.leg; }
+    if(o.legpos){ var _lp=document.getElementById('legpos'); if(_lp.querySelector('option[value="'+o.legpos+'"]')) _lp.value=o.legpos; }
     if(META.has_limits){ document.getElementById('showlim').checked=!!o.lim;
       var r=document.querySelector('input[name="pf"][value="'+o.pf+'"]'); if(r&&!r.disabled) r.checked=true; }
     document.getElementById('fullrender').checked=!!o.full;
@@ -1502,7 +1504,7 @@ function openView(v){
   document.getElementById('vstatus').textContent=(full?'full':'lite')+' render for this band'+(full?' (embeds all points -- may take a while)...':'...');
   var vb=document.getElementById('vbusy');
   if(vb){ vb.style.display='flex'; var bt=document.getElementById('vbusytxt');
-    if(bt) bt.textContent='Rendering '+v+' for ['+flo+'..'+fhi+' '+META.x_label+']'+(full?' (full - all points)':'')+'…'; }
+    if(bt) bt.textContent='Loading '+v+' plot data for ['+flo+'..'+fhi+' '+META.x_label+']'+(full?' (full - all points)':'')+'…'; }
   const f=document.getElementById('vframe');
   f.onload=()=>{document.getElementById('vstatus').textContent='rendered ('+(full?'full: all points, Site check':'lite: exact boxes/stats, no overlay')+').';
     var _vb=document.getElementById('vbusy'); if(_vb) _vb.style.display='none';};
@@ -1596,11 +1598,19 @@ async function update(){
   // are more than LEG_AUTO_MAX groups -- the group is in every point's hover text.
   const _lm=document.getElementById('legsel').value, _ng=r.traces.length;
   const _showLeg=_lm==='on'||(_lm==='auto'&&_ng<=LEG_AUTO_MAX);
-  await Plotly.react('plot',traces,{margin:{l:LOOK.margin.l,b:LOOK.margin.b,t:_limAnn.length?28:LOOK.margin.t,r:_showLeg?250:LOOK.margin.r},showlegend:_showLeg,annotations:_limAnn,
+  // Legend position (same two choices as the HTML pages): below = a horizontal block along the bottom of the figure, the bottom margin grown
+  // to fit as many rows as the entries need, so the data keeps the full width.
+  const _below=_showLeg&&document.getElementById('legpos').value==='below';
+  const _pw=Math.max(300,document.getElementById('plot').clientWidth||900), _ph=document.getElementById('plot').clientHeight||500;
+  const _legRows=Math.max(1,Math.ceil(_ng*175/_pw)), _legH=Math.min(Math.round(0.45*_ph),_legRows*20+16);
+  const _legLayout=_below
+    ?{orientation:'h',xref:'container',yref:'container',x:0,y:0,xanchor:'left',yanchor:'bottom',font:{size:11},tracegroupgap:2,itemsizing:'constant',bgcolor:LOOK.legend.bgcolor,bordercolor:LOOK.legend.bordercolor,borderwidth:LOOK.legend.borderwidth}
+    :{orientation:'v',x:1.01,xanchor:'left',y:Math.max(0.5,1-LEG_TOP_PX/Math.max(200,_ph)),yanchor:'top',font:{size:11},tracegroupgap:2,itemsizing:'constant',bgcolor:LOOK.legend.bgcolor,bordercolor:LOOK.legend.bordercolor,borderwidth:LOOK.legend.borderwidth};
+  await Plotly.react('plot',traces,{margin:{l:LOOK.margin.l,b:_below?Math.max(LOOK.margin.b,_legH+50):LOOK.margin.b,t:_limAnn.length?28:LOOK.margin.t,r:(_showLeg&&!_below)?250:LOOK.margin.r},showlegend:_showLeg,annotations:_limAnn,
       xaxis:{title:{text:META.x_label},range:[flo,fhi]},
       yaxis:{title:{text:META.value_label}},
       // y is lowered by the height of Plotly's tool strip (top right, ~34 px) so the first legend entry is not covered by it
-      legend:{orientation:'v',x:1.01,xanchor:'left',y:Math.max(0.5,1-LEG_TOP_PX/Math.max(200,document.getElementById('plot').clientHeight||500)),yanchor:'top',font:{size:11},tracegroupgap:2,itemsizing:'constant',bgcolor:LOOK.legend.bgcolor,bordercolor:LOOK.legend.bordercolor,borderwidth:LOOK.legend.borderwidth}},{responsive:true});
+      legend:_legLayout},{responsive:true});
   if(!_relayoutHooked){ document.getElementById('plot').on('plotly_relayout',_onRelayout); _relayoutHooked=true; }
   // Keep the guard up until Plotly has settled: a late react-induced relayout (slow WebGL on
   // big pages) must not be read as a user Reset/zoom and overwrite the stepped window.
@@ -1619,6 +1629,30 @@ async function update(){
     _vRefreshTimer=setTimeout(function(){ openView(_curView); }, 700);
   }
 }
+// "Updating plot..." chip for a SLOW query, the same chip and wording the HTML pages show (_BUSYUPD_JS). The viewer's wait is the server round trip,
+// so the chip appears when an update is still running after 400 ms (the HTML pages key on the previous update's duration instead) and goes when
+// the last overlapping update has finished. A fast update never shows it.
+var _updPending=0;
+function updChip(on){
+  var c=document.getElementById('padb_upd_busy');
+  if(!c){
+    if(!on||!document.body) return;
+    c=document.createElement('div'); c.id='padb_upd_busy';
+    c.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99999;background:#fff;border:1px solid #0066cc;border-radius:16px;padding:5px 14px 5px 10px;font:13px system-ui,Segoe UI,sans-serif;color:#234;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;display:none';
+    c.innerHTML='<span style="display:inline-block;width:14px;height:14px;border:3px solid #cfe0f5;border-top-color:#0066cc;border-radius:50%;animation:vspin .8s linear infinite;vertical-align:-3px;margin-right:8px"></span>Updating plot&hellip;';
+    document.body.appendChild(c);
+  }
+  c.style.display=on?'block':'none';
+}
+(function(){
+  var orig=update;
+  window.update=async function(){
+    _updPending++;
+    var t=setTimeout(function(){ if(_updPending>0) updChip(true); },400);
+    try{ return await orig.apply(this,arguments); }
+    finally{ clearTimeout(t); if(--_updPending<=0){ _updPending=0; updChip(false); } }
+  };
+})();
 boot();
 </script></body></html>"""
 
