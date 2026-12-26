@@ -50,7 +50,7 @@ BASELINE_PATH = QA / "qa_baseline.json"
 
 # Core modules whose mere import/compile must never break.
 _COMPILE_TARGETS = [
-    "padb_plots.py", "padb_v2.py", "padb_run.py", "padb_config.py",
+    "padb_plots.py", "padb_v2.py", "padb_run.py", "padb_config.py", "padb_nodata.py",
     "padb_viewer.py", "padb_viewsel.py", "build_viewer.py", "qa_padb.py", "qa_viewer.py",
     "qa_js_segments.py", "qa_stats_recompute.py", "qa_webapp.py",
     "qa_regressions.py", "qa_filters.py", "padb_subpop.py", "qa_subpop.py",
@@ -161,6 +161,7 @@ def run_suites() -> list[dict]:
         _suite("qa_viewer_job", ["qa_viewer_job.py"], r"(\d+) passed, (\d+) failed"),
         _suite("qa_viewer_litebox", ["qa_viewer_litebox.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)"),
         _suite("qa_viewer_limits", ["qa_viewer_limits.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=900),
+        _suite("qa_nodata", ["qa_nodata.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=300),
         _suite("qa_master_audit", ["qa_master_audit.py"], r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)", timeout=300),
         _suite("qa_refdata", ["qa_refdata.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=300),
         _suite("qa_webapp_interface", ["qa_webapp_interface.py"], r"PASS=(\d+)\s+FAIL=(\d+)", timeout=600),

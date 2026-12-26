@@ -48,7 +48,7 @@ import gate_ledger  # noqa: E402
 
 REPORTS = Path(__file__).resolve().parent / "audit_reports"
 HARM_CSV = Path(r"C:\temp\data\Harmonics_and_Subharmonics_Spec_Setting_Data2_run_results\padb\Harmonics_and_Subharmonics_Env_Dataset2.csv")
-GATE_KINDS = ("selfcheck-fast", "selfcheck")
+GATE_KINDS = ("selfcheck-fast", "selfcheck-full")      # the two kinds qa_selfcheck actually records
 
 FINDINGS: list[dict] = []
 INFO: list[dict] = []
@@ -201,17 +201,46 @@ def build_pages(src: Path, out: Path, views: list[str]) -> dict[str, Path]:
     return pages
 
 
-def load_source(src: Path):
+def serial_column(columns):
+    """The standalone serial column, by the tool's own keywords (serial num/no, sn, unit id, dut id, or exactly 'serial')."""
+    for c in columns:
+        n = str(c).strip().lower()
+        if n in ("serial", "sn", "s/n") or any(k in n for k in ("serial num", "serial no", "unit id", "dut id")):
+            return c
+    return None
+
+
+def x_column(columns):
+    """The swept x column: a carrier 'Frequency ...' column if there is one, else the 'Frequency Offset ...' column (phase noise:
+    x is the offset, the carrier is a condition in Group), else the first column."""
+    cols = list(columns)
+    for c in cols:
+        if "requency" in c and "Offset" not in c:
+            return c
+    for c in cols:
+        if "requency" in c:
+            return c
+    return cols[0]
+
+
+def load_source(src: Path, drop_blank=True):
     """The SOURCE rows as pandas, with the Group parsed by the independent parser: one row per measurement."""
     import pandas as pd
     df = pd.read_parquet(src) if src.suffix == ".parquet" else pd.read_csv(src)
-    xcol = next(c for c in df.columns if "requency" in c and "Offset" not in c) if any("requency" in c for c in df.columns) else df.columns[0]
+    xcol = x_column(df.columns)
     vcol = next(c for c in df.columns if c not in ("Group", xcol, "Test Step", "Analysis Type", "Model(s)", "Algorithm -> Result", "Units")
                 and not c.startswith("Upper") and not c.startswith("Lower") and pd.api.types.is_numeric_dtype(df[c]))
     g = df["Group"].map(parse_group)
     keys = sorted({k for d in g for k in d})
     for k in keys:
         df["_g_" + k] = g.map(lambda d, k=k: d.get(k))
+    if "_g_Serial Number" not in df.columns:
+        # padbloader-style / PADB tables keep the serial in its OWN column, not in Group; the tool reads that column, so the
+        # oracle must too (otherwise every repeat and every DUT pools into one "unit" and n/mean/s all disagree).
+        sc = serial_column(df.columns)
+        if sc:
+            df["_g_Serial Number"] = df[sc].astype(str)
+            keys.append("Serial Number")
     xunit = "Hz" if "(Hz)" in xcol else "kHz" if "(kHz)" in xcol else "GHz" if "(GHz)" in xcol else "MHz"
     df = df.rename(columns={xcol: "_x", vcol: "_v"})
     df.attrs["xunit"] = xunit
@@ -220,11 +249,42 @@ def load_source(src: Path):
     ul = next((c for c in df.columns if c.startswith("Upper Limit")), None)
     df["_hi"] = df[ul].map(lambda v: float(v) if str(v) not in ("", "nan", "NA") else float("nan")) if ul else float("nan")
     df["_temp"] = df["Test Step"] if "Test Step" in df.columns else "Room"
+    # The instrument's 9.91E+37 "not a number" is no measurement. The audit's own rule is BROADER than the tool's on purpose
+    # (any |value| > 1e30 is nonsense for an RF level), so a regression in the tool's narrow rule cannot hide from the audit.
+    marker = df["_v"].abs() > NODATA_ABS
+    n_marker = int(marker.sum())
+    if drop_blank and n_marker:
+        df.loc[marker, "_v"] = float("nan")
+    blank = int(df["_v"].isna().sum())
+    df.attrs["marker_rows"] = n_marker if drop_blank else 0
+    if drop_blank and blank:
+        # The tool draws and counts only rows that HOLD a measurement (a wide table keeps one serial's value per row and
+        # leaves the rest blank), so the source the pages are judged against is the rows with a value.
+        df = df[df["_v"].notna()].reset_index(drop=True)
+    df.attrs["xunit"] = xunit
+    df.attrs["blank_rows"] = blank if drop_blank else 0
+    df.attrs["marker_rows"] = n_marker if drop_blank else 0
     return df, [k for k in keys]
+
+
+NODATA_ABS = 1e30            # |value| beyond this is the instrument's "not a number" (9.91E+37), never a reading
+
+
+def huge_cells(data: list, fkey: str = "freq_stats") -> list:
+    """Cells of a page's statistics constant whose mean / SD / quartiles / any DUT value is beyond +-1e30 (never a real RF reading)."""
+    return [(cd["condition"], fs["freq"]) for cd in data for fs in cd[fkey]
+            if any(isinstance(fs.get(k), (int, float)) and abs(fs[k]) > NODATA_ABS for k in ("mean", "s", "q1", "q2", "q3"))
+            or any(abs(d.get("v", 0)) > NODATA_ABS for d in fs.get("dut_vals", []))]
+
+
+def value_close(page: float, src: float) -> bool:
+    """A page value vs the source's: the page stores 4 decimals (abs 2e-4) and float32 (relative ~6e-8): either tolerance passes."""
+    return abs(page - src) <= max(2e-4, 1e-6 * abs(src))
 
 
 def dut_values(rows, dut_keys):
     """One value per DUT: repeats averaged first (the tool's DUT-averaging rule)."""
+    rows = rows[rows["_v"].notna()]   # a row with no measurement is no measurement (a DUT with only blanks is not a DUT there)
     if not len(rows):
         return {}
     return rows.groupby(dut_keys)["_v"].mean().to_dict()
@@ -276,9 +336,51 @@ def condition_rows(df, cond: dict, freq: float, temp_room_only=True):
     return df[m]
 
 
+_ROOM = ("room", "25", "25c", "25 c")
+
+
+class CellIndex:
+    """(condition values, frequency) -> the per-DUT values, built with ONE groupby per set of condition keys instead of
+    a whole-table filter per cell (the same oracle: Room rows with a measurement, repeats averaged per DUT first).
+    A cell the index does not hold falls back to `condition_rows` + `dut_values`, so a rounding edge can never hide a cell."""
+
+    def __init__(self, df, dut_keys):
+        self.df, self.dut_keys, self._by_keys = df, dut_keys, {}
+        self.room = df[df["_temp"].astype(str).str.lower().isin(_ROOM) & df["_v"].notna()]
+
+    def _table(self, cols: tuple):
+        if cols not in self._by_keys:
+            r = self.room
+            fr = {c: r[c].astype(str) for c in cols}
+            fr["_xr"] = r["_x"].round(9)
+            for d in self.dut_keys:
+                fr[d] = r[d]
+            fr["_v"] = r["_v"]
+            import pandas as pd
+            per_dut = pd.DataFrame(fr).groupby(list(cols) + ["_xr"] + self.dut_keys)["_v"].mean().reset_index()
+            tab = {}
+            for key, grp in per_dut.groupby(list(cols) + ["_xr"]):
+                tab[key if isinstance(key, tuple) else (key,)] = grp["_v"].tolist()
+            self._by_keys[cols] = tab
+        return self._by_keys[cols]
+
+    def values(self, cond: dict, freq: float) -> list:
+        if not self.dut_keys:
+            return []
+        cols = tuple(sorted("_g_" + k for k in cond if "_g_" + k in self.df.columns))
+        vals = tuple(str(cond[c[3:]]) for c in cols)
+        hit = self._table(cols).get(vals + (round(float(freq), 9),))
+        if hit is not None:
+            return hit
+        return list(dut_values(condition_rows(self.df, cond, freq), self.dut_keys).values())
+
+
 def pass_stats(ds, src_df, group_keys, br, pages):
     """stat_summary / boxplot constants vs the independent recomputation."""
     dut_keys = [c for c in ("_g_Serial Number", "_g_Port") if c in src_df.columns]
+    cell_index = CellIndex(src_df, dut_keys)
+    if "_g_Serial Number" not in src_df.columns:
+        info("stats", ds, "-", "no serial found", "neither Group nor a serial column names the DUT, so the oracle counts one unit per Port: n, s and quartiles are not comparable")
     for view, const, fkey in (("stat_summary", "STAT_DATA", "freq_stats"), ("boxplot", "BOX_STATS", "freq_stats")):
         if view not in pages:
             info("stats", ds, view, "no page for this view", "")
@@ -294,9 +396,9 @@ def pass_stats(ds, src_df, group_keys, br, pages):
             cond = parse_group(cd["condition"])
             for fs in cd[fkey]:
                 ncell += 1
-                rows = condition_rows(src_df, {k: v for k, v in cond.items() if "_g_" + k in src_df.columns and k not in ("Serial Number", "Port")}, fs["freq"])
-                dv = dut_values(rows, dut_keys) if dut_keys else {}
-                vals = list(dv.values())
+                vals = cell_index.values({k: v for k, v in cond.items() if "_g_" + k in src_df.columns and k not in ("Serial Number", "Port")}, fs["freq"])
+                if ncell % 5000 == 0:
+                    print("    [stats %s/%s] %d cells so far" % (ds, view, ncell), flush=True)
                 if not vals:
                     nbad += 1
                     check("stats", ds, view, "cell has source rows: %s @ %s" % (cd["condition"], fs["freq"]), False, "no source rows match")
@@ -322,6 +424,10 @@ def pass_stats(ds, src_df, group_keys, br, pages):
             ncell, nbad, dict(sorted(nh.items())[:8]),
             "  ** every cell has n=1, so std, quartiles and tolerance intervals are degenerate here: this data set only proves n, mean/value and min/max **" if set(nh) <= {1} else ""))
         check("stats", ds, view, "at least one cell audited", ncell > 0, "no cells found in %s" % const)
+        # independent of the oracle: the oracle and the page read the same data, so a bad value in it would agree on both sides
+        huge = huge_cells(data, fkey)
+        check("stats", ds, view, "no cell statistic or DUT value is beyond +-1e30 (the instrument's 9.91E+37 'not a number' must never reach a statistic)",
+              not huge, "%d cells, e.g. %s" % (len(huge), huge[:2]))
 
 
 def pass_cross(ds, src_df, br, pages):
@@ -374,10 +480,12 @@ def pass_bands(ds, src_df, bands_json: Path | None, br, pages):
     multi = [x for x in xs if len(band_assign(x, bands)) > 1]
     check("bands", ds, "-", "every x value inside the banded range lands in exactly one band (edge rule lo <= x < hi, top edge kept)", not miss and not multi,
           "unassigned %s, in several %s" % (miss[:5], multi[:5]))
-    n_out = int(src_df["_x"].map(lambda x: not (lo_all <= x <= hi_all)).sum())
+    xnames = {x: band_assign(x, bands) for x in xs}          # the band rule once per DISTINCT x, not once per row
+    in_band = {b["name"]: [x for x in xs if b["name"] in xnames[x]] for b in bands}
+    n_out = int((~src_df["_x"].between(lo_all, hi_all)).sum())
     info("bands", ds, "-", "rows outside every band", "%d of %d rows (%d distinct x, e.g. %s) lie outside the band file's range %g..%g and belong to no band view"
          % (n_out, len(src_df), len(outside), [float(x) for x in outside[:4]], lo_all, hi_all))
-    tot = sum(len(src_df[src_df["_x"].map(lambda x, b=b: b["name"] in band_assign(x, bands))]) for b in bands)
+    tot = sum(int(src_df["_x"].isin(in_band[b["name"]]).sum()) for b in bands)
     check("bands", ds, "-", "band row counts + rows outside the banded range == the whole data set", tot + n_out == len(src_df), "%d + %d vs %d" % (tot, n_out, len(src_df)))
     edges = sorted({b["lo"] for b in bands} | {b["hi"] for b in bands})
     for e in edges:
@@ -391,8 +499,8 @@ def pass_bands(ds, src_df, bands_json: Path | None, br, pages):
         pg.close()
         if isinstance(xsp, list):
             for b in bands:
-                page_n = sum(1 for x in xsp if b["name"] in band_assign(float(x), bands))
-                src_n = int(src_df["_x"].map(lambda x, b=b: b["name"] in band_assign(x, bands)).sum())
+                page_n = sum(1 for x in xsp if b["name"] in xnames.get(float(x), band_assign(float(x), bands)))
+                src_n = int(src_df["_x"].isin(in_band[b["name"]]).sum())
                 check("bands", ds, "scatter", "band %s: rows on the page == rows in the source" % b["name"], page_n == src_n, "%d vs %d" % (page_n, src_n))
 
     # band window: stepping to a band shows exactly the band's rows -- first..last data x of the band (the edge rule lo <= x < hi),
@@ -400,7 +508,7 @@ def pass_bands(ds, src_df, bands_json: Path | None, br, pages):
     if "scatter" in pages:
         pg = br.open(pages["scatter"])
         for b in bands:
-            sub = src_df[src_df["_x"].map(lambda x, b=b: b["name"] in band_assign(x, bands))]
+            sub = src_df[src_df["_x"].isin(in_band[b["name"]])]
             if not len(sub):
                 continue
             lo, hi = float(sub["_x"].min()), float(sub["_x"].max())
@@ -429,7 +537,51 @@ SCAT_ORACLE = """(function(){
   return {want:want,got:got}; })()"""
 
 
-def pass_controls(ds, src_df, br, pages):
+SETTLE_LIMIT_MS = 30000        # how long the scatter oracle waits for a slow redraw to show the selected rows before calling it a mismatch
+SETTLE_STEP_MS = 250
+
+
+def settled_oracle(pg, limit_ms: int = None, step_ms: int = None):
+    """The scatter oracle, read again until the plot agrees with the checkboxes or the time runs out -> (oracle, ms waited).
+    A page with hundreds of thousands of points redraws for longer than any fixed pause; reading it early looks exactly like a
+    filter that did nothing.  Draw modes lines/sticks only bound the count (see the caller), so they settle on that bound."""
+    limit_ms = SETTLE_LIMIT_MS if limit_ms is None else limit_ms
+    step_ms = SETTLE_STEP_MS if step_ms is None else step_ms
+    waited = 0
+    while True:
+        o = jsval(pg, SCAT_ORACLE)
+        if not isinstance(o, dict):
+            return o, waited
+        mode = jsval(pg, "document.getElementById('drawmode')?document.getElementById('drawmode').value:''")
+        if mode in ("lines", "sticks"):
+            done = (o["got"] > 0 or o["want"] == 0) and o["got"] <= 3 * max(o["want"], 1)
+        else:
+            done = o["want"] == o["got"]
+        if done or waited >= limit_ms:
+            return o, waited
+        pg.wait_for_timeout(step_ms)
+        waited += step_ms
+
+
+BIG_SCATTER_ROWS = 100000     # a data set with more rows than this gets a SAMPLE of each page's controls (every one redraws every point or re-aggregates every cell)
+SAMPLE_PER_KIND = {"select": 8, "check": 10, "range": 6}
+
+
+def sample_controls(ctl: list, per_kind: dict) -> list:
+    """At most per_kind[kind] controls of each kind, evenly spread and always including the first and last; document order kept."""
+    out = []
+    for kind, cap in per_kind.items():
+        same = [c for c in ctl if c["t"] == kind]
+        if len(same) <= cap:
+            out += same
+        else:
+            idx = sorted({round(i * (len(same) - 1) / (cap - 1)) for i in range(cap)})
+            out += [same[i] for i in idx]
+    keep = {id(c) for c in out}
+    return [c for c in ctl if id(c) in keep]
+
+
+def pass_controls(ds, src_df, br, pages, full_controls=False):
     """Exercise every control; after every action: no error, plot still there, and (scatter) points drawn == the rows the
     checkboxes + frequency window select from the page's raw rows.  Controls that never change the page are listed."""
     for view, path in pages.items():
@@ -442,8 +594,8 @@ def pass_controls(ds, src_df, br, pages):
             if ok:
                 a = sorted((float(x), float(v)) for x, v in raw)
                 b = sorted(zip(src_df["_x"].astype(float), src_df["_v"].astype(float)))
-                bad = [(p_, q_) for p_, q_ in zip(a, b) if abs(p_[0] - q_[0]) > 1e-6 or abs(p_[1] - q_[1]) > 2e-4]
-                check("controls", ds, view, "the page's raw (x, value) pairs == the source's, row for row (value tolerance 2e-4: the page stores 4 decimals)", not bad,
+                bad = [(p_, q_) for p_, q_ in zip(a, b) if abs(p_[0] - q_[0]) > 1e-6 or not value_close(p_[1], q_[1])]
+                check("controls", ds, view, "the page's raw (x, value) pairs == the source's, row for row (value tolerance 2e-4 absolute or 1e-6 relative: the page stores 4 decimals and float32)", not bad,
                       "%d differ, first %s" % (len(bad), bad[:1]))
         ctl = pg.evaluate("""() => {
           var out=[];
@@ -453,11 +605,20 @@ def pass_controls(ds, src_df, br, pages):
           return out; }""")
         npts0 = _plotted(pg)
         exercised = 0
+        settle_ms = []
         inert = []
-        for c in ctl:
+        total_ctl = len(ctl)
+        ctl_all = ctl
+        if len(src_df) > BIG_SCATTER_ROWS and not full_controls:
+            ctl = sample_controls(ctl, SAMPLE_PER_KIND)
+            info("controls", ds, view, "sampled", "%d rows is over %d, so %d of %d controls were exercised (up to %s per kind, evenly spread, first and last included); use --full-controls for all"
+                 % (len(src_df), BIG_SCATTER_ROWS, len(ctl), total_ctl, SAMPLE_PER_KIND))
+        for ci, c in enumerate(ctl):
+            if ci % 5 == 0:
+                print("    [controls %s/%s] control %d/%d" % (ds, view, ci, len(ctl)), flush=True)
             if c.get("dis"):
                 continue
-            idx = _nth(pg, None, c, 0, ctl)
+            idx = _nth(pg, None, c, 0, ctl_all)
             sigs = {_signature(pg)}
             try:
                 if c["t"] == "select":
@@ -476,10 +637,12 @@ def pass_controls(ds, src_df, br, pages):
                 for what, js, arg in acts:
                     pg.evaluate(js, arg)
                     pg.wait_for_timeout(300)
+                    if view == "scatter":
+                        o, waited = settled_oracle(pg)           # a 300k-point redraw outlasts the fixed wait: let it finish, as a user would
+                        settle_ms.append(waited)
                     _after_action(ds, view, what, pg, base_err)
                     sigs.add(_signature(pg))
                     if view == "scatter":
-                        o = jsval(pg, SCAT_ORACLE)
                         if isinstance(o, dict):
                             mode = jsval(pg, "document.getElementById('drawmode')?document.getElementById('drawmode').value:''")
                             if mode in ("lines", "sticks"):
@@ -496,10 +659,13 @@ def pass_controls(ds, src_df, br, pages):
                 check("controls", ds, view, "control %s can be exercised" % c["id"], False, str(exc)[:200])
             if len(sigs) == 1:
                 inert.append(c["id"])
+        if settle_ms:
+            info("controls", ds, view, "redraw time", "after a control the plot needed up to %d ms (median %d ms) beyond the fixed 300 ms wait to show the selected rows (limit %d ms)"
+                 % (max(settle_ms), sorted(settle_ms)[len(settle_ms) // 2], SETTLE_LIMIT_MS))
         errs = pg.errs[base_err:]
         check("controls", ds, view, "no page error while every control was exercised", not errs, errs[:2])
-        info("controls", ds, view, "inventory", "%d controls, %d exercised; first points drawn %s. Controls whose every value left plot AND tables unchanged (restyle-only, advisory, or dead -- review): %s"
-             % (len(ctl), exercised, npts0, ", ".join(inert) if inert else "none"))
+        info("controls", ds, view, "inventory", "%d controls found, %d exercised; first points drawn %s. Controls whose every value left plot AND tables unchanged (restyle-only, advisory, or dead -- review): %s"
+             % (total_ctl, exercised, npts0, ", ".join(inert) if inert else "none"))
         pg.close()
 
 
@@ -552,7 +718,12 @@ def main(argv=None) -> int:
     ap.add_argument("--datasets", default=None, help="comma list: syn1, syn2, harm (built-in path) or any registered name (default: all available)")
     ap.add_argument("--passes", default="stats,cross,bands,controls")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--full-controls", action="store_true", help="exercise EVERY control of every page even for a data set with more than %d rows (slow: hours on a million-row page)" % BIG_SCATTER_ROWS)
     a = ap.parse_args(argv)
+    try:
+        sys.stdout.reconfigure(line_buffering=True)      # progress is visible while a long run is going
+    except Exception:  # noqa: BLE001
+        pass
     if not a.datasets:
         a.datasets = default_datasets()
     ok, why = guard()
@@ -604,6 +775,12 @@ def main(argv=None) -> int:
             if bands is None and (d / "pages" / "padb_viewer_bands.json").exists():
                 bands = d / "pages" / "padb_viewer_bands.json"
             df, gk = load_source(src)
+            if df.attrs.get("marker_rows"):
+                info("setup", ds, "-", "instrument no-data marker in the source", "%d rows hold a value beyond +-1e30 (the SCPI 'not a number' 9.91E+37); they are no measurement and are left out, as the tool leaves them out"
+                     % df.attrs["marker_rows"])
+            if df.attrs.get("blank_rows"):
+                info("setup", ds, "-", "rows without a measurement", "%d of the source's %d rows hold no value and are left out, as the tool leaves them out (%d rows are judged)"
+                     % (df.attrs["blank_rows"], df.attrs["blank_rows"] + len(df), len(df)))
             if "stats" in passes:
                 pass_stats(ds, df, gk, br, pages)
             if "cross" in passes:
@@ -611,7 +788,7 @@ def main(argv=None) -> int:
             if "bands" in passes:
                 pass_bands(ds, df, bands, br, pages)
             if "controls" in passes:
-                pass_controls(ds, df, br, pages)
+                pass_controls(ds, df, br, pages, full_controls=a.full_controls)
             done.append(ds)
     finally:
         br.close()

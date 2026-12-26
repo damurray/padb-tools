@@ -30,6 +30,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 import padb_loader_adapter as ad
+import padb_nodata as _nodata
 
 BATCH_ROWS = 400_000
 AGG_BATCH = 8                  # aggregates per query: ~65 at once need far more memory than a few at a time
@@ -91,7 +92,7 @@ class _Src:
 
     def present(self, c) -> str:
         if _is_float(self.types[c]):
-            return "(%s IS NOT NULL AND NOT isnan(%s))" % (_id(c), _id(c))
+            return "(%s IS NOT NULL AND NOT isnan(%s) AND NOT %s)" % (_id(c), _id(c), _nodata.sql_is_marker(_id(c)))
         return "(%s IS NOT NULL)" % _id(c)
 
     def one(self, sql, params=None):

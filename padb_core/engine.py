@@ -16,6 +16,7 @@ from pathlib import Path
 import duckdb
 import pyarrow.parquet as pq
 
+import padb_nodata as _nodata
 from .columns import detect_columns, qi
 from .conditions import GroupIndex
 from .filterconfig import FilterConfig
@@ -125,9 +126,9 @@ class Dataset:
         def num(c):
             return f"TRY_CAST(r.{qi(c)} AS DOUBLE)"
 
-        hi = (f"CASE WHEN isnan({num(self.hi_col)}) THEN NULL ELSE {num(self.hi_col)} END"
+        hi = (f"CASE WHEN isnan({num(self.hi_col)}) OR {_nodata.sql_is_marker(num(self.hi_col))} THEN NULL ELSE {num(self.hi_col)} END"
               if self.hi_col else "CAST(NULL AS DOUBLE)")
-        lo = (f"CASE WHEN isnan({num(self.lo_col)}) THEN NULL ELSE {num(self.lo_col)} END"
+        lo = (f"CASE WHEN isnan({num(self.lo_col)}) OR {_nodata.sql_is_marker(num(self.lo_col))} THEN NULL ELSE {num(self.lo_col)} END"
               if self.lo_col else "CAST(NULL AS DOUBLE)")
         con.execute(f"""
             CREATE TABLE pts0 AS
@@ -138,6 +139,7 @@ class Dataset:
                      {hi} AS yhi0, {lo} AS ylo0, r.file_row_number AS rid{dsel}
               FROM read_parquet('{src}', file_row_number=true) r {gjoin} {tjoin}
             ) WHERE x IS NOT NULL AND y IS NOT NULL AND NOT isnan(x) AND NOT isnan(y)
+              AND NOT {_nodata.sql_is_marker('y')}
             ORDER BY x, rid""")
         con.execute(self.limits.view_sql())
         r = con.execute("SELECT count(*), min(x), max(x), count(DISTINCT serial), "

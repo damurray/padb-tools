@@ -47,6 +47,7 @@ import padb_bands
 import padb_brand
 import padb_palette
 import padb_limits
+import padb_nodata as _nodata
 import padb_viewsel as _viewsel
 from padb_core import Dataset as _CoreDataset, FilterSpec, FilterConfig, lockio
 from padb_core import filterconfig as _filterconfig
@@ -182,6 +183,11 @@ class PandasDataSet:
         df["y"] = pd.to_numeric(df["y"], errors="coerce")
         df["yhi"] = pd.to_numeric(df[self.hi_col], errors="coerce") if self.hi_col else np.nan
         df["ylo"] = pd.to_numeric(df[self.lo_col], errors="coerce") if self.lo_col else np.nan
+        # the instrument's 9.91E+37 "not a number" is no measurement, as in the DuckDB engine and the page loaders (padb_nodata.py)
+        for _c in ("y", "yhi", "ylo"):
+            _m = _nodata.np_mask(df[_c].to_numpy(dtype=float))
+            if _m.any():
+                df.loc[_m, _c] = np.nan
         df = df.dropna(subset=["x", "y"])
         # Site is embedded in the Group text as "Site: <name>" (see
         # _build_compare_csv). Parse it out; absent -> single "(all)" site.

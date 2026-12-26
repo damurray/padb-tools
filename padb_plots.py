@@ -34,6 +34,7 @@ import plotly.offline as _plo
 from plotly.subplots import make_subplots
 
 import padb_stats as pst
+import padb_nodata as _nodata
 
 INT_SENTINEL = 2_147_483_647
 
@@ -1692,7 +1693,8 @@ PADB_lockInit();
 def _sfloat(v):
     try:
         f = float(v)
-        return np.nan if _is_int_sentinel(f) else f
+        # INT_MAX and the instrument's 9.91E+37 "not a number" are both "no measurement" (padb_nodata.py)
+        return np.nan if (_is_int_sentinel(f) or _nodata.is_marker(f)) else f
     except (TypeError, ValueError):
         return np.nan
 
@@ -8448,7 +8450,7 @@ def _load_scatter_for_stats(csv_path: Path, x_col: str | None = None) -> pd.Data
             s = str(v).strip().lstrip('<=>').strip()
             try:
                 f = float(s)
-                return np.nan if _is_int_sentinel(f) else f
+                return np.nan if (_is_int_sentinel(f) or _nodata.is_marker(f)) else f
             except (ValueError, TypeError):
                 return np.nan
         return series.map(_pl)
