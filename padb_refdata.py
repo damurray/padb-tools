@@ -184,6 +184,12 @@ def facts(e: dict) -> dict:
     out["sampled"] = bool(sampled)
     out["rows"] = int(len(df))
     cols = list(df.columns)
+    if "Group" in cols and "Serial Number" not in cols:
+        # the original PADB scatter CSV keeps the serial only inside Group ("Serial Number: US123  Port: RF1 ...")
+        ser_s = df["Group"].astype(str).str.extract(r"Serial Number:\s*(\S+)")[0]
+        if ser_s.notna().any():
+            df["Serial Number"] = ser_s
+            cols = list(df.columns)
     if "Serial Number" in cols and "Group" in cols:                  # PADB-style table (scatter CSV or its parquet)
         out["format"] = "padb-style"
         ser, xcol = "Serial Number", next((c for c in cols if "frequency" in c.lower() and c != "Group"), None)

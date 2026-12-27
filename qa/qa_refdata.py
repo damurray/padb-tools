@@ -54,6 +54,17 @@ def main():
     ents, bad = R.load()
     check("RD-EMPTY: no registry file is an empty registry with no complaint", ents == [] and bad == "", (ents, bad))
 
+    import pandas as _pd
+    gin = tmp / "group_serial.csv"
+    _pd.read_csv(_padb_csv(tmp / "gs_src.csv", 3)).drop(columns=["Serial Number"]).to_csv(gin, index=False)
+    gf = R.facts({"name": "gs", "kind": "csv", "path": str(gin), "roles": ["audit"]})
+    check("RD-GROUPSER: a PADB CSV whose serial is only inside Group is a padb-style table, serials counted from the Group (3)",
+          gf.get("format") == "padb-style" and gf.get("serials") == 3 and not gf.get("problems"), {k: gf.get(k) for k in ("format", "serials", "problems")})
+    nof = tmp / "no_serial.csv"
+    _pd.DataFrame({"Group": ["Mode: 0"] * 2, "Frequency (MHz)": [1, 2], "V": [1.0, 2.0]}).to_csv(nof, index=False)
+    nf = R.facts({"name": "ns", "kind": "csv", "path": str(nof), "roles": ["audit"]})
+    check("RD-GROUPSER: a Group with no serial anywhere is still refused", nf.get("format") == "unknown" and nf.get("problems"), nf.get("format"))
+
     ok, why = R.add({"name": "good1", "kind": "csv", "path": str(_padb_csv(tmp / "good.csv", 4, ("Room", "0.0 Deg C"))),
                      "family": "Test", "roles": ["audit"]})
     check("RD-ADD: a well-formed entry is saved and read back", ok and [e["name"] for e in R.load()[0]] == ["good1"], why)
