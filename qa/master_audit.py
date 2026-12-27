@@ -183,10 +183,28 @@ def make_syn2(d: Path):
     return d / "syn2.parquet"
 
 
-def build_pages(src: Path, out: Path, views: list[str]) -> dict[str, Path]:
-    out.mkdir(parents=True, exist_ok=True)
+def job_for(src: Path, out: Path, views: list[str], columns=None) -> dict:
+    """The throwaway job the audit builds a data set's pages from. A source whose swept x is a 'Frequency Offset' column (phase noise)
+    is given that axis label and unit, exactly as a real job has them: without them the build treats the offsets as an RF carrier,
+    writes the SG6311A carrier bands (9 kHz and up) and the audit then judges the page against bands a real offset page never has."""
     job = {("csv_path" if src.suffix == ".csv" else "parquet_path"): str(src), "results_dir": str(out), "views": views,
            "publish_to": "", "spec_direction": "auto"}
+    if columns is None and src.suffix == ".csv":
+        import pandas as pd
+        columns = list(pd.read_csv(src, nrows=0).columns)
+    if columns:
+        xc = x_column(columns)
+        if "offset" in xc.lower():
+            m = re.search(r"\(([A-Za-z]+)\)\s*$", xc)
+            job["x_label"] = xc
+            if m:
+                job["x_unit"] = m.group(1)
+    return job
+
+
+def build_pages(src: Path, out: Path, views: list[str]) -> dict[str, Path]:
+    out.mkdir(parents=True, exist_ok=True)
+    job = job_for(src, out, views)
     jp = out.parent / (out.name + "_v2_job.json")
     jp.write_text(json.dumps(job), encoding="utf-8")
     r = subprocess.run([sys.executable, str(HERE / "padb_v2.py"), str(jp), "--no-publish"], capture_output=True, text=True,
@@ -581,7 +599,16 @@ def sample_controls(ctl: list, per_kind: dict) -> list:
     return [c for c in ctl if id(c) in keep]
 
 
-def pass_controls(ds, src_df, br, pages, full_controls=False):
+def random_sample_controls(ctl: list, n: int, rng) -> list:
+    """n controls drawn at random (a different n each run unless the seed is given); all of them when there are n or fewer.
+    Document order is kept so the page is walked top to bottom."""
+    if n <= 0 or len(ctl) <= n:
+        return list(ctl)
+    keep = set(int(i) for i in rng.choice(len(ctl), size=n, replace=False))
+    return [c for i, c in enumerate(ctl) if i in keep]
+
+
+def pass_controls(ds, src_df, br, pages, full_controls=False, sample_n=0, rng=None):
     """Exercise every control; after every action: no error, plot still there, and (scatter) points drawn == the rows the
     checkboxes + frequency window select from the page's raw rows.  Controls that never change the page are listed."""
     for view, path in pages.items():
@@ -609,7 +636,11 @@ def pass_controls(ds, src_df, br, pages, full_controls=False):
         inert = []
         total_ctl = len(ctl)
         ctl_all = ctl
-        if len(src_df) > BIG_SCATTER_ROWS and not full_controls:
+        if sample_n and rng is not None and not full_controls:
+            ctl = random_sample_controls(ctl, sample_n, rng)
+            info("controls", ds, view, "random sample", "%d of %d controls were exercised (%d drawn at random for this run; the run's seed is in the report header)"
+                 % (len(ctl), total_ctl, sample_n))
+        elif len(src_df) > BIG_SCATTER_ROWS and not full_controls:
             ctl = sample_controls(ctl, SAMPLE_PER_KIND)
             info("controls", ds, view, "sampled", "%d rows is over %d, so %d of %d controls were exercised (up to %s per kind, evenly spread, first and last included); use --full-controls for all"
                  % (len(src_df), BIG_SCATTER_ROWS, len(ctl), total_ctl, SAMPLE_PER_KIND))
@@ -719,7 +750,15 @@ def main(argv=None) -> int:
     ap.add_argument("--passes", default="stats,cross,bands,controls")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--full-controls", action="store_true", help="exercise EVERY control of every page even for a data set with more than %d rows (slow: hours on a million-row page)" % BIG_SCATTER_ROWS)
+    ap.add_argument("--sample-controls", type=int, default=0, metavar="N", help="exercise N controls per page, drawn at random, a different N each run (0 = the fixed evenly-spread sample for big data sets, all controls for small ones)")
+    ap.add_argument("--seed", type=int, default=None, help="seed for --sample-controls (default: new each run; printed and written to the report so a run can be repeated)")
     a = ap.parse_args(argv)
+    import numpy as np
+    seed = a.seed if a.seed is not None else int(time.time() * 1000) % (2 ** 31)
+    rng = np.random.default_rng(seed) if a.sample_controls else None
+    if a.sample_controls:
+        print("random control sample: %d per page, seed %d (repeat with --seed %d)" % (a.sample_controls, seed, seed), flush=True)
+        info("setup", "-", "-", "random control sample", "%d per page, seed %d (repeat with --seed %d)" % (a.sample_controls, seed, seed))
     try:
         sys.stdout.reconfigure(line_buffering=True)      # progress is visible while a long run is going
     except Exception:  # noqa: BLE001
@@ -788,7 +827,7 @@ def main(argv=None) -> int:
             if "bands" in passes:
                 pass_bands(ds, df, bands, br, pages)
             if "controls" in passes:
-                pass_controls(ds, df, br, pages, full_controls=a.full_controls)
+                pass_controls(ds, df, br, pages, full_controls=a.full_controls, sample_n=a.sample_controls, rng=rng)
             done.append(ds)
     finally:
         br.close()

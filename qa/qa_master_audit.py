@@ -140,6 +140,21 @@ def main() -> int:
           and len([c for c in smp if c["t"] == "check"]) == 5 and [c["id"] for c in smp] == sorted([c["id"] for c in smp], key=lambda i: [c["id"] for c in ctls].index(i)),
           (sel, rng_))
     check("MA-CAP: under the cap nothing is dropped", M.sample_controls(ctls[:3], {"select": 8}) == ctls[:3])
+    import numpy as _np
+    r1 = M.random_sample_controls(ctls, 20, _np.random.default_rng(1))
+    r1b = M.random_sample_controls(ctls, 20, _np.random.default_rng(1))
+    r2 = M.random_sample_controls(ctls, 20, _np.random.default_rng(2))
+    order = [c["id"] for c in ctls]
+    check("MA-RSAMPLE: n controls at random, no repeats, document order kept; the same seed repeats the draw, another seed draws different ones; n or fewer keeps all",
+          len(r1) == 20 and len({c["id"] for c in r1}) == 20 and [c["id"] for c in r1] == sorted([c["id"] for c in r1], key=order.index)
+          and r1 == r1b and r1 != r2 and M.random_sample_controls(ctls, 75, _np.random.default_rng(1)) == ctls and M.random_sample_controls(ctls, 100, _np.random.default_rng(1)) == ctls,
+          ([c["id"] for c in r1][:5], [c["id"] for c in r2][:5]))
+    opn2 = tmp / "offset_job.csv"
+    pd.DataFrame({"Group": ["Mode: 1"] * 2, "Frequency Offset (Hz)": [1, 3], "Level (dBc/Hz)": [-85.0, -97.0]}).to_csv(opn2, index=False)
+    ojob = M.job_for(opn2, tmp / "o", ["scatter"])
+    cjob = M.job_for(tmp / "marker.csv", tmp / "c", ["scatter"], columns=["Group", "Frequency (MHz)", "Level (dBc)"])
+    check("MA-OFFJOB: a source whose x is a Frequency Offset column is built with that axis label and unit (so the build writes no RF carrier bands); a carrier source is left as it was",
+          ojob.get("x_label") == "Frequency Offset (Hz)" and ojob.get("x_unit") == "Hz" and "x_label" not in cjob and "x_unit" not in cjob, (ojob, cjob))
     mkp = tmp / "marker.csv"
     pd.DataFrame({"Group": ["Port: RF1"] * 3, "Frequency (MHz)": [10.0] * 3, "Level (dBc)": [-100.0, -9.91e37, -110.0],
                   "Serial Number": ["A", "B", "C"], "Upper Limit (<=)": [-60.0] * 3}).to_csv(mkp, index=False)
