@@ -352,6 +352,10 @@
       "passed": 14,
       "failed": 0
     },
+    "qa_env_pairing": {
+      "passed": 18,
+      "failed": 0
+    },
     "qa_refdata": {
       "passed": 33,
       "failed": 0

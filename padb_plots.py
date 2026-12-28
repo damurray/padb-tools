@@ -6542,17 +6542,27 @@ def _build_env_distribution_html(df: pd.DataFrame, cfg: dict, title: str) -> str
     # -------------------------------------------------------------------------
     # 3.  Delta from Room: merge non-room rows with room rows
     # -------------------------------------------------------------------------
+    # Pair a temperature reading with the SAME unit's Room reading under the SAME settings (Mode, AlcState, Port, ... -- every Group dimension
+    # but the serial and the run identifiers, which differ between the Room run and the hot run by construction). Joining on serial and
+    # frequency alone subtracted a Mode 1 Room value from a Mode 0 hot value and counted every Room x hot combination (2026-12-27).
+    _pair_cols = ["Serial", "_spur", "Frequency_MHz"]
+    if "Group" in df.columns:
+        _pkm = {g: _pair_group_key(g, drop_serial=True) for g in df["Group"].dropna().unique()}
+        df["_pairkey"] = df["Group"].map(_pkm).fillna("")
+        _pair_cols = _pair_cols + ["_pairkey"]
     room_base = (
-        df[df["Temperature"] == "Room"][["Serial", "_spur", "Frequency_MHz", "Value"]]
+        df[df["Temperature"] == "Room"][_pair_cols + ["Value"]]
         .copy()
         .rename(columns={"Value": "Room_Value"})
     )
+    if "_pairkey" in _pair_cols:         # repeats of one Room reading are averaged first, so each hot reading is paired once
+        room_base = room_base.groupby(_pair_cols, as_index=False, dropna=False)["Room_Value"].mean()
     non_room_base = df[df["Temperature"] != "Room"].copy()
 
     merged = pd.DataFrame()
     if len(room_base) > 0 and len(non_room_base) > 0:
         merged = non_room_base.merge(
-            room_base, on=["Serial", "_spur", "Frequency_MHz"], how="inner"
+            room_base, on=_pair_cols, how="inner"
         )
         merged["delta"] = merged["Value"] - merged["Room_Value"]
 
@@ -13677,6 +13687,33 @@ function toggleEcWorkflow(){_afToggleWorkflow(EC_AF);}
 """
 
 
+def _is_run_identifier_dim(key: str) -> bool:
+    """True for a Group dimension that only TAGS which run a row came from (Test Run Datetime, Run NN), not a setting. Room and a temperature
+    are measured in separate runs, so a unit's Room and hot readings never share these; they must be ignored when pairing the two. Narrower than
+    _is_coverage_identifier_dim on purpose: Site / Process Center / Test Event Status are settings of the measurement and still have to match."""
+    k = (key or "").strip().lower()
+    if any(t in k for t in ("datetime", "timestamp")):
+        return True
+    if "date" in k and "time" in k:
+        return True
+    return bool(re.match(r"^(test\s+)?run(\s*(number|no\.?|index|idx|id|#|tag))?$", k))
+
+
+def _pair_group_key(group_str, drop_serial: bool = False) -> str:
+    """The Group text a Room row and a temperature row must SHARE to be one unit's pair: every dimension except the run identifiers (and, with
+    drop_serial, the serial). Sorted, so key order never matters. Used by the Environmental Coverage and Distribution views alike, so both
+    pair the same readings (2026-12-27: Distribution paired on serial alone, Coverage on the identical full Group; they disagreed)."""
+    kv = _parse_group_kv(group_str)
+    keep = []
+    for k, v in kv.items():
+        if _is_run_identifier_dim(k):
+            continue
+        if drop_serial and any(w in k.lower() for w in ("serial", "unit id", "dut id", "s/n")):
+            continue
+        keep.append("%s=%s" % (k, v))
+    return "|".join(sorted(keep))
+
+
 def _make_ec_gf_key(group_str: str) -> str:
     """Convert a full Group label to a GF condition key (matches _condKeyForStat format)."""
     _serial_kws = ("serial", "unit id", "dut id", "s/n")
@@ -13717,9 +13754,12 @@ def _aggregate_env_coverage_data(df: pd.DataFrame, cfg: dict) -> tuple:
         if c not in serial_cols
         and any(kw in c.removeprefix("_grp_").lower() for kw in _port_kws)
     }
+    # A run identifier (Test Run Datetime, Run NN) tags WHICH run a row came from. Room and a temperature are separate runs, so keeping it as a
+    # condition split them into different conditions and no unit could ever be paired (2026-12-27); it is ignored here, like the pairing key does.
     cond_cols = [
         c for c in grp_cols
         if c not in serial_cols and c not in port_cols
+        and not _is_run_identifier_dim(c.removeprefix("_grp_"))
         and 1 < df[c].nunique(dropna=True) <= 50
     ]
 
@@ -13767,6 +13807,15 @@ def _aggregate_env_coverage_data(df: pd.DataFrame, cfg: dict) -> tuple:
     # point-precisely here.
     _ec_flmap = _freq_label_map(sorted(df["Frequency_MHz"].dropna().unique()), cfg.get("x_unit", "MHz"))
 
+    # A unit's Room and hot readings come from different runs, so they never share the full Group text (Test Run Datetime differs). Pair on the
+    # Group without its run identifiers instead (_pair_group_key). Repeats keep the page's existing rule (the first row), so a dataset whose Room and
+    # hot runs already shared a Group is unchanged.
+    _pk_map = {g: _pair_group_key(g) for g in df["Group"].dropna().unique()}
+    df["_pairkey"] = df["Group"].map(_pk_map)
+    if "Serial" in df.columns:       # the serial may live in its OWN column (padbloader files), not in the Group text: a pair is ONE unit's
+        df["_pairkey"] = df["_pairkey"].fillna("") + "||" + df["Serial"].astype(str)
+    _first_group = df.dropna(subset=["Group"]).groupby("_pairkey")["Group"].first()
+
     for sc, sc_df in df.groupby("_super_cond", sort=True):
         all_freqs = sorted(float(f) for f in sc_df["Frequency_MHz"].dropna().unique())
         n_f = len(all_freqs)
@@ -13776,7 +13825,7 @@ def _aggregate_env_coverage_data(df: pd.DataFrame, cfg: dict) -> tuple:
         room_df = sc_df[sc_df["Temperature"].isin(room_values)]
         if len(room_df):
             room_pivot = room_df.pivot_table(
-                index="Group", columns="Frequency_MHz", values="Value", aggfunc="first"
+                index="_pairkey", columns="Frequency_MHz", values="Value", aggfunc="first"
             )
         else:
             room_pivot = pd.DataFrame()
@@ -13787,7 +13836,7 @@ def _aggregate_env_coverage_data(df: pd.DataFrame, cfg: dict) -> tuple:
             tdf = sc_df[sc_df["Temperature"] == temp]
             if len(tdf):
                 temp_pivots[temp] = tdf.pivot_table(
-                    index="Group", columns="Frequency_MHz", values="Value", aggfunc="first"
+                    index="_pairkey", columns="Frequency_MHz", values="Value", aggfunc="first"
                 )
 
         # Per-DUT, per-frequency Limit/Spec/Uncertainty pivots, same shape as
@@ -13803,26 +13852,26 @@ def _aggregate_env_coverage_data(df: pd.DataFrame, cfg: dict) -> tuple:
                            ("Spec_Hi", "min"), ("Spec_Lo", "max"),
                            ("Unc_Hi", "min"), ("Unc_Lo", "max")):
             if _col in sc_df.columns:
-                _p = sc_df.pivot_table(index="Group", columns="Frequency_MHz", values=_col, aggfunc=_agg)
+                _p = sc_df.pivot_table(index="_pairkey", columns="Frequency_MHz", values=_col, aggfunc=_agg)
                 if len(_p):
                     spec_pivots[_col] = _p
 
         # Build per-DUT data
         duts: dict = {}
-        groups_in_sc = sc_df["Group"].dropna().unique()
+        groups_in_sc = sc_df["_pairkey"].dropna().unique()
 
         for grp in groups_in_sc:
             # Extract serial label (from _grp_Serial Number column, Group string,
             # or -- when Serial Number is a separate CSV column rather than part
             # of the Group text at all, e.g. a real UHP amplifier pod -- the
             # already-standardized plain "Serial" column the loader produces)
-            grp_rows = sc_df[sc_df["Group"] == grp]
+            grp_rows = sc_df[sc_df["_pairkey"] == grp]
             if ser_col and ser_col in grp_rows.columns:
                 ser_vals = grp_rows[ser_col].dropna().unique()
                 serial = str(ser_vals[0]) if len(ser_vals) else str(grp)
             else:
                 # Parse from Group string
-                m = re.search(r'Serial Number:\s*(\S+)', str(grp), re.IGNORECASE)
+                m = re.search(r'Serial Number:\s*(\S+)', str(_first_group.get(grp, grp)), re.IGNORECASE)
                 if m:
                     serial = m.group(1)
                 elif "Serial" in grp_rows.columns and grp_rows["Serial"].notna().any():
@@ -13831,7 +13880,7 @@ def _aggregate_env_coverage_data(df: pd.DataFrame, cfg: dict) -> tuple:
                     serial = str(grp)
 
             all_serials_set.add(serial)
-            gf_key = _make_ec_gf_key(str(grp))
+            gf_key = _make_ec_gf_key(str(_first_group.get(grp, grp)))
 
             # Extract port value so RF1/RF2 are separate data points in same population
             port_val = None

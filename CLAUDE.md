@@ -131,6 +131,8 @@ Every `padb_run.py` run tees stdout to `results_dir/padb_run_YYYYMMDD_HHMMSS.log
 - **Environmental (Type=60) `_load_env_csv`** — reads by exact PADB column name; values >2e9 in UDE/LDE/UDE(Max)/LDE(Max) clamped to NaN (PADB writes INT_MAX on env-compute failure).
 - **`_parse_group_kv()`** — splits Group on **2+ spaces** (preserves multi-word keys). Colon-less fragments from PADB's value-padding (`"Frequency (MHz):  10"`) are re-merged before matching (the padding-bug fix; also in `_build_stat_summary_html`'s inline parser). Serial-key detection: name contains `serial`/`unit id`/`dut id`/`s/n`, OR >50% of values match `^[A-Z]{2,3}\d{5,}$`. Serial keys excluded from condition dropdowns; single-distinct-value keys excluded (no info — so a constant grouping item like an all-"P" `Test Event Status` legitimately never appears as a filter). Temperature = a key containing `"temp"` (boxplot) or the `Test Step` column; Room ≈ value closest to 25. Phase-noise serial-collapse (Serial not in Group) auto-handled by reading `df["Serial"]`.
 
+- **Environmental (Room vs temperature) pairing (2026-12-27):** a delta pairs a temperature reading with the SAME unit's Room reading in the SAME Group in every dimension, run identifiers (`Test Run Datetime`, `Run`) ignored (`padb_plots._pair_group_key`). Environmental runs are a one-off campaign; Room readings from other periods or test groups are not pairs. Used by the Environmental Coverage and Distribution views alike (`qa_env_pairing`); a new view that subtracts Room must use it.
+
 ## Statistics notes
 
 - **NP TI** (`_nonparametric_ti`, scipy beta.cdf): tightest symmetric order-stat bounds meeting P/C; needs n≥~39 for P=C=0.90; `null` when a serial filter is active (no client recompute).
