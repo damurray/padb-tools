@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 181,
+      "passed": 182,
       "failed": 0
     },
     "qa_padb": {
@@ -354,6 +354,10 @@
     },
     "qa_env_pairing": {
       "passed": 18,
+      "failed": 0
+    },
+    "qa_label_entities": {
+      "passed": 9,
       "failed": 0
     },
     "qa_webgl_fallback": {

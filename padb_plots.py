@@ -9939,11 +9939,11 @@ function toggleStatPanel(){
   var btn=document.getElementById('stat_toggle_btn');
   if(!el||!btn) return;
   if(el.style.display==='none'){
-    el.style.display='';btn.textContent='&#9660; Statistics Table';
+    el.style.display='';btn.innerHTML='&#9660; Statistics Table';
     var _r=getFilteredCondsAndParams();
     updateStatPanel(_r.conds,_r.params,undefined,_r.condsAll);
   } else {
-    el.style.display='none';btn.textContent='&#9658; Statistics Table';
+    el.style.display='none';btn.innerHTML='&#9658; Statistics Table';
   }
   if(typeof saveState==='function') saveState();   // persist panel-open across view switches
 }
@@ -16902,10 +16902,10 @@ function toggleStatPanel(){
   var btn=document.getElementById('box_stat_toggle_btn');
   if(!el||!btn) return;
   if(el.style.display==='none'){
-    el.style.display='';btn.textContent='&#9660; Statistics Table';
+    el.style.display='';btn.innerHTML='&#9660; Statistics Table';
     updateStatsTable(getSelectedConds(),getYFilter(),getSelectedBoxSerials(),getSelectedTemps());
   } else {
-    el.style.display='none';btn.textContent='&#9658; Statistics Table';
+    el.style.display='none';btn.innerHTML='&#9658; Statistics Table';
   }
   if(typeof saveState==='function') saveState();   // persist panel-open across view switches
 }
