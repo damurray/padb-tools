@@ -133,6 +133,8 @@ Every `padb_run.py` run tees stdout to `results_dir/padb_run_YYYYMMDD_HHMMSS.log
 
 - **Environmental (Room vs temperature) pairing (2026-12-27):** a delta pairs a temperature reading with the SAME unit's Room reading in the SAME Group in every dimension, run identifiers (`Test Run Datetime`, `Run`) ignored (`padb_plots._pair_group_key`). Environmental runs are a one-off campaign; Room readings from other periods or test groups are not pairs. Used by the Environmental Coverage and Distribution views alike (`qa_env_pairing`); a new view that subtracts Room must use it.
 
+- **No WebGL (2026-12-28):** only the scatter view (and the parquet viewer) draw `scattergl`. `PADB_webglOk()` (shared prelude; `?nogl=1` forces no) switches scatter to SVG traces, keeping min/max per x range plus every failing point above ~30,000 points, with a banner naming the Edge fix (`edge://flags` -> Override software rendering list = Enabled). Pinned by `qa_webgl_fallback`; a new view that draws `scattergl` must use the same probe.
+
 ## Statistics notes
 
 - **NP TI** (`_nonparametric_ti`, scipy beta.cdf): tightest symmetric order-stat bounds meeting P/C; needs n≥~39 for P=C=0.90; `null` when a serial filter is active (no client recompute).

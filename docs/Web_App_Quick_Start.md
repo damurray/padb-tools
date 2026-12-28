@@ -82,6 +82,7 @@ Open **Memory budget** under the drop zone (or the **Memory:** link in the viewe
 ## If something looks wrong
 
 - **Run finished but no CSV:** add `"TestRun_RunStatus": "{All}"` to the job's `subex` block.
+- **Scatter plot says "WebGL is not supported" (managed Edge):** the browser has WebGL blocked. New pages now draw a slower fallback and say so in a yellow banner (very large plots show the lowest and highest value in each x range plus every failing point; the tables and statistics still use every point). To get the full fast plot, in Edge open `edge://flags`, set **Override software rendering list** to **Enabled**, then restart Edge. The parquet viewer shows the same banner.
 - **A button does nothing:** the server is older than the page. Restart `Start_web.bat`, then Ctrl+F5.
 - **Not sure what a control affects:** hover it and read the chain strip.
 - **Anything else:** `PADB_Tools_Guide.md`, or `GETTING_STARTED.md` for the map of all the docs.

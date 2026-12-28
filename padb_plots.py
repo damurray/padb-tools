@@ -701,6 +701,57 @@ function _decimateClient(rows){
   });
   return out;
 }
+function _noGlReduce(rows){
+  if(!rows||rows.length<=PADB_NOGL_CAP) return rows;
+  var parts={};
+  rows.forEach(function(r){
+    var k=(typeof DEC_PARTITION_COLS!=='undefined'&&DEC_PARTITION_COLS.length)?DEC_PARTITION_COLS.map(function(c){var v=r[c];return String(v===null||v===undefined?'':v);}).join(''):'';
+    (parts[k]=parts[k]||[]).push(r);
+  });
+  var pk=Object.keys(parts), nb=Math.max(2,Math.floor(PADB_NOGL_CAP/2/pk.length));
+  var logEl=document.getElementById('log_x_chk'), useLog=!!(logEl&&logEl.checked);
+  var out=[];
+  /* Many small series each keep their points whole; halve the per-series bucket count until the
+     total is near the cap (failing points are always kept, so it can stay above the cap). */
+  for(var _try=0;_try<12;_try++){
+  out=[];
+  pk.forEach(function(k){
+    var sub=parts[k];
+    if(sub.length<=nb*2){ out=out.concat(sub); return; }
+    var xmin=Infinity,xmax=-Infinity;
+    sub.forEach(function(r){var x=r.Frequency_MHz; if(x<xmin)xmin=x; if(x>xmax)xmax=x;});
+    var uL=useLog&&xmin>0, lo=uL?Math.log10(xmin):xmin, span=(uL?Math.log10(xmax):xmax)-lo;
+    var keep={}, bmn={}, bmx={};
+    sub.forEach(function(r,i){
+      var b=0;
+      if(span>0){ var xv=uL?(r.Frequency_MHz>0?Math.log10(r.Frequency_MHz):lo):r.Frequency_MHz; b=Math.floor((xv-lo)/span*nb); if(b<0)b=0; if(b>=nb)b=nb-1; }
+      if(!(b in bmn)||r.Value<sub[bmn[b]].Value) bmn[b]=i;
+      if(!(b in bmx)||r.Value>sub[bmx[b]].Value) bmx[b]=i;
+      if(_scatRowFail(r)===true) keep[i]=1;
+    });
+    Object.keys(bmn).forEach(function(b){keep[bmn[b]]=1; keep[bmx[b]]=1;});
+    Object.keys(keep).map(Number).sort(function(a,b){return a-b;}).forEach(function(i){out.push(sub[i]);});
+  });
+  if(out.length<=PADB_NOGL_CAP*1.1||nb<=2) break;
+  nb=Math.max(2,Math.floor(nb/2));
+  }
+  return out;
+}
+/* Banner above the plot when WebGL is unavailable: what is drawn, and how to turn WebGL on in
+   Edge. Hidden when WebGL works. */
+function _noGlBanner(glOk,total,shown){
+  var el=document.getElementById('nogl_note');
+  if(glOk){ if(el) el.style.display='none'; return; }
+  if(!el){
+    el=document.createElement('div'); el.id='nogl_note';
+    el.style.cssText='margin:6px 0;padding:6px 10px;border:1px solid #e0b000;background:#fff8e1;font-size:12px;';
+    var pl=document.getElementById('plot'); if(pl&&pl.parentNode) pl.parentNode.insertBefore(el,pl);
+  }
+  var msg='WebGL is turned off in this browser, so this plot is drawn with a slower method.';
+  if(shown<total) msg+=' It shows '+shown.toLocaleString()+' of '+total.toLocaleString()+' points: the lowest and highest value in each x range, plus every failing point. The tables and statistics still use every point.';
+  msg+=' To get the full plot in Edge: open edge://flags, set "Override software rendering list" to Enabled, then restart Edge.';
+  el.textContent=msg; el.style.display='';
+}
 function _scatDecimateActive(){
   if(typeof SCATTER_DECIMATE_TOGGLE==='undefined'||!SCATTER_DECIMATE_TOGGLE) return false;
   var sa=document.getElementById('show_all_pts_chk');
@@ -770,6 +821,12 @@ function buildTraces(filtered){
      points" is off) -- `filtered` itself is left intact so the spec mask and the
      data-rows table still see every filtered row. */
   var _ptRows=_scatDecimateActive()?_decimateClient(filtered):filtered;
+  /* No WebGL: draw as SVG, and when there are too many points for SVG keep the min and max of
+     each x range plus EVERY failing point (markers modes only; lines/sticks are already one
+     value per x). Tables and statistics still use `filtered` (every point). */
+  var _glOk=PADB_webglOk(), _glTotal=_ptRows.length;
+  if(!_glOk&&drawMode!=='lines'&&drawMode!=='sticks') _ptRows=_noGlReduce(_ptRows);
+  _noGlBanner(_glOk,_glTotal,_ptRows.length);
   var groups={};
   _ptRows.forEach(function(r){
     var key=groupCols.length?groupCols.map(function(gc){var v=r[gc];return String(v===null||v===undefined?'(none)':v);}).join('  |  '):'(all)';
@@ -862,7 +919,7 @@ function buildTraces(filtered){
     // behind the data band; a scattergl mask sits in the same layer, drawn last
     // -> on top. Plotly 3.6 scattergl supports 'hv'/'linear' but NOT 'spline'
     // (SVG-only), so spline masks fall back to type:'scatter' (_specMaskType()).
-    var _mt=_specMaskType();
+    var _mt=PADB_webglOk()?_specMaskType():'scatter';
     if(_mask.hi.length) _maskTraces.push({
       type:_mt,mode:(_mask.hi.length<2?'markers':'lines'),
       x:_mask.hi.map(function(p){return p.x;}),y:_mask.hi.map(function(p){return p.y;}),
@@ -877,6 +934,7 @@ function buildTraces(filtered){
       hovertemplate:'Spec: %{y:.2f}<extra></extra>'});
   }
   _lastMaskTraces=_maskTraces;
+  if(!_glOk) traces.forEach(function(t){ if(t.type==='scattergl') t.type='scatter'; });
   return traces.concat(_maskTraces);
 }
 
@@ -4170,6 +4228,22 @@ _COMMON_JS = r"""
    null.toFixed crash, and the Plotly-3 axis-title breakage). Add cross-view helpers
    HERE, not per-view. Pinned by qa_regressions (common-prelude in every view). */
 function PADB_num(v){ if(v===null||v===undefined||v==='') return null; var f=parseFloat(v); return isFinite(f)?f:null; }
+/* Is WebGL usable in this browser? (Managed Edge often blocklists it -> Plotly scattergl shows
+   "WebGL is not supported".) Probed once with a throwaway canvas. "?nogl=1" in the page URL
+   forces "no" so the fallback can be tested on a machine that has WebGL. Only the scatter view
+   draws scattergl traces; it uses this to fall back to SVG (2026-12-28). */
+function PADB_webglOk(){
+  if(PADB_webglOk._v!==undefined) return PADB_webglOk._v;
+  var ok=false;
+  try{
+    if(!/[?&]nogl=1/.test(location.search||'')){
+      var c=document.createElement('canvas');
+      ok=!!(c.getContext('webgl2')||c.getContext('webgl')||c.getContext('experimental-webgl'));
+    }
+  }catch(e){ ok=false; }
+  PADB_webglOk._v=ok; return ok;
+}
+var PADB_NOGL_CAP=30000;
 /* THE single spec/limit classification for the whole tool -- the ONLY place the
    >hi / <lo comparison lives. A point fails when it crosses a bound that is
    PRESENT; a bound applies only when non-null, so a one-sided (e.g. upper-only)

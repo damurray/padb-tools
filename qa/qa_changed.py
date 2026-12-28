@@ -41,7 +41,7 @@ _ASSESS = ["qa_assess_stage0", "qa_assess_stage1", "qa_assess_stage2", "qa_asses
 # (glob on the repo-relative path with forward slashes, suites). First match wins per file; a file may match several rules via MULTI.
 RULES: list[tuple[str, list[str]]] = [
     ("padb_palette.py", _PAGES + ["qa_palette", "qa_viewer_ui", "qa_histogram"]),
-    ("padb_plots.py", _PAGES + ["qa_viewer_ui", "qa_palette", "qa_nodata", "qa_env_pairing"]),
+    ("padb_plots.py", _PAGES + ["qa_viewer_ui", "qa_palette", "qa_nodata", "qa_env_pairing", "qa_webgl_fallback"]),
     ("padb_nodata.py", _PAGES + _VIEWER + _LOADER + ["qa_nodata"]),
     ("qa/qa_nodata.py", ["qa_nodata"]),
     ("padb_v2.py", _PAGES + ["qa_viewer_job", "qa_tiers", "qa_viewer_parity", "qa_family_check"]),
@@ -56,6 +56,7 @@ RULES: list[tuple[str, list[str]]] = [
     ("qa/qa_webapp_refdata.py", ["qa_webapp_refdata"]),
     ("qa/qa_refdata.py", ["qa_refdata"]),
     ("qa/qa_env_pairing.py", ["qa_env_pairing"]),
+    ("qa/qa_webgl_fallback.py", ["qa_webgl_fallback"]),
     ("padb_interface.py", ["qa_webapp_interface", "qa_webapp", "qa_webapp_chain", "qa_jobs_table", "qa_websecurity"]),
     ("qa/qa_webapp_interface.py", ["qa_webapp_interface"]),
     ("qa/webapp_audit*.py", ["qa_webapp_audit", "qa_master_audit"]),
@@ -71,7 +72,7 @@ RULES: list[tuple[str, list[str]]] = [
     ("qa_family_check.py", ["qa_family_check"]),
     ("padb_refstats.py", _PAGES),
     ("padb_compress.py", ["qa_compress"]),
-    ("padb_viewer.py", _VIEWER + ["qa_nodata"]),
+    ("padb_viewer.py", _VIEWER + ["qa_nodata", "qa_webgl_fallback"]),
     ("padb_viewsel.py", _VIEWER),
     ("padb_core/*", _VIEWER + ["qa_filters_pages", "qa_nodata"]),
     ("padb_bands.py", ["qa_viewer", "qa_truth", "qa_viewer_ui", "qa_webapp_bands"]),

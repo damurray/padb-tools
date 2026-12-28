@@ -582,6 +582,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
   <span id="status"></span>
 </div>
 <div id="limedit" style="display:none;padding:6px 14px;background:#fff6f0;border-bottom:1px solid #ddd;font-size:12px"></div>
+<div id="nogl_note" style="display:none;padding:6px 14px;background:#fff8e1;border-bottom:1px solid #e0b000;font-size:12px"></div>
 <div id="fltedit" style="display:none;padding:6px 14px;background:#f4f8ff;border-bottom:1px solid #ddd;font-size:12px"></div>
 <div id="condrow"></div>
 <div id="condpanel" style="display:none;padding:6px 14px;background:#fffaf0;border-bottom:1px solid #ddd;font-size:12px"></div>
@@ -639,6 +640,14 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <style>@keyframes vspin{to{transform:rotate(360deg)}}</style>
 <script>
 let META=null;
+// Is WebGL usable here? (Managed Edge often blocklists it; Plotly scattergl then shows "WebGL is not supported".)
+// "?nogl=1" in the page URL forces "no", to test the fallback on a machine that has WebGL.
+function webglOk(){
+  if(webglOk._v!==undefined) return webglOk._v;
+  let ok=false;
+  try{ if(!/[?&]nogl=1/.test(location.search||'')){ const c=document.createElement('canvas'); ok=!!(c.getContext('webgl2')||c.getContext('webgl')||c.getContext('experimental-webgl')); } }catch(e){ ok=false; }
+  webglOk._v=ok; return ok;
+}
 async function boot(){
   META = await (await fetch('/api/meta')).json();
   document.getElementById('ttl').textContent = ' -- '+META.parquet+'  ('+META.rows.toLocaleString()+' rows, '+META.n_serials+' serials)';
@@ -1540,7 +1549,7 @@ async function update(){
   const G=r.groups||{};
   _grpCount=r.traces.length; grpSummary();
   const _short=function(s){ s=String(s==null?'':s); return s.length>34?s.slice(0,33)+'\u2026':s; };
-  const traces=r.traces.map((t,ti)=>({x:t.x,y:t.y,mode:'markers',type:'scattergl',
+  const traces=r.traces.map((t,ti)=>({x:t.x,y:t.y,mode:'markers',type:(webglOk()?'scattergl':'scatter'),
       name:_short(t.site)+' (n='+t.n.toLocaleString()+')',marker:{size:4,opacity:0.55,color:PAL[ti%PAL.length]},
       text:t.x.map(function(_,i){
         var gtxt=(t.gi&&t.gi[i]!=null&&G[t.gi[i]])?G[t.gi[i]]:'';
@@ -1612,6 +1621,9 @@ async function update(){
   const _legLayout=_below
     ?{orientation:'h',xref:'container',yref:'container',x:0,y:0,xanchor:'left',yanchor:'bottom',font:{size:11},tracegroupgap:2,itemsizing:'constant',bgcolor:LOOK.legend.bgcolor,bordercolor:LOOK.legend.bordercolor,borderwidth:LOOK.legend.borderwidth}
     :{orientation:'v',x:1.01,xanchor:'left',y:Math.max(0.5,1-LEG_TOP_PX/Math.max(200,_ph)),yanchor:'top',font:{size:11},tracegroupgap:2,itemsizing:'constant',bgcolor:LOOK.legend.bgcolor,bordercolor:LOOK.legend.bordercolor,borderwidth:LOOK.legend.borderwidth};
+  { const _gn=document.getElementById('nogl_note');
+    if(webglOk()){ _gn.style.display='none'; }
+    else { _gn.textContent='WebGL is turned off in this browser, so the plot is drawn with a slower method ('+r.n_returned.toLocaleString()+' points drawn; the counts and tables still use every filtered row). To get the fast plot in Edge: open edge://flags, set "Override software rendering list" to Enabled, then restart Edge.'; _gn.style.display=''; } }
   await Plotly.react('plot',traces,{margin:{l:LOOK.margin.l,b:_below?Math.max(LOOK.margin.b,_legH+50):LOOK.margin.b,t:_limAnn.length?28:LOOK.margin.t,r:(_showLeg&&!_below)?250:LOOK.margin.r},showlegend:_showLeg,annotations:_limAnn,
       xaxis:{title:{text:META.x_label},range:[flo,fhi]},
       yaxis:{title:{text:META.value_label}},
