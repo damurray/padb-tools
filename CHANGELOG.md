@@ -1,5 +1,9 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-28 (v4.1) - One results folder per plot job (`--separate-results`)
+
+- A pod's plot jobs share one results folder and one gallery by design, so several jobs showed the SAME web-app Open link (the four `Spectral_Tests_*` jobs). `padb_make_v2_job.py --separate-results` gives each plot job of a multi-analytic pod its own `results_dir`, `index_title` and publish subfolder; without the flag the output is byte-identical to before. Pinned by the new `qa_separate_results` (8 checks, two mutations proven to fail it).
+
 ## 2026-12-23 (v4.1) - The instrument's 9.91E+37 "not a number" is no measurement (tool fix + audit check)
 
 - **Defect found by the master audit on the Harmonics data set.** 153 of its 338 189 measured rows hold -9.91e37 (the SCPI "not a number", written through by PADB). The tool only recognised INT_MAX (2147483647), so these were plotted and counted as data: 63 of 26 452 cells in stat_summary AND boxplot had a mean and SD of 1e36..1e37 (n=15 with one marker: mean -6.6e36, min/max null), a marker DUT sits below every upper limit (it PASSES), and the y-range is blown up. The audit's oracle averaged the same values, so page and oracle agreed on the wrong number.

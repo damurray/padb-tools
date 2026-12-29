@@ -58,6 +58,8 @@ RULES: list[tuple[str, list[str]]] = [
     ("qa/qa_env_pairing.py", ["qa_env_pairing"]),
     ("qa/qa_webgl_fallback.py", ["qa_webgl_fallback"]),
     ("qa/qa_label_entities.py", ["qa_label_entities"]),
+    ("padb_make_v2_job.py", ["qa_separate_results", "qa_jobschema"]),
+    ("qa/qa_separate_results.py", ["qa_separate_results"]),
     ("padb_interface.py", ["qa_webapp_interface", "qa_webapp", "qa_webapp_chain", "qa_jobs_table", "qa_websecurity"]),
     ("qa/qa_webapp_interface.py", ["qa_webapp_interface"]),
     ("qa/webapp_audit*.py", ["qa_webapp_audit", "qa_master_audit"]),

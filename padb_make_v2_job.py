@@ -211,6 +211,10 @@ def main() -> None:
                                              "(bypasses --publish-root/--module composition). "
                                              "Takes precedence over --module; shared by every "
                                              "plot job for this pod.")
+    parser.add_argument("--separate-results", action="store_true",
+                         help="Give every plot job its own results folder (and, when publishing, its "
+                              "own subfolder under the publish destination) instead of one shared "
+                              "gallery for the pod, so each job's Open link shows only its own plots.")
     parser.add_argument("--no-publish", action="store_true")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
@@ -339,12 +343,20 @@ def main() -> None:
                   f"\"pod_filter_expression\" on this plot job so the generated page's Help "
                   f"panel can tell viewers this analytic's extraction was already pre-scoped, "
                   f"since padb-tools has no way to show that otherwise.")
+        if args.separate_results and len(scatter_analytics) > 1:
+            _suffix = _slugify_name(name)
+            plot_job["results_dir"] = f"{stem}_{_suffix}_v2_results"
+            plot_job["index_title"] = _dev_tag(name)
+        else:
+            _suffix = None
         if publish_to:
             # Verbatim override -- every plot job for this pod shares one
             # results gallery, so they all get the same exact destination.
             plot_job["publish_to"] = publish_to
         elif publish_root and args.module:
             plot_job["publish_to"] = f"{publish_root}\\{args.module}\\{stem}"
+        if _suffix and plot_job.get("publish_to"):
+            plot_job["publish_to"] = f"{plot_job['publish_to']}\\{_suffix}"
 
         # Only append the analytic name when there's more than one Type=80
         # analytic to disambiguate between -- with just one, the analytic's
