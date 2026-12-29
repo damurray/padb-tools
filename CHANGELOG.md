@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-29 (v4.1) - PDF report: a DevTools 'protocol error' is a browser failure
+
+- **Defect:** on a very large page (about 46 MB compare page) Chromium could drop the DevTools connection ('protocol error') during `page.pdf()`; it was not recognised as a browser crash, so there was no relaunch/retry and the skip message did not say why.
+- **Fix:** `_is_browser_failure` treats protocol error, disconnected, closed, target and crash messages alike: the browser is relaunched and the view retried once, then skipped with a message naming the view and its size. The report never fails the build.
+- **QA:** new `qa_pdf_protocol_error` (7 checks, fake playwright; dropping the 'protocol error' keyword makes 4 fail). Not yet run against a real 46 MB page.
+
 ## 2026-12-29 (v4.1) - Viewer main page fits one screen
 
 - **Defect:** on a normal laptop screen the parquet viewer's main page did not show all its controls and the main plot together; the plot sat below the fold.

@@ -61,6 +61,8 @@ RULES: list[tuple[str, list[str]]] = [
     ("padb_make_v2_job.py", ["qa_separate_results", "qa_jobschema"]),
     ("qa/qa_separate_results.py", ["qa_separate_results"]),
     ("qa/qa_gf_storage.py", ["qa_gf_storage"]),
+    ("padb_pdf_report.py", ["qa_pdf_protocol_error"]),
+    ("qa/qa_pdf_protocol_error.py", ["qa_pdf_protocol_error"]),
     ("qa/qa_viewer_layout.py", ["qa_viewer_layout"]),
     ("padb_interface.py", ["qa_webapp_interface", "qa_webapp", "qa_webapp_chain", "qa_jobs_table", "qa_websecurity"]),
     ("qa/qa_webapp_interface.py", ["qa_webapp_interface"]),

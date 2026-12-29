@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 185,
+      "passed": 186,
       "failed": 0
     },
     "qa_padb": {
@@ -365,6 +365,10 @@
       "failed": 0
     },
     "qa_viewer_layout": {
+      "passed": 7,
+      "failed": 0
+    },
+    "qa_pdf_protocol_error": {
       "passed": 7,
       "failed": 0
     },
