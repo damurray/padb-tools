@@ -169,13 +169,13 @@ def inventory(web) -> dict:
 # Which source each route belongs to: the audit's OWN classification, written independently of padb_interface.SOURCE_OF, so that the
 # two can be compared.  Anything not named here is SHARED (never refused).  An unclassified NEW route is caught by the inventory.
 PADB_R_ROUTES = {"/api/upload-pod", "/api/convert-pod", "/api/convert-job", "/api/generate-job", "/api/schedule", "/api/unschedule",
-                 "/api/orphaned-padb", "/api/orphaned-padb/kill", "/api/sites"}
+                 "/api/orphaned-padb", "/api/orphaned-padb/kill", "/api/sites", "/api/compare-csvs", "/api/compare-preview", "/api/compare-create"}
 LOADER_ROUTES = {"/api/upload-parquet", "/api/generate-parquet-jobs", "/api/generate-task/<tid>", "/api/watcher", "/api/watcher/run-once",
                  "/api/padbloader-files", "/api/memory-budget", "/api/job-setup"}
 # Routes that are shared by design and what they are for; listed so that a new route is a decision, not a default.
 SHARED_ROUTES = {"/", "/api/interface-mode", "/results/<token>/<path:filename>", "/api/open-folder", "/api/open-viewer", "/api/config",
                  "/api/refdata", "/api/refdata/facts", "/api/refdata/discover", "/api/refdata/<name>", "/api/assess-create", "/api/purposes",
-                 "/api/assess-purpose", "/api/compare-csvs", "/api/compare-preview", "/api/compare-create", "/api/jobs", "/api/chain",
+                 "/api/assess-purpose", "/api/jobs", "/api/chain",
                  "/api/job-file", "/api/job-schema", "/api/job-validate", "/api/job-bands", "/api/job-backups", "/api/job-backup",
                  "/api/job-lists", "/api/delete-job", "/api/execute-job", "/api/assess-bundles", "/api/assess-tool", "/api/generate-pdf",
                  "/api/generate-reduce", "/api/job-abort/<job_id>", "/api/active-jobs", "/api/job-status/<job_id>"}

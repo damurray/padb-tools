@@ -151,9 +151,9 @@
 
   <h2 id="compareAssessHeading" style="margin-top:1.5em;margin-bottom:.3em">3. Data Compares and Assessments</h2>
   <div id="group3" style="margin-left:22px;padding-left:14px;border-left:3px solid #d5dde8">
-  <section id="compare-section">
+  <section id="compare-section" data-source="padb_r">
     <details id="compareDetails" data-chain-reads="dataset" data-chain-writes="" data-chain-note="Makes a compare job; run it from Jobs" title="Pairs two already-extracted CSVs into one job that tags each row by site -- e.g. comparing a newly-stood-up site's early DUTs against an established site's population.">
-      <summary><h2>3a. Compare sites (two extracted files)</h2></summary>
+      <summary><h2>3a. Compare sites (two extracted PADB-R CSVs)</h2></summary>
       <p class="hint">For a padbloader parquet that already holds several sites, tick <b>Treat sites as a compare</b> in panel 1 instead &mdash; no pairing needed. Otherwise: pairs two already-extracted CSVs (e.g. Santa Rosa vs. a second site) into one job that tags each row by site and reuses the normal pipeline &mdash; see boxplot's "Site Population Check" and the coverage-gap banner once it's run. Mainly useful when first standing up a new site &mdash; collapsed by default since it's a corner case otherwise.</p>
       <form id="compareForm">
         <div class="toolbar">

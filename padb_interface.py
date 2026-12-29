@@ -20,10 +20,10 @@ ENV = "PADB_INTERFACE_MODE"
 LABELS = {"both": "PADB-R.exe and padbloader", "padb_r": "PADB-R.exe only", "padbloader": "padbloader only"}
 
 # URL prefix -> the data source that owns the operation.  An operation is refused when its source is switched off.
-# Shared operations (jobs table, plots, compares, assessments, publish, viewer, reference data) are deliberately absent.
+# Shared operations (jobs table, plots, assessments, publish, viewer, reference data) are deliberately absent.
 SOURCE_OF = (
     ("/api/upload-pod", "padb_r"), ("/api/convert-pod", "padb_r"), ("/api/convert-job", "padb_r"), ("/api/generate-job", "padb_r"),
-    ("/api/schedule", "padb_r"), ("/api/unschedule", "padb_r"), ("/api/orphaned-padb", "padb_r"), ("/api/sites", "padb_r"),
+    ("/api/schedule", "padb_r"), ("/api/compare-csvs", "padb_r"), ("/api/compare-preview", "padb_r"), ("/api/compare-create", "padb_r"), ("/api/unschedule", "padb_r"), ("/api/orphaned-padb", "padb_r"), ("/api/sites", "padb_r"),
     ("/api/upload-parquet", "padbloader"), ("/api/generate-parquet-jobs", "padbloader"), ("/api/generate-task", "padbloader"),
     ("/api/watcher", "padbloader"), ("/api/padbloader-files", "padbloader"), ("/api/memory-budget", "padbloader"),
     ("/api/job-setup", "padbloader"),
