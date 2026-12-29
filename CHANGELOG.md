@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-29 (v4.1) - Viewer main page fits one screen
+
+- **Defect:** on a normal laptop screen the parquet viewer's main page did not show all its controls and the main plot together; the plot sat below the fold.
+- **Fix:** the page is now a full-height flex column and the plot takes the remaining height (never under 360 px), with a ResizeObserver so it follows the window. Viewer pages are served, not built, so nothing needs rebuilding; restart the viewer and press Ctrl+F5.
+- **QA:** new `qa_viewer_layout` (7 checks: fit at 1366x768 and 1920x1080, plot minimum height, grow, resize, small window, no page error); proven to fail against the old viewer.
+
 ## 2026-12-28 (v4.1) - Global Filter: big filters now save, and the buttons show they are working
 
 - **Defect:** the boxplot's "Keep only what's shown" on a heavily narrowed view stored one text key per excluded measurement (88,243 keys, ~27 MB) in `localStorage`, whose quota is ~5 MB, so the write failed -- and the page then still said "added 88243 exclusion entries ... every view now shows exactly this slice". **Fix:** (1) a storage shim in the shared prelude packs any Global Filter list of 3,000+ keys as a dictionary of serials/conditions/temperatures/frequencies plus index quadruples (88,000 realistic keys: 2.3 MB, 12x smaller) and hands every reader the ordinary list back, so no reader or writer changed; short lists stay as before. (2) A failed save now says so ("could not be saved (browser storage is full) ... Nothing was changed") and never claims success. (3) When the exact list still does not fit, Keep-only falls back to locking the dimension filters plus keeping the exact serial+port population, and says plainly what it could not carry. (4) The four boxplot buttons (Keep only what's shown, Set filter as GF, Exclude the locked slice, Set outliers as GF) show the "Updating plot" chip with a label while they work. Other views get the smaller storage but not the chip/fallback yet. Pinned by the new `qa_gf_storage` (16 checks; three mutations proven to fail it).

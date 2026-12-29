@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 184,
+      "passed": 185,
       "failed": 0
     },
     "qa_padb": {
@@ -362,6 +362,10 @@
     },
     "qa_separate_results": {
       "passed": 8,
+      "failed": 0
+    },
+    "qa_viewer_layout": {
+      "passed": 7,
       "failed": 0
     },
     "qa_gf_storage": {
