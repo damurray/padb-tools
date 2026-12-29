@@ -515,7 +515,7 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
  #bar label{font-size:12px}
  input[type=number]{width:90px}
  #status{margin-left:auto;color:#666;font-size:12px}
- #plot{height:calc(100vh - 96px)}
+ #plot{height:calc(100vh - 96px)}   /* superseded by the flex layout below */
  .sitebox{display:inline-flex;gap:8px;align-items:center}
  #condrow{display:none;padding:5px 14px;background:#fffdf7;border-bottom:1px solid #ddd;font-size:12px;align-items:center;flex-wrap:wrap;gap:6px}
  .dd-wrap{position:relative;display:inline-block}
@@ -541,7 +541,11 @@ _PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8">
  button:hover{background:#e8e8e8}
  select,input[type=number],input[type=text]{font-family:inherit;font-size:13px;padding:2px 4px;border:1px solid #bbb;border-radius:3px;background:#fff}
  input[type=number]{width:72px}
- #plot{height:calc(100vh - 110px)}
+ /* One screen: the page is a full-height column. The control rows keep their natural height (they wrap), the plot takes
+    all that is left, never less than 360 px (a very small window then scrolls, instead of squashing the plot). */
+ body{display:flex;flex-direction:column;min-height:100vh;box-sizing:border-box}
+ body>*{flex:none}
+ #plot{flex:1 1 0;height:auto;min-height:360px;overflow:hidden}
 </style></head><body>
 <header><img class="kslogo" alt="Keysight" src="__LOGO__"><span class="apptitle">PADB Viewer</span> <span id="ttl" style="font-weight:400;color:#555;font-size:13px"></span>
   <a href="#" id="memlink" onclick="memEdit();return false" style="float:right;font-size:12px;font-weight:400;color:#06c;margin-right:14px" title="How much memory this viewer and the conversions may use. Auto = what is free. Click to set a fixed budget in GB (saved in padb_config.json, shared with the web app)."></a></header>
@@ -1630,6 +1634,7 @@ async function update(){
       // y is lowered by the height of Plotly's tool strip (top right, ~34 px) so the first legend entry is not covered by it
       legend:_legLayout},{responsive:true});
   if(!_relayoutHooked){ document.getElementById('plot').on('plotly_relayout',_onRelayout); _relayoutHooked=true; }
+  if(!window._plotRO && window.ResizeObserver){ window._plotRO=new ResizeObserver(()=>{ try{ Plotly.Plots.resize('plot'); }catch(e){} }); window._plotRO.observe(document.getElementById('plot')); }
   // Keep the guard up until Plotly has settled: a late react-induced relayout (slow WebGL on
   // big pages) must not be read as a user Reset/zoom and overwrite the stepped window.
   setTimeout(()=>{ if(seq===_updSeq) _syncing=false; },150);
