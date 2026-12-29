@@ -1,5 +1,9 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-28 (v4.1) - Global Filter: big filters now save, and the buttons show they are working
+
+- **Defect:** the boxplot's "Keep only what's shown" on a heavily narrowed view stored one text key per excluded measurement (88,243 keys, ~27 MB) in `localStorage`, whose quota is ~5 MB, so the write failed -- and the page then still said "added 88243 exclusion entries ... every view now shows exactly this slice". **Fix:** (1) a storage shim in the shared prelude packs any Global Filter list of 3,000+ keys as a dictionary of serials/conditions/temperatures/frequencies plus index quadruples (88,000 realistic keys: 2.3 MB, 12x smaller) and hands every reader the ordinary list back, so no reader or writer changed; short lists stay as before. (2) A failed save now says so ("could not be saved (browser storage is full) ... Nothing was changed") and never claims success. (3) When the exact list still does not fit, Keep-only falls back to locking the dimension filters plus keeping the exact serial+port population, and says plainly what it could not carry. (4) The four boxplot buttons (Keep only what's shown, Set filter as GF, Exclude the locked slice, Set outliers as GF) show the "Updating plot" chip with a label while they work. Other views get the smaller storage but not the chip/fallback yet. Pinned by the new `qa_gf_storage` (16 checks; three mutations proven to fail it).
+
 ## 2026-12-28 (v4.1) - One results folder per plot job (`--separate-results`)
 
 - A pod's plot jobs share one results folder and one gallery by design, so several jobs showed the SAME web-app Open link (the four `Spectral_Tests_*` jobs). `padb_make_v2_job.py --separate-results` gives each plot job of a multi-analytic pod its own `results_dir`, `index_title` and publish subfolder; without the flag the output is byte-identical to before. Pinned by the new `qa_separate_results` (8 checks, two mutations proven to fail it).

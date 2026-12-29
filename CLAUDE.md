@@ -135,6 +135,8 @@ Every `padb_run.py` run tees stdout to `results_dir/padb_run_YYYYMMDD_HHMMSS.log
 
 - **No WebGL (2026-12-28):** only the scatter view (and the parquet viewer) draw `scattergl`. `PADB_webglOk()` (shared prelude; `?nogl=1` forces no) switches scatter to SVG traces, keeping min/max per x range plus every failing point above ~30,000 points, with a banner naming the Edge fix (`edge://flags` -> Override software rendering list = Enabled). Pinned by `qa_webgl_fallback`; a new view that draws `scattergl` must use the same probe.
 
+- **Global Filter storage (2026-12-28):** `localStorage['padb_v2_excluded_<title>']` is packed by a `Storage.prototype` shim in `_COMMON_JS` (lists of 3,000+ keys -> `{v:2,d,e,x}` dictionary form); every reader and writer still sees the plain `{v:1,excluded}` list, so never read or write that key's raw text (`PADB_gfRawForTest` is the test hook). `_mergeGf` returns false on a failed save and a failure is never reported as success; `PADB_busyRun(label,fn)` wraps slow GF buttons (`qa_gf_storage`).
+
 ## Statistics notes
 
 - **NP TI** (`_nonparametric_ti`, scipy beta.cdf): tightest symmetric order-stat bounds meeting P/C; needs n≥~39 for P=C=0.90; `null` when a serial filter is active (no client recompute).

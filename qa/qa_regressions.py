@@ -1560,7 +1560,7 @@ def test_locked_filters_crossview() -> None:
     # Boxplot "Add locked filters to GF" -- applies the saved lock here then captures that
     # slice into the Global Filter (David 2026-09-23).
     check("boxplot has an 'Exclude the locked slice' button + handler",
-          "Exclude the locked slice</button>" in src and "onclick=\"_boxAddLockToGf()\"" in src
+          "Exclude the locked slice</button>" in src and "onclick=\"PADB_busyRun(\\'Excluding the locked slice&hellip;\\',_boxAddLockToGf)\"" in src
           and "function _boxAddLockToGf(" in src
           and "_bxLockApply(o)" in src and "setFilterAsGf();" in src)
     check("the shared Help (i) panel documents locked filters",
@@ -3810,7 +3810,7 @@ def test_keep_population_as_gf() -> None:
     check("keepPopulationAsGf uses the 'view' scope (true inverse of the shown slice)",
           "_keepPopulationCore('view')" in src.split("function keepPopulationAsGf()", 1)[1].split("\nfunction ", 1)[0])
     check("it enforces the slice through the existing Global Filter (_mergeGf), not a parallel layer",
-          "_mergeGf(c.keys)" in src.split("function keepPopulationAsGf()", 1)[1].split("\nfunction ", 1)[0])
+          "_mergeGf(c.keys,true)" in src.split("function keepPopulationAsGf()", 1)[1].split("\nfunction ", 1)[0])
     kp = src.split("function _keepPopulationCore(scope)", 1)[1].split("\nfunction ", 1)[0]
     check("'population' scope: whole-DUT sentinel + Port-qualified cond key, non-kept only",
           "||manual||0" in kp and "_boxFullCondKey(cd.condition,d.p||'')" in kp and "if(kept[id]) return;" in kp

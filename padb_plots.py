@@ -4244,6 +4244,44 @@ function PADB_webglOk(){
   PADB_webglOk._v=ok; return ok;
 }
 var PADB_NOGL_CAP=30000;
+/* Global Filter storage, compacted (2026-12-28). The Global Filter (localStorage 'padb_v2_excluded_<test>') is a list of point keys
+   'serial||condition||temp||freq'; "Keep only what's shown" on a big page makes tens of thousands of them, each carrying the whole
+   condition text, and the browser's ~5 MB quota per address (shared by every results page) was exceeded.  A list of 3000+ keys is
+   now STORED as a dictionary ({v:2, d:[serials,conds,temps,freqs], e:[flat index quadruples], x:[other keys]}, about 1/20 the size)
+   and handed back to every reader as the ordinary {v:1, excluded:[...]} text, so no reader or writer changes: this wraps getItem /
+   setItem for these keys only.  Short lists stay v:1 exactly as before.  Lossless (a key that is not 4 parts is kept as it is). */
+(function(){
+  var P='padb_v2_excluded_', MIN=3000, S=Storage.prototype, g=S.getItem, st=S.setItem, cache={raw:null,out:null};
+  function isGf(o,k){ try{ return typeof k==='string'&&k.indexOf(P)===0&&o===window.localStorage; }catch(err){ return false; } }
+  function pack(arr){
+    var D=[{},{},{},{}], L=[[],[],[],[]], e=[], x=[];
+    function id(j,v){ var m=D[j]; if(!Object.prototype.hasOwnProperty.call(m,v)){ m[v]=L[j].length; L[j].push(v); } return m[v]; }
+    for(var i=0;i<arr.length;i++){
+      var k=arr[i], parts=(typeof k==='string')?k.split('||'):null;
+      if(parts&&parts.length===4){ e.push(id(0,parts[0]),id(1,parts[1]),id(2,parts[2]),id(3,parts[3])); } else x.push(k);
+    }
+    return JSON.stringify({v:2,d:L,e:e,x:x});
+  }
+  function unpack(o){
+    var d=o.d, e=o.e, out=new Array(e.length/4);
+    for(var i=0,j=0;i<e.length;i+=4,j++) out[j]=d[0][e[i]]+'||'+d[1][e[i+1]]+'||'+d[2][e[i+2]]+'||'+d[3][e[i+3]];
+    return out.concat(o.x||[]);
+  }
+  S.getItem=function(k){
+    var v=g.call(this,k);
+    if(!isGf(this,k)||!v||v.charAt(0)!=='{'||v.indexOf('"v":2')<0||v.indexOf('"v":2')>3) return v;
+    if(cache.raw===v) return cache.out;
+    try{ var o=JSON.parse(v); if(o&&o.v===2&&o.d&&o.e){ var out=JSON.stringify({v:1,excluded:unpack(o)}); cache.raw=v; cache.out=out; return out; } }catch(err){}
+    return v;
+  };
+  S.setItem=function(k,val){
+    if(isGf(this,k)&&typeof val==='string'&&val.length>60000&&val.charAt(0)==='{'){
+      try{ var o=JSON.parse(val); if(o&&o.v===1&&Array.isArray(o.excluded)&&o.excluded.length>=MIN&&Object.keys(o).length===2) val=pack(o.excluded); }catch(err){}
+    }
+    return st.call(this,k,val);
+  };
+  window.PADB_gfRawForTest=function(k){ return g.call(window.localStorage,k); };
+})();
 /* THE single spec/limit classification for the whole tool -- the ONLY place the
    >hi / <lo comparison lives. A point fails when it crosses a bound that is
    PRESENT; a bound applies only when non-null, so a one-sided (e.g. upper-only)
@@ -5176,16 +5214,24 @@ _BUSYUPD_JS = r"""
    goes. Anything else runs exactly as before and synchronously -- fast pages, programmatic callers, QA -- so a small page never changes.
    A second event while one is already waiting is coalesced (the pending run reads the current controls). */
 var _padbUpdLast=0, _padbUpdDeferring=false;
-function PADB_updBusy(on){
+function PADB_updBusy(on,label){
   var c=document.getElementById('padb_upd_busy');
   if(!c){
     if(!on||!document.body) return;
     c=document.createElement('div'); c.id='padb_upd_busy';
     c.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99999;background:#fff;border:1px solid #0066cc;border-radius:16px;padding:5px 14px 5px 10px;font:13px system-ui,Segoe UI,sans-serif;color:#234;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;display:none';
-    c.innerHTML='<style>@keyframes padbupdspin{to{transform:rotate(360deg)}}</style><span style="display:inline-block;width:14px;height:14px;border:3px solid #cfe0f5;border-top-color:#0066cc;border-radius:50%;animation:padbupdspin .8s linear infinite;vertical-align:-3px;margin-right:8px"></span>Updating plot&hellip;';
+    c.innerHTML='<style>@keyframes padbupdspin{to{transform:rotate(360deg)}}</style><span style="display:inline-block;width:14px;height:14px;border:3px solid #cfe0f5;border-top-color:#0066cc;border-radius:50%;animation:padbupdspin .8s linear infinite;vertical-align:-3px;margin-right:8px"></span><span id="padb_upd_busy_txt">Updating plot&hellip;</span>';
     document.body.appendChild(c);
   }
   c.style.display=on?'block':'none';
+  if(on){ var _t=document.getElementById('padb_upd_busy_txt'); if(_t) _t.innerHTML=label||'Updating plot&hellip;'; }
+}
+/* Run a user-triggered action behind the same chip with its own wording ("Applying global filter..."): the chip is shown, two frames are
+   let through so it actually paints, then fn runs and the chip goes. For buttons whose work is a long synchronous loop (Global Filter
+   buttons on a big page took seconds with no sign of life, 2026-12-28). */
+function PADB_busyRun(label,fn){
+  PADB_updBusy(true,label);
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){ try{ fn(); } finally{ PADB_updBusy(false); } }); });
 }
 (function(){
   function wrap(){
@@ -17917,7 +17963,7 @@ function toggleGfMode(){
   update();
 }
 /* Merge newKeys into the existing GF (union), preserving previously added entries */
-function _mergeGf(newKeys){
+function _mergeGf(newKeys,quiet){
   try{
     var raw=localStorage.getItem(GF_KEY);
     var existing=raw?JSON.parse(raw).excluded||[]:[];
@@ -17925,7 +17971,11 @@ function _mergeGf(newKeys){
     newKeys.forEach(function(k){merged.add(k);});
     localStorage.setItem(GF_KEY,JSON.stringify({v:1,excluded:Array.from(merged)}));
     _loadBoxGlobalFilter();_updateBoxGfStatus();update();
-  }catch(e){alert('localStorage write failed: '+e.message);}
+    return true;
+  }catch(e){
+    if(!quiet) alert('The Global Filter could not be saved (browser storage is full): '+e.message+'\n\nNothing was changed.');
+    return false;
+  }
 }
 /* Apply the saved cross-view Locked filters to THIS boxplot, then push that exact slice
    into the Global Filter (one-click Apply-lock + Set-filter-as-GF). The lock is a "show
@@ -18065,7 +18115,23 @@ function _keepPopulationCore(scope){
 function keepPopulationAsGf(){
   var c=_keepPopulationCore('view');
   if(!c.narrowed){ alert('Nothing is filtered, so there is nothing to exclude -- the current view already shows all the data. Narrow the conditions / frequency / serial-port / pass-fail first, then click this to keep only what remains on screen.'); return; }
-  _mergeGf(c.keys);   // merges into the GF + reloads + update() (cross-view)
+  if(!_mergeGf(c.keys,true)){
+    /* Too many point keys for the browser's storage even compacted (e.g. 88,000 on a 300,000-point page). Do what still fits: Lock the
+       DIMENSION filters (conditions / frequency / temperature / pass-fail: a few hundred bytes) and keep the exact serial+port population
+       in the Global Filter (whole-unit keys, a few hundred). What is NOT carried is the exclusion of individual points inside a unit that
+       is only partly in view. Said plainly, never a silent success (the old code claimed success after the save had failed). */
+    var o=(typeof _bxLockRead==='function')?(_bxLockRead()||{}):{dims:{}};
+    o.dims=o.dims||{}; delete o.dims['Serial Number']; delete o.dims['Port'];
+    o.v=1; o.ts=Date.now(); o.title=(typeof TITLE!=='undefined'?TITLE:document.title);
+    var lockOk=true; try{ PADB_lockSet(o); if(typeof PADB_lockRenderBar==='function') PADB_lockRenderBar({saved:true}); }catch(e){ lockOk=false; }
+    var pc=_keepPopulationCore('population'), popOk=true;
+    if(pc.narrowed&&pc.keys.length) popOk=_mergeGf(pc.keys,true); else update();
+    alert('Keep only what’s shown: the exact list ('+c.keys.length.toLocaleString()+' point entries) is too big for the browser\'s storage, so nothing was added as point entries.\n\n'+
+      (lockOk?'Instead the filters were LOCKED to all views (conditions, frequency window, temperature, pass/fail)':'The filter lock could not be saved either')+
+      (pc.narrowed&&pc.keys.length?(popOk?' and the exact serial+port population ('+pc.nKept+' of '+pc.nUni+' units) was kept in the Global Filter.':', but the serial+port population could not be saved.'):'.')+
+      '\n\nNot carried: excluding individual points inside a unit that is only partly in view.\n\nUndo with "Clear sync". To free storage for the full list, clear the Global Filter of other tests.');
+    return;
+  }
   alert('Keep only what’s shown: added '+c.keys.length+' exclusion entr'+(c.keys.length===1?'y':'ies')+' to the Global Filter (everything NOT currently in view), so every view now shows exactly this slice.\n\nUndo any time with "Clear global filter".');
 }
 /* One-click convenience (David 2026-09-25): the new-user shortcut for "make every view
@@ -19856,21 +19922,21 @@ def _build_box_interactive_html(
         + '  <button class="toggle-btn"'
         ' style="background:#eef7ee;border-color:#2a7a2a;color:#2a7a2a;font-weight:600"'
         ' title="KEEP ONLY what is currently on screen: saves the TRUE INVERSE (every measurement NOT in the current view -- respecting conditions, frequency, serial/port, temperature and pass/fail) to the Global Filter, so every view then shows exactly this slice. This also captures an exact per-unit serial+port population the dimension-level Locked filters cannot (independent Serial and Port dims can\'t express MY123 RF1-only). Adds to the existing Global Filter; undo with Clear global filter."'
-        ' onclick="keepPopulationAsGf()">Keep only what’s shown</button>\n'
+        ' onclick="PADB_busyRun(\'Applying Keep only what is shown&hellip;\',keepPopulationAsGf)">Keep only what’s shown</button>\n'
         + '  <span class="sep"></span>\n'
         + '  <span style="font-size:10px;font-weight:700;color:#8a5000;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap" title="These EXCLUDE a slice -- they add the shown/selected points to the Global Filter, so those points disappear from every view.">Exclude ▸</span>\n'
         + '  <button class="toggle-btn"'
         ' style="background:#fff3e0;border-color:#c07000;color:#8a5000;font-weight:600"'
         ' title="EXCLUDE the currently-shown slice: adds the selected conditions + serials (respecting the active pass/fail and Y-range filter) to the Global exclusion filter, so those points disappear from every view. Adds to the existing filter, doesn\'t replace it (use Clear global filter to start over)."'
-        ' onclick="setFilterAsGf()">Set filter as GF</button>\n'
+        ' onclick="PADB_busyRun(\'Applying Set filter as GF&hellip;\',setFilterAsGf)">Set filter as GF</button>\n'
         + '  <button class="toggle-btn"'
         ' style="background:#fff3e0;border-color:#c07000;color:#8a5000;font-weight:600"'
         ' title="EXCLUDE your saved Locked-filter slice: apply the lock here then add that exact slice to the Global Filter (drop it everywhere) -- one-click Apply lock + Set filter as GF. Use when the locked view is the population you want to DROP."'
-        ' onclick="_boxAddLockToGf()">Exclude the locked slice</button>\n'
+        ' onclick="PADB_busyRun(\'Excluding the locked slice&hellip;\',_boxAddLockToGf)">Exclude the locked slice</button>\n'
         + '  <button class="toggle-btn" id="box_apply_gf_btn"'
         ' style="background:#fff3e0;border-color:#c07000;color:#8a5000"'
         ' title="EXCLUDE IQR outlier points -- checked independently at each currently-selected Temperature checkbox (not Room-only), so narrow the Temperature filter first if you only want outliers from specific temperature(s). Adds to the existing filter, doesn\'t replace it"'
-        ' onclick="applyGlobalFilter()">Set outliers as GF</button>\n'
+        ' onclick="PADB_busyRun(\'Applying outliers to the Global Filter&hellip;\',applyGlobalFilter)">Set outliers as GF</button>\n'
         + '  <button class="toggle-btn" id="box_apply_delta_gf_btn"'
         ' style="background:#fff3e0;border-color:#c07000;color:#8a5000"'
         ' title="EXCLUDE delta-outlier points -- adds to the existing filter, doesn\'t replace it"'
