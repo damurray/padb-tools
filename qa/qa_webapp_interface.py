@@ -63,16 +63,20 @@ padb_web.DATA_DIR = DATA
 padb_web.query_task = lambda name: {}
 padb_web.format_schedule_summary = lambda info: "weekly"
 padb_web.discover_all_padb_tasks = lambda: set()
+# a loader route (POST /api/watcher/run-once) would start a REAL padb_watch --padbloader --once on the user's real export folder and analyse
+# every file in it: the suite's run time then depends on the user's data and the processes outlive the suite. Record, never launch.
+LAUNCHED = []
+padb_web._launch_detached = lambda cmd, cwd: LAUNCHED.append([str(x) for x in cmd])
 
 PADB_R_OPS = [("POST", "/api/upload-pod"), ("POST", "/api/convert-pod"), ("POST", "/api/convert-job"), ("POST", "/api/generate-job"),
               ("POST", "/api/schedule"), ("POST", "/api/unschedule"), ("GET", "/api/orphaned-padb"), ("POST", "/api/orphaned-padb/kill"),
-              ("GET", "/api/sites")]
+              ("GET", "/api/sites"), ("GET", "/api/compare-csvs"), ("POST", "/api/compare-preview"), ("POST", "/api/compare-create")]
 LOADER_OPS = [("POST", "/api/upload-parquet"), ("POST", "/api/generate-parquet-jobs"), ("GET", "/api/generate-task/x"),
               ("GET", "/api/watcher"), ("POST", "/api/watcher/run-once"), ("GET", "/api/padbloader-files"), ("GET", "/api/memory-budget"),
               ("POST", "/api/memory-budget"), ("GET", "/api/job-setup"), ("POST", "/api/job-setup")]
 SHARED_OPS = [("GET", "/api/jobs"), ("POST", "/api/execute-job"), ("GET", "/api/refdata"), ("GET", "/api/job-lists"), ("GET", "/api/chain"),
               ("POST", "/api/generate-pdf"), ("GET", "/api/config"), ("GET", "/api/job-file"), ("POST", "/api/assess-create"),
-              ("POST", "/api/compare-create"), ("GET", "/api/interface-mode")]
+              ("GET", "/api/interface-mode")]
 
 
 def unit():
@@ -167,6 +171,8 @@ def api_and_server():
         check("IM-SERVER %s: the ON source is never refused by the mode" % mode, not live, live)
         sh = [(m, p) for m, p in SHARED_OPS if call(m, p).status_code == 403]
         check("IM-SERVER %s: shared operations are never refused" % mode, not sh, sh)
+    check("IM-SERVER no real process is started: the loader routes only reached the (stubbed) launcher",
+          bool(LAUNCHED) and all(c[0] == sys.executable for c in LAUNCHED) and padb_web._launch_detached.__name__ == "<lambda>", LAUNCHED[:2])
     cl.post("/api/interface-mode", json={"mode": "padbloader"})
     runj = DATA / "pod_run_job.json"
     runj.write_text(json.dumps({"pod": "x.pod", "results_dir": "r", "analytics": []}), encoding="utf-8")
@@ -207,6 +213,8 @@ def page():
             ref = render_template_string(old_tpl)
         norm = re.sub(r'\n  <div id="interfaceModeRow".*?</div>\n', "\n", both, flags=re.S).replace(' data-mode="both"', "", 1)
         norm = norm.replace(' data-source="padb_r"', "").replace(' data-source="padbloader"', "")
+        # the one wording change made on request (2026-12-29): panel 3a is named for what it takes, PADB-R CSVs
+        norm = norm.replace("3a. Compare sites (two extracted PADB-R CSVs)", "3a. Compare sites (two extracted files)")
         check("IM-PAGE both is byte-identical to the page before this feature (selector, mode attribute and source tags aside)", norm == ref,
               "first difference near: %r" % next(((a[max(0, i - 40):i + 60]) for i, (a, b) in enumerate(zip([norm] * len(norm), ref)) if norm[i] != ref[i]), "length"))
     else:
@@ -255,10 +263,10 @@ def ui():
     url = "http://127.0.0.1:%d/" % port
     cl = padb_web.app.test_client()
     OFF_FOR = {"padb_r": ["#parquetPathRow", "#watcherPanel", "#memoryPanel"],
-               "padbloader": ["#cleanupPadbBtn", "#scheduleSelectedBtn", "#convertSelectedBtn", "#selectAllRunnableBtn"]}
-    ON_FOR = {"padb_r": ["#dropzone", "#cleanupPadbBtn", "#scheduleSelectedBtn", "#selectAllRunnableBtn"],
+               "padbloader": ["#cleanupPadbBtn", "#scheduleSelectedBtn", "#convertSelectedBtn", "#selectAllRunnableBtn", "#compare-section"]}
+    ON_FOR = {"padb_r": ["#dropzone", "#cleanupPadbBtn", "#scheduleSelectedBtn", "#selectAllRunnableBtn", "#compare-section"],
               "padbloader": ["#dropzone", "#parquetPathRow", "#watcherPanel", "#memoryPanel"],
-              "both": ["#dropzone", "#parquetPathRow", "#watcherPanel", "#memoryPanel", "#cleanupPadbBtn", "#selectAllRunnableBtn"]}
+              "both": ["#dropzone", "#parquetPathRow", "#watcherPanel", "#memoryPanel", "#cleanupPadbBtn", "#selectAllRunnableBtn", "#compare-section"]}
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch()

@@ -382,6 +382,10 @@ function showParquetAnalytics(data) {
   parquetRows = data.analytics;
   currentPodPath = data.parquet_path;
   document.getElementById("uploadPodName").textContent = data.parquet_name;
+  // why the "Treat sites as a compare" option is (not) there: it needs a file that carries two or more sites
+  document.getElementById("uploadPodName").title = sites.length >= 2
+    ? "This file carries " + sites.length + " sites (" + sites.join(", ") + "): tick 'Treat sites as a compare' above to name a reference site."
+    : "This file carries " + (sites.length === 1 ? "one site (" + sites[0] + ")" : "no site information") + ", so the 'Treat sites as a compare' option is not offered; it needs two or more sites.";
   document.querySelector("#analyticsTable thead").innerHTML =
     "<tr><th></th><th>Result stream</th><th>Rows</th><th>Units</th><th>Limits</th><th>Swept x</th><th>Default views</th></tr>";
   const tbody = document.querySelector("#analyticsTable tbody");

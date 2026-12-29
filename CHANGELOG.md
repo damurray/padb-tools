@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-29 (v4.1) - Web app: panel 3a is PADB-R only
+
+- **Change:** panel 3a (pairs two extracted PADB-R CSVs into a compare job) is renamed "3a. Compare sites (two extracted PADB-R CSVs)" and is hidden when **Data sources** is set to *padbloader only*; the server also refuses its three routes (`/api/compare-csvs`, `/api/compare-preview`, `/api/compare-create`) in that mode. A padbloader file that holds several sites uses **Treat sites as a compare** in panel 1 instead, and hovering the file name now says why that option is or is not offered. *Both* and *PADB-R only* modes are unchanged apart from the heading.
+- **QA:** `qa_webapp_interface` now checks 3a is absent only in padbloader mode and its routes answer 403 there (both changes proven to fail when reverted); the web app audit lists the routes as PADB-R operations.
+- **QA defect found and fixed:** `qa_webapp_interface` called `POST /api/watcher/run-once` for real, which started `padb_watch.py --padbloader --once` on the real padbloader export folder and analysed every file in it. Its run time depended on the user's data (it hit the gate's 600 s timeout twice) and the processes outlived the suite. The launcher is now stubbed (as in the other web app suites) and a check pins it.
+
 ## 2026-12-29 (v4.1) - PDF report: a DevTools 'protocol error' is a browser failure
 
 - **Defect:** on a very large page (about 46 MB compare page) Chromium could drop the DevTools connection ('protocol error') during `page.pdf()`; it was not recognised as a browser crash, so there was no relaunch/retry and the skip message did not say why.

@@ -71,7 +71,7 @@ Open **Memory budget** under the drop zone (or the **Memory:** link in the viewe
 
 | Want to | Use |
 |---|---|
-| Compare two sites from two extracted files | Panel 3a, **Compare sites (two extracted files)** |
+| Compare two sites from two extracted files | Panel 3a, **Compare sites (two extracted PADB-R CSVs)** |
 | Compare the sites already inside one padbloader parquet | Tick **Treat sites as a compare** in panel 1 when you drop it |
 | Judge a spec: yield, capability, drift, suggested limits | Panel 3b, **Spec assessment** (`Spec_Assessment_Guide.md`) |
 | Sign-off bundle, cleaned data, normality, pre-test points, rolled-up yield | Panel 3c, **Assessment tools** |
