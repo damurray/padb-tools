@@ -1,5 +1,12 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-30 (v4.1) - Data setup and first-contact report flag a possible pooled sweep
+
+- **Finding:** the adapter takes `c_frequency` as the swept x whenever it exists and keeps any condition with more than 100 distinct values out of Group. A test that sweeps something else at a few frequencies (LevAcc Rel Closed YIG Power: amplitude, 1,829 values at 12 frequencies; Atten Hold Power 0 dB / 15 dB: 300 at 12) therefore pooled every step of the real sweep into each frequency, silently. A scan of all 16 padbloader files on the development machine (186 algorithm/result groups) found it in those three tests and nowhere in the Bulleit spur or phase-noise files.
+- **Change (advisory only):** new `padb_pooled_sweep.py` names a numeric condition that is dropped from Group, has at least twice the distinct values of the chosen x and is not named like a measured or derived value. The first-contact report gets a flagged *Possible pooled sweep* decision, and the Data setup panel shows a note and marks the column. The x axis, Group, jobs and pages are unchanged; the job file gains nothing.
+- **Limits:** no data-only test separates a real sweep from a measured value that has many distinct values (`impurity_frequency` looks like `amplitude` on distinct counts, per-serial grids and dependence on x), so the rule is conservative and name-assisted. It will miss a real sweep whose name looks measured; it is a hint.
+- **QA:** new `qa_pooled_sweep` (18 checks; breaking the hook, the name guard or the ratio test each makes it fail).
+
 ## 2026-12-29 (v4.1) - Web app: panel 3a is PADB-R only
 
 - **Change:** panel 3a (pairs two extracted PADB-R CSVs into a compare job) is renamed "3a. Compare sites (two extracted PADB-R CSVs)" and is hidden when **Data sources** is set to *padbloader only*; the server also refuses its three routes (`/api/compare-csvs`, `/api/compare-preview`, `/api/compare-create`) in that mode. A padbloader file that holds several sites uses **Treat sites as a compare** in panel 1 instead, and hovering the file name now says why that option is or is not offered. *Both* and *PADB-R only* modes are unchanged apart from the heading.

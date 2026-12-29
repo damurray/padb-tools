@@ -574,6 +574,12 @@ def _first_contact_decisions(F, P, xc, xc_named, x_col, setup, lab):
                   fc.HOW_DEFAULT if xc in ("c_frequency_offset", "c_frequency") or _X_ALT_RE.match(xc) or _X_OFFS_RE.match(xc) else fc.HOW_GUESS,
                   "chosen by column name, else by how many distinct values it takes", alts,
                   flag=bool(alts) and rank_x(P.get("x_cand"))[0] is None)
+    if xc is not None and not x_col:                 # advisory only (padb_pooled_sweep): says so, changes nothing
+        import padb_pooled_sweep as _ps
+        _pool = _ps.find(P.get("x_cand"), xc, F["n_x"], MAX_COND_CARD)
+        if _pool:
+            fc.record(F, "Possible pooled sweep", ", ".join("%s (%d values)" % (L(c), d) for c, d in _pool[:3]), fc.HOW_GUESS,
+                      _ps.message(_pool, L(xc), F["n_x"], L), ["Pick it as the x axis in Data setup, or set x_col"], flag=True)
     if co:
         fc.record(F, "Outer loop (Step by condition)", L(co["centre"]), fc.HOW_RULE,
                   "the centre of the centre + offset structure", [])
@@ -965,8 +971,15 @@ def setup_options(parquet, algorithm, jobs_dir):
         conds.append({"col": c, "label": lab.get(c, c), "distinct": int(n), "too_many": n > MAX_COND_CARD,
                       "in_group": any(k[0] == c for k in Fs["keys"]), "detected_in_group": any(k[0] == c for k in F0["keys"]),
                       "order": ev.get(c)})
-    return {"algorithm": algorithm, "results": results, "x": xs, "no_x_detected": F0["xc"] is None,
+    import padb_pooled_sweep as _ps
+    _pool = _ps.find(P.get("x_cand"), F0["xc"], F0.get("n_x"), MAX_COND_CARD) if F0["xc"] is not None else []
+    for _c in conds:
+        _c["possible_sweep"] = any(_c["col"] == k for k, _d in _pool)
+    _out = {"algorithm": algorithm, "results": results, "x": xs, "no_x_detected": F0["xc"] is None,
             "conditions": conds, "saved": saved, "device": F0["device0"]}
+    if _pool:                                          # additive: absent for every test with no such column
+        _out["pooled_sweep"] = _ps.message(_pool, lab.get(F0["xc"], F0["xc"]), F0.get("n_x"), lambda c: lab.get(c, c))
+    return _out
 
 
 def apply_setup(jobs_dir, parquet, algorithm, st, out_dir, publish_to=None, views=None, log=print, run_from=None, run_to=None):

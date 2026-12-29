@@ -2363,6 +2363,11 @@ async function openJobSetup(path) {
     w.textContent = "No clear swept x was detected, so this job is a histogram. Pick the real x axis below if there is one.";
     xBox.appendChild(w);
   }
+  if (data.pooled_sweep) {      // advisory (padb_pooled_sweep): a many-valued sweep that is neither x nor a filter
+    const w = document.createElement("div"); w.style.color = "#a60"; w.className = "js-pooled-sweep";
+    w.textContent = "Possible pooled sweep: " + data.pooled_sweep;
+    xBox.appendChild(w);
+  }
   for (const x of data.x) {
     xBox.appendChild(_jsRadio("jsX", x.col, x.used, x.label + "  (" + x.distinct + " values)",
       (x.detected ? "[detected]  " : "") + (x.order ? "order of measurement: " + x.order.tag : "")));
@@ -2373,7 +2378,7 @@ async function openJobSetup(path) {
     const k = document.createElement("input"); k.type = "checkbox"; k.className = "js-cond"; k.value = c.col; k.checked = c.in_group;
     k.disabled = !!c.too_many;
     l.appendChild(k);
-    l.appendChild(document.createTextNode(" " + c.label + "  (" + c.distinct + " values)" + (c.too_many ? "  [too many values to be a filter]" : "")
+    l.appendChild(document.createTextNode(" " + c.label + "  (" + c.distinct + " values)" + (c.too_many ? "  [too many values to be a filter]" : "") + (c.possible_sweep ? "  [possibly a second sweep: see the note above]" : "")
       + (c.order ? "  [" + c.order.tag + "]" : "")));
     cBox.appendChild(l);
   }
