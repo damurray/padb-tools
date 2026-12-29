@@ -367,6 +367,31 @@ def _prepare_and_print(page, url: str, out_pdf: Path, profile: Optional[dict],
     return (out_pdf.exists() and out_pdf.stat().st_size > 0), excl
 
 
+def _is_browser_failure(msg: str) -> bool:
+    """True when an exception text means the browser/renderer itself died or the DevTools
+    connection dropped (crash, closed target, CDP "Protocol error ..."), as opposed to a
+    problem with the page. One definition, used by the retry and by the skip message."""
+    m = (msg or "").lower()
+    return any(k in m for k in ("crash", "closed", "target", "protocol error", "disconnected",
+                                "connection terminated", "browser has been"))
+
+
+def _skip_message(label: str, html_path: Path, exc: Exception) -> str:
+    """The line logged when a view could not be printed. A browser failure on a big page is
+    named for what it is (too large to print) instead of showing a raw DevTools error."""
+    first = (str(exc).splitlines() or [""])[0]
+    if _is_browser_failure(str(exc)):
+        try:
+            mb = Path(html_path).stat().st_size / 1e6
+            size = f" ({mb:.0f} MB)"
+        except OSError:
+            size = ""
+        return (f"    ! {label}: the page{size} was too large for the browser to print, even after a retry "
+                f"-- left out of the PDF (the interactive page is unaffected; filter the data or use the "
+                f"viewer for this view)  [{first[:120]}]")
+    return f"    ! {label}: {first} (skipped)"
+
+
 def generate_multiview_pdf(
     view_pairs: list[tuple[str, Path]],
     out_pdf: Path,
@@ -431,8 +456,7 @@ def generate_multiview_pdf(
                 return ok, browser, excl
             except Exception as exc:
                 msg = str(exc)
-                crashed = ("crash" in msg.lower() or "closed" in msg.lower()
-                           or "target" in msg.lower())
+                crashed = _is_browser_failure(msg)
                 if crashed and attempt == 0:
                     try:
                         browser.close()
@@ -469,7 +493,7 @@ def generate_multiview_pdf(
                     else:
                         log(f"    ! {label}: produced no PDF page (skipped)")
                 except Exception as exc:
-                    log(f"    ! {label}: {str(exc).splitlines()[0]} (skipped)")
+                    log(_skip_message(label, html_path, exc))
 
             # Cover page last (needs the exclusion tallies), merged first.
             cover_html = tmpdir / "_cover.html"
