@@ -41,7 +41,7 @@ _ASSESS = ["qa_assess_stage0", "qa_assess_stage1", "qa_assess_stage2", "qa_asses
 # (glob on the repo-relative path with forward slashes, suites). First match wins per file; a file may match several rules via MULTI.
 RULES: list[tuple[str, list[str]]] = [
     ("padb_palette.py", _PAGES + ["qa_palette", "qa_viewer_ui", "qa_histogram"]),
-    ("padb_plots.py", _PAGES + ["qa_viewer_ui", "qa_palette", "qa_nodata", "qa_env_pairing", "qa_webgl_fallback", "qa_label_entities", "qa_gf_storage"]),
+    ("padb_plots.py", _PAGES + ["qa_viewer_ui", "qa_palette", "qa_nodata", "qa_env_pairing", "qa_webgl_fallback", "qa_label_entities", "qa_gf_storage", "qa_segment_steps"]),
     ("padb_nodata.py", _PAGES + _VIEWER + _LOADER + ["qa_nodata"]),
     ("qa/qa_nodata.py", ["qa_nodata"]),
     ("padb_v2.py", _PAGES + ["qa_viewer_job", "qa_tiers", "qa_viewer_parity", "qa_family_check"]),
@@ -61,6 +61,7 @@ RULES: list[tuple[str, list[str]]] = [
     ("padb_make_v2_job.py", ["qa_separate_results", "qa_jobschema"]),
     ("qa/qa_separate_results.py", ["qa_separate_results"]),
     ("qa/qa_gf_storage.py", ["qa_gf_storage"]),
+    ("qa/qa_segment_steps.py", ["qa_segment_steps"]),
     ("padb_pdf_report.py", ["qa_pdf_protocol_error"]),
     ("qa/qa_pdf_protocol_error.py", ["qa_pdf_protocol_error"]),
     ("qa/qa_viewer_layout.py", ["qa_viewer_layout"]),

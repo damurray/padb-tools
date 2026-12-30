@@ -1460,6 +1460,54 @@ function getSpecMaskByKey(dataArr,key){
     lo:loFreqs.map(function(f){return {x:f,y:loPts[f]};})
   };
 }
+/* Segment-list stability while stepping (David 2026-12-30): a step narrows the condition dropdowns to the tabbed-to segment, and the
+   list used to be REBUILT from those narrowed conditions on the next update (9 -> 5 -> 2 segments, Prev stuck). _segStepSig is the
+   selection signature right after a step's own narrowing; while the live selection still equals it the list is kept. Any other
+   change (the user's own filter edit, temps, Global Filter) differs, rebuilds the list from the live selection and drops the
+   stale baseline. */
+var _segStepSig=null;
+function _segSelSig(){
+  var sel={};
+  GROUP_COLS.forEach(function(pair){sel[pair[0]]=getSelected(pair[0]);});
+  var gfChk=document.getElementById('gf_chk'),gfF=document.getElementById('gf_focus_chk');
+  return JSON.stringify([sel,getSelectedTemps(),!!(gfChk&&gfChk.checked),!!(gfF&&gfF.checked),(typeof _gfParsed!=='undefined'&&_gfParsed)?_gfParsed.size:0]);
+}
+/* True when at least one condition dropdown is narrowed (some value unchecked). */
+function _segDimsNarrowed(){
+  return GROUP_COLS.some(function(pair){
+    var boxes=document.querySelectorAll('.fchk[data-col="'+pair[0]+'"]');
+    if(!boxes.length) return false;
+    return Array.prototype.some.call(boxes,function(c){return !c.checked;});
+  });
+}
+/* Segments by the SET of selected values at each x (boundary wherever the set of distinct hi/lo values changes), for a narrowed
+   selection where the tightest-value rule above finds no steps. Same {lo,hi,hiValue,loValue} shape; hiValue/loValue stay the
+   tightest value, hiText/loText list every value when there are several. */
+function _getSpecSegmentsBySet(dataArr,key){
+  var fields=SEG_KEY_FIELDS[key]||SEG_KEY_FIELDS.spec;
+  var hiField=fields[0],loField=fields[1];
+  var byX={};
+  dataArr.forEach(function(r){
+    var x=r.Frequency_MHz;
+    var e=byX[x]||(byX[x]={hi:{},lo:{}});
+    var h=r[hiField],l=r[loField];
+    if(h!==null&&h!==undefined&&h!==''&&!isNaN(Number(h))) e.hi[Math.round(Number(h)*100)/100]=1;
+    if(l!==null&&l!==undefined&&l!==''&&!isNaN(Number(l))) e.lo[Math.round(Number(l)*100)/100]=1;
+  });
+  var xs=Object.keys(byX).map(Number).sort(function(a,b){return a-b;});
+  var asList=function(o){return Object.keys(o).map(Number).sort(function(a,b){return a-b;});};
+  var segs=[],cur=null,lastSig=null;
+  xs.forEach(function(x){
+    var hs=asList(byX[x].hi),ls=asList(byX[x].lo);
+    if(!hs.length&&!ls.length) return;
+    var sig=hs.join(',')+'|'+ls.join(',');
+    if(cur&&sig===lastSig){cur.hi=x;return;}
+    cur={lo:x,hi:x,hiValue:hs.length?hs[0]:null,loValue:ls.length?ls[ls.length-1]:null,
+         hiText:hs.length>1?hs.join(' / '):null,loText:ls.length>1?ls.slice().reverse().join(' / '):null};
+    segs.push(cur);lastSig=sig;
+  });
+  return segs;
+}
 function _defaultSegKey(){
   var has=function(field){return DATA.some(function(r){return r[field]!=null&&r[field]!==''&&!isNaN(Number(r[field]));});};
   if(has('Spec_Hi')||has('Spec_Lo')) return 'spec';
@@ -1470,13 +1518,14 @@ function _defaultSegKey(){
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
   try{_stSet('seg_key',_segKey);}catch(e){}
+  _segStepSig=null;   /* a new basis must rebuild the list, not keep the previous basis' steps */
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
 }
 function _segLabelText(seg,i,n){
   var parts=[];
-  if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
-  if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
+  if(seg.hiValue!=null) parts.push('upper: '+(seg.hiText||seg.hiValue));
+  if(seg.loValue!=null) parts.push('lower: '+(seg.loText||seg.loValue));
   return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 /* Narrow every condition-dim dropdown (SpurType, Upper/Lower Limit/Spec/
@@ -1564,6 +1613,7 @@ function segTab(dir){
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
   if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom'){try{_segStepSig=_segSelSig();}catch(e){_segStepSig=null;}}
   /* Real bug reported by the user (2026-08-31): a Y range pinned by
      Autoscale Y (or a manual drag-zoom) for the PREVIOUS segment's data
      silently persisted onto the NEW segment after tabbing -- correct for
@@ -1602,7 +1652,13 @@ function _recomputeSpecSegments(){
      range" note below never covered this, because the collapse comes in
      through the CONDITION filter, not frequency. A genuine filter change
      (not pinned) still rebuilds. Reported on the Harmonics scatter 2026-09-03. */
-  if(!_segIdxPinned){
+  var _keepList=false;
+  if(!_segIdxPinned&&_segStepSig!==null&&_specSegments.length>=2){
+    var _nowSig=null;try{_nowSig=_segSelSig();}catch(e){}
+    if(_nowSig===_segStepSig) _keepList=true;
+    else{_segStepSig=null;_segBaseColSel=null;}   /* the user changed a filter: rebuild from it and re-capture the baseline at the next step */
+  }
+  if(!_segIdxPinned&&!_keepList){
   var selTemps=getSelectedTemps();
   var gfChk=document.getElementById('gf_chk');
   var applyGf=gfChk&&gfChk.checked&&_gfParsed&&_gfParsed.size>0;
@@ -1630,6 +1686,14 @@ function _recomputeSpecSegments(){
   });
   var mask=getSpecMaskByKey(groupFiltered,_segKey);
   _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(mask.hi,mask.lo);
+  /* Narrowed selection, no steps (David 2026-12-30, Clock Leakage scatter): the rule above keeps only the TIGHTEST value per x, so
+     a narrowed set of conditions whose tightest value never changes yields one segment and no Prev/Next bar even though the
+     selected values differ along x. Only then (a dropdown IS narrowed, and the tightest-value rule found < 2 segments) put a
+     boundary wherever the SET of selected values changes. A page with nothing narrowed, or one that already has steps, is unchanged. */
+  if(_segKey!=='bands'&&_segKey!=='zoom'&&_specSegments.length<2&&_segDimsNarrowed()){
+    var _sb=_getSpecSegmentsBySet(groupFiltered,_segKey);
+    if(_sb.length>=2) _specSegments=_sb;
+  }
   }
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
@@ -1656,7 +1720,7 @@ function _recomputeSpecSegments(){
   if(_segIdxPinned){_segIdxPinned=false;_segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx));}
   else{
   _segIdx=0;
-  for(var i=0;i<_specSegments.length;i++){if(loV>=parseFloat(_specSegments[i].lo.toFixed(3))-1e-9){_segIdx=i;}}
+  for(var i=0;i<_specSegments.length;i++){if(loV>=Math.min(_specSegments[i].lo,parseFloat(_specSegments[i].lo.toFixed(3)))-1e-9){_segIdx=i;}}   /* min(): toFixed(3) can round the boundary UP (10.53688 -> 10.537), and a text box holding the exact value then never matched -- Next stuck on segment 4 (2026-12-30) */
   }
   var seg=_specSegments[_segIdx];
   document.getElementById('segTabLabel').textContent=_segLabelText(seg,_segIdx,_specSegments.length);

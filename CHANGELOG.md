@@ -1,5 +1,14 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-30 (v4.1) - Scatter 'Segment by' Spec / Limit / Uncertainty: steps appear, the list stays put, the last segments are reachable
+
+- **Reported:** on the Clock Leakage scatter, with values selected in the Upper Spec / Limit / Uncertainty dropdowns there were no Prev/Next buttons.
+- **Cause 1:** the segment list keeps only the TIGHTEST value per x across the selected conditions, so a narrowed selection whose tightest value never changes gave one segment and no bar although the selected values differ along x.
+- **Fix 1 (only when a dropdown is narrowed and the old rule gives < 2 segments):** a boundary wherever the SET of selected values changes; the label lists every value ("upper: -65 / -55"). A page with nothing narrowed, or one that already has steps, is unchanged.
+- **Cause 2:** a step narrows the condition dropdowns to the segment and the list was then REBUILT from them (9 -> 5 -> 2 segments, Prev stuck). **Fix 2:** the list is kept while the selection is still the step's own; any other change (the user's filter edit, temperatures, Global Filter, a new basis) rebuilds it.
+- **Cause 3:** the index lookup rounded a segment start UP to 3 decimals (10.53688 -> 10.537) and compared it with the exact text box value, so Next stuck on the segment before. **Fix 3:** compare against the lower of the exact and the rounded start.
+- **Scope:** scatter only (the other views and the legacy `distribution()` keep the old code until David asks). New `qa_segment_steps` (11 checks, real browser); each of the three fixes removed makes it fail (3, 2 and 3 checks).
+
 ## 2026-12-30 (v4.1) - Data setup and first-contact report flag a possible pooled sweep
 
 - **Finding:** the adapter takes `c_frequency` as the swept x whenever it exists and keeps any condition with more than 100 distinct values out of Group. A test that sweeps something else at a few frequencies (LevAcc Rel Closed YIG Power: amplitude, 1,829 values at 12 frequencies; Atten Hold Power 0 dB / 15 dB: 300 at 12) therefore pooled every step of the real sweep into each frequency, silently. A scan of all 16 padbloader files on the development machine (186 algorithm/result groups) found it in those three tests and nowhere in the Bulleit spur or phase-noise files.
