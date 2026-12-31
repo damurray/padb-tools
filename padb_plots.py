@@ -3480,7 +3480,7 @@ def _build_av_freq_html(df: pd.DataFrame, cfg: dict, title: str) -> str:
         '&nbsp;<span id="gf_badge" style="font-size:12px;border:1px solid #ccc;'
         'border-radius:3px;padding:1px 6px"></span></label>\n'
         '  <button id="gf_clear_btn" class="reset-btn" style="display:none;background:#fff0f0;'
-        'border-color:#c00;color:#c00" onclick="clearScatterGlobalFilter()"'
+        'border-color:#c00;color:#c00" onclick="PADB_busyRun(&quot;Clearing the Global Filter&hellip;&quot;,clearScatterGlobalFilter)"'
         ' title="Clear the shared Global Filter (affects every view)">Clear&nbsp;global&nbsp;filter</button>\n'
         '  <label id="gf_focus_label" style="display:none;white-space:nowrap" '
         'title="Inspect mode: show only GF-flagged data points">'
@@ -5408,6 +5408,54 @@ _SEGHINT_JS = r"""
    created lazily next to the "Segment by" dropdown (no per-view HTML needed).
    curKey=_segKey; curCount=_specSegments.length. typeof-guarded so the EXCLUDED
    legacy distribution() (no _COMMON_JS) is a safe no-op. */
+/* Segment-by on the non-scatter views (David 2026-12-31): the same three problems the scatter page had (see its notes) --
+   (1) a step narrows the condition dropdowns to the tabbed-to segment and the NEXT unpinned update rebuilt the list from that
+   narrowed selection (3 -> 1 segments), (2) a narrowed selection whose TIGHTEST value never changes showed no step bar, (3) the
+   boundary lookup compared against toFixed(3), which can round a boundary UP so Next stuck. Shared here: one selection signature
+   (every filter checkbox on the page, minus the segment controls themselves), stamped right after a step's own narrowing; while
+   the live signature still equals the stamp the list is kept, any other change rebuilds it from the live selection. */
+var _padbSegStamp=null;
+function PADB_segSelSig(){
+  var o=[];
+  document.querySelectorAll('input[type=checkbox]').forEach(function(c){
+    var id=c.id||'';
+    if(/seg|auto/i.test(id)) return;
+    o.push((c.className||'')+'|'+id+'|'+c.value+'|'+(c.checked?1:0));
+  });
+  return o.join(';');
+}
+function PADB_segStamp(){ try{_padbSegStamp=PADB_segSelSig();}catch(e){_padbSegStamp=null;} }
+function PADB_segUnstamp(){ _padbSegStamp=null; }
+function PADB_segKeep(){
+  if(_padbSegStamp===null||typeof _specSegments==='undefined'||_specSegments.length<2) return false;
+  var now=null; try{now=PADB_segSelSig();}catch(e){}
+  if(now===_padbSegStamp) return true;
+  _padbSegStamp=null; if(typeof _segBaseColSel!=='undefined') _segBaseColSel=null;
+  return false;
+}
+/* True when at least one condition filter (a chkChanged dropdown, or the env view's SpurType/condition boxes) has a value unchecked. */
+function PADB_segDimsNarrowed(){
+  var boxes=document.querySelectorAll('input[type=checkbox][onchange*="chkChanged"],.dist_spur_chk,[class*="dist_cond"]');
+  return Array.prototype.some.call(boxes,function(c){return !c.checked;});
+}
+/* Segments by the SET of selected values at each x (a boundary wherever the set of distinct hi/lo values changes). Only used for a
+   narrowed selection where the tightest-value rule found no steps. hiSets/loSets: {freq:{roundedValue:1}}. */
+function PADB_segSetSegments(hiSets,loSets){
+  var seen={}; Object.keys(hiSets).forEach(function(f){seen[f]=1;}); Object.keys(loSets).forEach(function(f){seen[f]=1;});
+  var xs=Object.keys(seen).map(Number).sort(function(a,b){return a-b;});
+  var asList=function(o){return o?Object.keys(o).map(Number).sort(function(a,b){return a-b;}):[];};
+  var segs=[],cur=null,last=null;
+  xs.forEach(function(x){
+    var hs=asList(hiSets[x]),ls=asList(loSets[x]);
+    if(!hs.length&&!ls.length) return;
+    var sig=hs.join(',')+'|'+ls.join(',');
+    if(cur&&sig===last){cur.hi=x;return;}
+    cur={lo:x,hi:x,hiValue:hs.length?hs[0]:null,loValue:ls.length?ls[ls.length-1]:null,
+         hiText:hs.length>1?hs.join(' / '):null,loText:ls.length>1?ls.slice().reverse().join(' / '):null};
+    segs.push(cur);last=sig;
+  });
+  return segs;
+}
 function PADB_segLabel(k){return {spec:'Spec',limit:'Limit',uncertainty:'Uncertainty',bands:'Named bands',zoom:'Auto Zoom Bands'}[k]||k;}
 function PADB_segHint(curKey,curCount){
   var sel=document.getElementById('segKeySel'); if(!sel) return;
@@ -6001,11 +6049,11 @@ function _afPreview(ctx){
   if(!r.auto.length && !r.marginal.length && r.review.length){ h+=_afNoApplyBanner(r,ctx); }
   h+=_afApplyLineHtml(r,ctx.applyFn,_an);
   var _applN=(typeof GF_KEY!=='undefined'&&ctx.removeFn)?_afAppliedInGf(ctx).length:0;
-  if(_applN) h+='<div style="margin:2px 0 4px"><button class="toggle-btn" style="background:#fff0f0;border-color:#c88;color:#a33" onclick="'+ctx.removeFn+'()">Remove auto-filter ('+_applN+' pt'+(_applN!==1?'s':'')+') from '+_an+'</button> <span style="font-size:11px;color:#888">subtracts only what auto-filter added; your manual exclusions stay ('+_undo+' clears everything)</span></div>';
+  if(_applN) h+='<div style="margin:2px 0 4px"><button class="toggle-btn" style="background:#fff0f0;border-color:#c88;color:#a33" onclick="PADB_busyRun(&quot;Removing the auto-filter&hellip;&quot;,function(){'+ctx.removeFn+'();})">Remove auto-filter ('+_applN+' pt'+(_applN!==1?'s':'')+') from '+_an+'</button> <span style="font-size:11px;color:#888">subtracts only what auto-filter added; your manual exclusions stay ('+_undo+' clears everything)</span></div>';
   if(r.auto.length) h+='<table class="stbl"><thead><tr><th>Serial</th><th>Pts</th><th>Max</th><th>Risk</th><th>High</th><th>Low</th><th>Reason</th></tr></thead><tbody>'+
     r.auto.map(function(d){return '<tr><td>'+d.serial+'</td><td>'+d.pts.length+'</td><td class="out">'+d.maxMag.toFixed(1)+'</td><td title="false-removal risk, p≈'+d.risk.toExponential(1)+'">'+_afRiskLabel(d.risk)+'</td><td>'+d.high+'</td><td>'+d.low+'</td><td style="white-space:normal;max-width:480px">'+d.reason+'</td></tr>';}).join('')+'</tbody></table>';
   h+='<div style="font-weight:600;margin:8px 0 2px;color:#6b5a00">Marginal — review &amp; affirm: '+r.marginal.length+
-    (r.marginal.length?' &nbsp;<button class="toggle-btn" style="background:#fff8e1;border-color:#e0c05a;color:#6b5a00" onclick="'+ctx.affirmFn+'()">Also filter checked</button>':'')+'</div>';
+    (r.marginal.length?' &nbsp;<button class="toggle-btn" style="background:#fff8e1;border-color:#e0c05a;color:#6b5a00" onclick="PADB_busyRun(&quot;Applying the checked DUTs to the Global Filter&hellip;&quot;,function(){'+ctx.affirmFn+'();})">Also filter checked</button>':'')+'</div>';
   if(r.marginal.length) h+='<table class="stbl"><thead><tr><th></th><th>Serial</th><th>Pts</th><th>Max</th><th>Risk</th><th>Reason</th></tr></thead><tbody>'+
     r.marginal.map(function(d,i){return '<tr><td><input type="checkbox" class="'+ctx.margChkClass+'" data-i="'+i+'"></td><td>'+d.serial+'</td><td>'+d.pts.length+'</td><td>'+d.maxMag.toFixed(1)+'</td><td title="p≈'+d.risk.toExponential(1)+'">'+_afRiskLabel(d.risk)+'</td><td style="white-space:normal;max-width:480px">'+d.reason+'</td></tr>';}).join('')+'</tbody></table>';
   if(r.review.length){
@@ -6048,7 +6096,7 @@ function _afApplyLineHtml(r,applyFn,an){
     ? 'Will auto-filter: '+nD+' '+dl+' ('+autoPts+' pts) — '+appliedPts+' already applied, '+pendingPts+' pending'
     : 'Will auto-filter: '+nD+' '+dl+' ('+autoPts+' pts)';
   return '<div style="'+base+'color:#c04000">'+pre+
-    ' &nbsp;<button class="toggle-btn" style="background:#fff0e8;border-color:#e0905a;color:#c04000;font-weight:600" onclick="'+applyFn+'()">'+lbl+'</button></div>';
+    ' &nbsp;<button class="toggle-btn" style="background:#fff0e8;border-color:#e0905a;color:#c04000;font-weight:600" onclick="PADB_busyRun(&quot;Applying the auto-filter&hellip;&quot;,function(){'+applyFn+'();})">'+lbl+'</button></div>';
 }
 function _afRemoveApplied(ctx){
   if(typeof GF_KEY==='undefined')return;
@@ -6152,8 +6200,8 @@ function _afRenderWorkflow(ctx){
      ' &middot; spec limits '+(a.hasSpec?'present':'absent')+' &middot; ~'+a.avgBucketN.toFixed(0)+' DUTs/bucket &middot; skew in '+Math.round(a.skewFrac*100)+'% of buckets.</div>';
   h+='<div style="font-weight:600;margin:8px 0 2px">Recommended auto-filter</div>';
   h+='<div>basis <b>'+rec.basis.toUpperCase()+'</b>, level <b>'+rec.level+'</b> &nbsp;'+
-     '<button class="toggle-btn" style="background:#eef5ff;border-color:#6a9" onclick="'+ctx.applyRecFn+'()">Apply recommendation</button>'+
-     '<button class="toggle-btn" style="background:#fff0e8;border-color:#e0905a;color:#c04000;font-weight:600" onclick="'+ctx.runFn+'()">Run recommended workflow</button>'+
+     '<button class="toggle-btn" style="background:#eef5ff;border-color:#6a9" onclick="PADB_busyRun(&quot;Applying the recommendation&hellip;&quot;,function(){'+ctx.applyRecFn+'();})">Apply recommendation</button>'+
+     '<button class="toggle-btn" style="background:#fff0e8;border-color:#e0905a;color:#c04000;font-weight:600" onclick="PADB_busyRun(&quot;Running the recommended workflow&hellip;&quot;,function(){'+ctx.runFn+'();})">Run recommended workflow</button>'+
      '<button class="toggle-btn" style="background:#eef7ee;border-color:#8c8" onclick="'+ctx.reportFn+'()" title="Assemble a printable report (dataset, recommendation + justification, workflow steps, outcome + audit table, and a snapshot of the current plot) and open the browser Save-as-PDF dialog. Offline; no server needed.">Generate PDF report</button></div>';
   h+='<ul style="margin:4px 0 4px 16px;padding:0">'+rec.why.map(function(w){return '<li>'+w+'</li>';}).join('')+'</ul>';
   h+='<div style="font-weight:600;margin:8px 0 2px">Suggested workflow</div>';
@@ -7548,14 +7596,15 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
+  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
 }
 function _segLabelText(seg,i,n){
   var parts=[];
-  if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
-  if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
+  if(seg.hiValue!=null) parts.push('upper: '+(seg.hiText||seg.hiValue));
+  if(seg.loValue!=null) parts.push('lower: '+(seg.loText||seg.loValue));
   return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 function segTab(dir){
@@ -7573,7 +7622,7 @@ function segTab(dir){
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
   document.getElementById('dist_freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
   document.getElementById('dist_freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
-  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* See scatter/summary's identical segTab() fix -- a Y range pinned by
      Autoscale Y or a manual drag-zoom for the PREVIOUS segment shouldn't
      silently persist onto a genuinely different new segment. */
@@ -7643,7 +7692,7 @@ function _recomputeSpecSegments(){
   var hiField=fields[0],loField=fields[1];
   var spurs=getSelSpurIdxs();
   var selSer=getSelSerials(),selPor=getSelPorts();
-  var hiPts={},loPts={};
+  var hiPts={},loPts={},hiSets={},loSets={};
   spurs.forEach(function(si){
     (RAW_ABS[si]||[]).forEach(function(raw){
       if(!raw) return;
@@ -7656,11 +7705,11 @@ function _recomputeSpecSegments(){
         var loV=raw[loField]?raw[loField][i]:null;
         if(hiV!=null&&!isNaN(Number(hiV))){
           var v=Number(hiV);
-          if(!(f in hiPts)||v<hiPts[f]) hiPts[f]=v;
+          if(!(f in hiPts)||v<hiPts[f]) hiPts[f]=v; (hiSets[f]||(hiSets[f]={}))[Math.round(v*100)/100]=1;
         }
         if(loV!=null&&!isNaN(Number(loV))){
           var v2=Number(loV);
-          if(!(f in loPts)||v2>loPts[f]) loPts[f]=v2;
+          if(!(f in loPts)||v2>loPts[f]) loPts[f]=v2; (loSets[f]||(loSets[f]={}))[Math.round(v2*100)/100]=1;
         }
       }
     });
@@ -7673,7 +7722,14 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+  var _keepList=(!_segIdxPinned&&typeof PADB_segKeep==='function')?PADB_segKeep():false;
+  if(!_segIdxPinned&&!_keepList){
+    _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+    /* narrowed selection, tightest-value rule found no steps: step wherever the SET of selected values changes (David 2026-12-31) */
+    if(_segKey!=='bands'&&_segKey!=='zoom'&&_specSegments.length<2&&typeof PADB_segDimsNarrowed==='function'&&PADB_segDimsNarrowed()){
+      var _sb=PADB_segSetSegments(hiSets,loSets); if(_sb.length>=2) _specSegments=_sb;
+    }
+  }
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -7684,7 +7740,7 @@ function _recomputeSpecSegments(){
   if(_segIdxPinned){_segIdxPinned=false;_segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx));}
   else{
   _segIdx=0;
-  for(var i=0;i<_specSegments.length;i++){if(loV3>=parseFloat(_specSegments[i].lo.toFixed(3))-1e-9){_segIdx=i;}}
+  for(var i=0;i<_specSegments.length;i++){if(loV3>=Math.min(_specSegments[i].lo,parseFloat(_specSegments[i].lo.toFixed(3)))-1e-9){_segIdx=i;}}
   }
   var seg=_specSegments[_segIdx];
   document.getElementById('segTabLabel').textContent=_segLabelText(seg,_segIdx,_specSegments.length);
@@ -8314,7 +8370,7 @@ window.addEventListener('DOMContentLoaded',function(){loadState();_loadDistGloba
         'border:1px solid #e0905a;border-radius:3px;padding:1px 7px;color:#c04000"></span>'
         '</label>\n'
         '  <button id="dist_gf_clear_btn" class="sel-btn" style="display:none;background:#fff0f0;'
-        'border-color:#c00;color:#c00" onclick="clearDistGlobalFilter()"'
+        'border-color:#c00;color:#c00" onclick="PADB_busyRun(&quot;Clearing the Global Filter&hellip;&quot;,clearDistGlobalFilter)"'
         ' title="Clear the shared Global Filter (affects every view)">Clear&nbsp;global&nbsp;filter</button>\n'
         '  <div class="sep"></div>\n'
         '  <span id="n_pts"></span>\n'
@@ -10798,14 +10854,15 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
+  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
 }
 function _segLabelText(seg,i,n){
   var parts=[];
-  if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
-  if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
+  if(seg.hiValue!=null) parts.push('upper: '+(seg.hiText||seg.hiValue));
+  if(seg.loValue!=null) parts.push('lower: '+(seg.loText||seg.loValue));
   return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 function segTab(dir){
@@ -10823,7 +10880,7 @@ function segTab(dir){
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
   document.getElementById('freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
   document.getElementById('freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
-  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* Pin BOTH axes for the new segment before update(). update() reads
      _liveAxisRange('xaxis')/('yaxis') BEFORE its own Plotly.purge(), and
      buildLayout() prefers that live range over the new freq band
@@ -10949,7 +11006,7 @@ function _recomputeSpecSegments(){
   var gfToggle=document.getElementById('stat_gf_chk');
   var gfEnabled=gfToggle?gfToggle.checked:true;
   var hasGf=gfEnabled&&_gfExcluded&&_gfExcluded.size>0;
-  var hiPts={},loPts={};
+  var hiPts={},loPts={},hiSets={},loSets={};
   conds.forEach(function(cd){
     (cd.freq_stats||[]).forEach(function(fs){
       (fs.dut_vals||[]).forEach(function(d){
@@ -10958,11 +11015,11 @@ function _recomputeSpecSegments(){
         var hiV=d[hiField],loV=d[loField];
         if(hiV!=null&&!isNaN(Number(hiV))){
           var v=Number(hiV);
-          if(!(fs.freq in hiPts)||v<hiPts[fs.freq]) hiPts[fs.freq]=v;
+          if(!(fs.freq in hiPts)||v<hiPts[fs.freq]) hiPts[fs.freq]=v; (hiSets[fs.freq]||(hiSets[fs.freq]={}))[Math.round(v*100)/100]=1;
         }
         if(loV!=null&&!isNaN(Number(loV))){
           var v=Number(loV);
-          if(!(fs.freq in loPts)||v>loPts[fs.freq]) loPts[fs.freq]=v;
+          if(!(fs.freq in loPts)||v>loPts[fs.freq]) loPts[fs.freq]=v; (loSets[fs.freq]||(loSets[fs.freq]={}))[Math.round(v*100)/100]=1;
         }
       });
     });
@@ -10975,7 +11032,14 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+  var _keepList=(!_segIdxPinned&&typeof PADB_segKeep==='function')?PADB_segKeep():false;
+  if(!_segIdxPinned&&!_keepList){
+    _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+    /* narrowed selection, tightest-value rule found no steps: step wherever the SET of selected values changes (David 2026-12-31) */
+    if(_segKey!=='bands'&&_segKey!=='zoom'&&_specSegments.length<2&&typeof PADB_segDimsNarrowed==='function'&&PADB_segDimsNarrowed()){
+      var _sb=PADB_segSetSegments(hiSets,loSets); if(_sb.length>=2) _specSegments=_sb;
+    }
+  }
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -10986,7 +11050,7 @@ function _recomputeSpecSegments(){
   if(_segIdxPinned){_segIdxPinned=false;_segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx));}
   else{
   _segIdx=0;
-  for(var i=0;i<_specSegments.length;i++){if(loV2>=parseFloat(_specSegments[i].lo.toFixed(3))-1e-9){_segIdx=i;}}
+  for(var i=0;i<_specSegments.length;i++){if(loV2>=Math.min(_specSegments[i].lo,parseFloat(_specSegments[i].lo.toFixed(3)))-1e-9){_segIdx=i;}}
   }
   var seg=_specSegments[_segIdx];
   document.getElementById('segTabLabel').textContent=_segLabelText(seg,_segIdx,_specSegments.length);
@@ -12103,7 +12167,7 @@ def _build_stat_summary_html(
         ' title="Remove every Global Filter exclusion. The Global Filter is browser-wide and shared'
         ' across all views, so this clears the auto-filter (and any manual exclusion) for every view at'
         ' once -- the one-click undo for an auto-filter you did not want."'
-        ' onclick="clearStatGlobalFilter()">Clear global filter</button>\n'
+        ' onclick="PADB_busyRun(&quot;Clearing the Global Filter&hellip;&quot;,clearStatGlobalFilter)">Clear global filter</button>\n'
         '  <button class="reset-btn" title="Reset this view&#39;s filters and controls to their defaults. Does NOT clear the Global Filter -- use &quot;Clear global filter&quot; for that." onclick="resetFilters()">Reset</button>\n'
         '  <button class="reset-btn" onclick="autoscaleY()" title="Fit the Y axis to whatever'
         ' is currently visible in the X range, without changing the X zoom">Autoscale&nbsp;Y</button>\n'
@@ -13446,14 +13510,15 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
+  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
 }
 function _segLabelText(seg,i,n){
   var parts=[];
-  if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
-  if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
+  if(seg.hiValue!=null) parts.push('upper: '+(seg.hiText||seg.hiValue));
+  if(seg.loValue!=null) parts.push('lower: '+(seg.loText||seg.loValue));
   return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+EC_X_UNIT+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 function segTab(dir){
@@ -13471,7 +13536,7 @@ function segTab(dir){
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
   document.getElementById('ec_freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
   document.getElementById('ec_freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
-  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   var log=isLogX();
   /* 'yaxis.autorange':true clears any Y range pinned by Autoscale Y or a
      manual drag-zoom for the PREVIOUS segment -- see scatter/summary's
@@ -13573,7 +13638,7 @@ function _recomputeSpecSegments(){
   var fields=SEG_KEY_FIELDS[_segKey]||SEG_KEY_FIELDS.spec;
   var hiField=fields[0],loField=fields[1];
   var conds=getGroupedConditions();
-  var hiPts={},loPts={};
+  var hiPts={},loPts={},hiSets={},loSets={};
   conds.forEach(function(cd){
     var freqs=cd.freqs||[];
     getActiveDuts(cd).forEach(function(pair){
@@ -13586,14 +13651,14 @@ function _recomputeSpecSegments(){
           var hiV=hiRow[fi];
           if(hiV!=null&&!isNaN(Number(hiV))){
             var v=Number(hiV);
-            if(!(freq in hiPts)||v<hiPts[freq]) hiPts[freq]=v;
+            if(!(freq in hiPts)||v<hiPts[freq]) hiPts[freq]=v; (hiSets[freq]||(hiSets[freq]={}))[Math.round(v*100)/100]=1;
           }
         }
         if(loRow){
           var loV=loRow[fi];
           if(loV!=null&&!isNaN(Number(loV))){
             var v2=Number(loV);
-            if(!(freq in loPts)||v2>loPts[freq]) loPts[freq]=v2;
+            if(!(freq in loPts)||v2>loPts[freq]) loPts[freq]=v2; (loSets[freq]||(loSets[freq]={}))[Math.round(v2*100)/100]=1;
           }
         }
       });
@@ -13607,7 +13672,14 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+  var _keepList=(!_segIdxPinned&&typeof PADB_segKeep==='function')?PADB_segKeep():false;
+  if(!_segIdxPinned&&!_keepList){
+    _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+    /* narrowed selection, tightest-value rule found no steps: step wherever the SET of selected values changes (David 2026-12-31) */
+    if(_segKey!=='bands'&&_segKey!=='zoom'&&_specSegments.length<2&&typeof PADB_segDimsNarrowed==='function'&&PADB_segDimsNarrowed()){
+      var _sb=PADB_segSetSegments(hiSets,loSets); if(_sb.length>=2) _specSegments=_sb;
+    }
+  }
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -13618,7 +13690,7 @@ function _recomputeSpecSegments(){
   if(_segIdxPinned){_segIdxPinned=false;_segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx));}
   else{
   _segIdx=0;
-  for(var i=0;i<_specSegments.length;i++){if(loV3>=parseFloat(_specSegments[i].lo.toFixed(3))-1e-9){_segIdx=i;}}
+  for(var i=0;i<_specSegments.length;i++){if(loV3>=Math.min(_specSegments[i].lo,parseFloat(_specSegments[i].lo.toFixed(3)))-1e-9){_segIdx=i;}}
   }
   var seg=_specSegments[_segIdx];
   document.getElementById('segTabLabel').textContent=_segLabelText(seg,_segIdx,_specSegments.length);
@@ -18432,7 +18504,7 @@ function autoFilterPreview(){
   if(!r.auto.length && !r.marginal.length && r.review.length){ h+=_afNoApplyBanner(r); }
   h+=_afApplyLineHtml(r,'autoFilterApply','Global Filter');
   var _boxApplN=(typeof GF_KEY!=='undefined')?_afAppliedInGf(BOX_AF).length:0;
-  if(_boxApplN) h+='<div style="margin:2px 0 4px"><button class="toggle-btn" style="background:#fff0f0;border-color:#c88;color:#a33" onclick="boxRemoveAuto()">Remove auto-filter ('+_boxApplN+' pt'+(_boxApplN!==1?'s':'')+') from Global Filter</button> <span style="font-size:11px;color:#888">subtracts only what auto-filter added; your manual exclusions stay (Clear global filter clears everything)</span></div>';
+  if(_boxApplN) h+='<div style="margin:2px 0 4px"><button class="toggle-btn" style="background:#fff0f0;border-color:#c88;color:#a33" onclick="PADB_busyRun(&quot;Removing the auto-filter from the Global Filter&hellip;&quot;,boxRemoveAuto)">Remove auto-filter ('+_boxApplN+' pt'+(_boxApplN!==1?'s':'')+') from Global Filter</button> <span style="font-size:11px;color:#888">subtracts only what auto-filter added; your manual exclusions stay (Clear global filter clears everything)</span></div>';
   if(r.auto.length) h+='<table class="stbl"><thead><tr><th>Serial</th><th>Pts</th><th>Max</th><th>Risk</th><th>High</th><th>Low</th><th>Reason</th></tr></thead><tbody>'+
     r.auto.map(function(d){return '<tr><td>'+d.serial+'</td><td>'+d.pts.length+'</td><td class="out">'+d.maxMag.toFixed(1)+'</td><td title="false-removal risk, p≈'+d.risk.toExponential(1)+'">'+_riskLabel(d.risk)+'</td><td>'+d.high+'</td><td>'+d.low+'</td><td style="white-space:normal;max-width:480px">'+d.reason+'</td></tr>';}).join('')+'</tbody></table>';
   h+='<div style="font-weight:600;margin:8px 0 2px;color:#6b5a00">Marginal — review &amp; affirm: '+r.marginal.length+
@@ -18899,14 +18971,15 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
+  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
 }
 function _segLabelText(seg,i,n){
   var parts=[];
-  if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
-  if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
+  if(seg.hiValue!=null) parts.push('upper: '+(seg.hiText||seg.hiValue));
+  if(seg.loValue!=null) parts.push('lower: '+(seg.loText||seg.loValue));
   return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 /* Narrow the condition filter (longform checkboxes, or the per-dimension
@@ -19045,7 +19118,7 @@ function segTab(dir){
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
   document.getElementById('box_freq_lo').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
   document.getElementById('box_freq_hi').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
-  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* See scatter/summary's identical segTab() fix -- a Y range pinned by
      Autoscale Y or a manual drag-zoom for the PREVIOUS segment shouldn't
      silently persist onto a genuinely different new segment. */
@@ -19075,7 +19148,7 @@ function _recomputeSpecSegments(){
   var portActive=allPorts.length>1&&selPorts.length<allPorts.length;
   var gfActive=_boxGfCoarseExcluded&&_boxGfCoarseExcluded.size>0;
   var boxGfFocus=(localStorage.getItem(GF_MODE_KEY)||'exclude')==='focus';
-  var hiPts={},loPts={};
+  var hiPts={},loPts={},hiSets={},loSets={};
   BOX_DATA.forEach(function(cd){
     if(selConds.indexOf(cd.condition)<0) return;
     if(selTemps.indexOf(cd.temp)<0) return;
@@ -19087,11 +19160,11 @@ function _recomputeSpecSegments(){
         var hiV=d[hiField],loV=d[loField];
         if(hiV!=null&&!isNaN(Number(hiV))){
           var v=Number(hiV);
-          if(!(f.freq in hiPts)||v<hiPts[f.freq]) hiPts[f.freq]=v;
+          if(!(f.freq in hiPts)||v<hiPts[f.freq]) hiPts[f.freq]=v; (hiSets[f.freq]||(hiSets[f.freq]={}))[Math.round(v*100)/100]=1;
         }
         if(loV!=null&&!isNaN(Number(loV))){
           var v=Number(loV);
-          if(!(f.freq in loPts)||v>loPts[f.freq]) loPts[f.freq]=v;
+          if(!(f.freq in loPts)||v>loPts[f.freq]) loPts[f.freq]=v; (loSets[f.freq]||(loSets[f.freq]={}))[Math.round(v*100)/100]=1;
         }
       });
     });
@@ -19104,7 +19177,14 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+  var _keepList=(!_segIdxPinned&&typeof PADB_segKeep==='function')?PADB_segKeep():false;
+  if(!_segIdxPinned&&!_keepList){
+    _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+    /* narrowed selection, tightest-value rule found no steps: step wherever the SET of selected values changes (David 2026-12-31) */
+    if(_segKey!=='bands'&&_segKey!=='zoom'&&_specSegments.length<2&&typeof PADB_segDimsNarrowed==='function'&&PADB_segDimsNarrowed()){
+      var _sb=PADB_segSetSegments(hiSets,loSets); if(_sb.length>=2) _specSegments=_sb;
+    }
+  }
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -19115,7 +19195,7 @@ function _recomputeSpecSegments(){
   if(_segIdxPinned){_segIdxPinned=false;_segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx));}
   else{
   _segIdx=0;
-  for(var i=0;i<_specSegments.length;i++){if(loV2>=parseFloat(_specSegments[i].lo.toFixed(3))-1e-9){_segIdx=i;}}
+  for(var i=0;i<_specSegments.length;i++){if(loV2>=Math.min(_specSegments[i].lo,parseFloat(_specSegments[i].lo.toFixed(3)))-1e-9){_segIdx=i;}}
   }
   var seg=_specSegments[_segIdx];
   document.getElementById('segTabLabel').textContent=_segLabelText(seg,_segIdx,_specSegments.length);
@@ -20004,7 +20084,7 @@ def _build_box_interactive_html(
         + '  <button class="toggle-btn" id="box_apply_delta_gf_btn"'
         ' style="background:#fff3e0;border-color:#c07000;color:#8a5000"'
         ' title="EXCLUDE delta-outlier points -- adds to the existing filter, doesn\'t replace it"'
-        ' onclick="applyDeltaGlobalFilter()">Set delta outliers as GF</button>\n'
+        ' onclick="PADB_busyRun(&quot;Applying delta outliers to the Global Filter&hellip;&quot;,applyDeltaGlobalFilter)">Set delta outliers as GF</button>\n'
         + '  <span class="sep"></span>\n'
         + '  <label class="toggle-btn" style="background:#fff7e8;border-color:#e0905a;color:#a05000"'
         ' title="Auto-add clearly-bad DUTs to the Global Filter (shared across every view, so the clean'
@@ -20043,7 +20123,7 @@ def _build_box_interactive_html(
             '<option value="both">Both sites</option></select></label>\n') if primary_site else '')
         + '  <button class="toggle-btn"'
         ' style="background:#fff0f0;border-color:#c00;color:#c00"'
-        ' onclick="clearGlobalFilter()">Clear global filter</button>\n'
+        ' onclick="PADB_busyRun(&quot;Clearing the Global Filter&hellip;&quot;,clearGlobalFilter)">Clear global filter</button>\n'
         + '  <button class="toggle-btn"'
         ' style="background:#f0fff4;border-color:#080;color:#060"'
         ' title="Saves to your browser\'s download folder, not this results folder -- browsers don\'t let a page choose that. Use Copy results path below to navigate there in the save dialog."'
@@ -22257,14 +22337,15 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
+  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
 }
 function _segLabelText(seg,i,n){
   var parts=[];
-  if(seg.hiValue!=null) parts.push('upper: '+seg.hiValue);
-  if(seg.loValue!=null) parts.push('lower: '+seg.loValue);
+  if(seg.hiValue!=null) parts.push('upper: '+(seg.hiText||seg.hiValue));
+  if(seg.loValue!=null) parts.push('lower: '+(seg.loText||seg.loValue));
   return 'Segment '+(i+1)+' of '+n+'  ('+(seg.name?seg.name+': ':'')+(typeof PADB_fmtRange==='function'?PADB_fmtRange(seg.lo,seg.hi):seg.lo.toFixed(3)+'–'+seg.hi.toFixed(3)+' '+X_UNIT)+((parts.length)?(', '+parts.join(', ')):(seg.name?'':', no value'))+')';
 }
 function segTab(dir){
@@ -22272,7 +22353,7 @@ function segTab(dir){
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
-  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* Real bug reported by the user (2026-08-31): a Y range pinned by
      Autoscale Y (or a manual drag-zoom) for the PREVIOUS segment's data
      silently persisted onto the NEW segment after tabbing -- correct for
@@ -22407,7 +22488,7 @@ function _recomputeSpecSegments(){
   var fields=SEG_KEY_FIELDS[_segKey]||SEG_KEY_FIELDS.spec;
   var hiField=fields[0],loField=fields[1];
   var conds=getGroupedConditions();
-  var hiPts={},loPts={};
+  var hiPts={},loPts={},hiSets={},loSets={};
   conds.forEach(function(cd){
     if(!cd.dut_spec_vals) return;
     var hiRows=cd.dut_spec_vals[hiField],loRows=cd.dut_spec_vals[loField];
@@ -22419,14 +22500,14 @@ function _recomputeSpecSegments(){
           var hiV=hiRows[fi]?hiRows[fi][di]:null;
           if(hiV!=null&&!isNaN(Number(hiV))){
             var v=Number(hiV);
-            if(!(freq in hiPts)||v<hiPts[freq]) hiPts[freq]=v;
+            if(!(freq in hiPts)||v<hiPts[freq]) hiPts[freq]=v; (hiSets[freq]||(hiSets[freq]={}))[Math.round(v*100)/100]=1;
           }
         }
         if(loRows){
           var loV=loRows[fi]?loRows[fi][di]:null;
           if(loV!=null&&!isNaN(Number(loV))){
             var v2=Number(loV);
-            if(!(freq in loPts)||v2>loPts[freq]) loPts[freq]=v2;
+            if(!(freq in loPts)||v2>loPts[freq]) loPts[freq]=v2; (loSets[freq]||(loSets[freq]={}))[Math.round(v2*100)/100]=1;
           }
         }
       });
@@ -22440,7 +22521,14 @@ function _recomputeSpecSegments(){
      _segFilterCondDims() narrows conditions to the tabbed-to segment, and
      rebuilding from those would collapse the list to 1 and hide the Prev/Next
      bar. Genuine filter changes still rebuild. See scatter's fuller note. */
-  if(!_segIdxPinned) _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+  var _keepList=(!_segIdxPinned&&typeof PADB_segKeep==='function')?PADB_segKeep():false;
+  if(!_segIdxPinned&&!_keepList){
+    _specSegments=((_segKey==='bands'||_segKey==='zoom')&&typeof PADB_bandSegs==='function')?PADB_bandSegs(_segKey):getSpecSegments(hiPoints,loPoints);
+    /* narrowed selection, tightest-value rule found no steps: step wherever the SET of selected values changes (David 2026-12-31) */
+    if(_segKey!=='bands'&&_segKey!=='zoom'&&_specSegments.length<2&&typeof PADB_segDimsNarrowed==='function'&&PADB_segDimsNarrowed()){
+      var _sb=PADB_segSetSegments(hiSets,loSets); if(_sb.length>=2) _specSegments=_sb;
+    }
+  }
   var bar=document.getElementById('segTabBar');
   if(!bar) return;
   if(typeof PADB_segHint==='function') PADB_segHint(_segKey,_specSegments.length);
@@ -22451,7 +22539,7 @@ function _recomputeSpecSegments(){
   if(_segIdxPinned){_segIdxPinned=false;_segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx));}
   else{
   _segIdx=0;
-  for(var i=0;i<_specSegments.length;i++){if(loV3>=parseFloat(_specSegments[i].lo.toFixed(3))-1e-9){_segIdx=i;}}
+  for(var i=0;i<_specSegments.length;i++){if(loV3>=Math.min(_specSegments[i].lo,parseFloat(_specSegments[i].lo.toFixed(3)))-1e-9){_segIdx=i;}}
   }
   var seg=_specSegments[_segIdx];
   document.getElementById('segTabLabel').textContent=_segLabelText(seg,_segIdx,_specSegments.length);

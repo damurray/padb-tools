@@ -1,5 +1,11 @@
 # Changelog — 2026-08-17 to 2026-11-23
 
+## 2026-12-31 (v4.1) - 'Segment by' fix on the other five views; every Global Filter button shows the busy chip
+
+- **Segment by (stat_summary, boxplot, summary, Environmental Distribution, Environmental Coverage):** the same three problems the scatter page had, shown with synthetic pages (stat_summary lost its list at the first Next, boxplot/summary/distribution on the next plain update, env_coverage at the first Next; a narrowed selection never showed a step bar). Fixes: the list is kept while the selection still equals the one stamped after a step's own narrowing (one shared signature, `PADB_segStamp` / `PADB_segKeep` in the shared prelude); a narrowed selection whose tightest value never changes steps wherever the SET of selected values changes (`PADB_segSetSegments`, label lists every value); the boundary lookup no longer rounds a segment start up. An un-narrowed page is unchanged. The legacy `distribution()` is untouched. New `qa_segment_steps_views` (46 checks, real browser, 5 views); on the previous code 27 of them fail.
+- **Observation, not changed:** the Environmental Distribution page keys its raw points to 0.1 MHz, so a segment that starts at 10.53688 MHz starts at 10.5 there.
+- **Busy chip:** the Clear global filter button of every view, Set delta outliers as GF, and the shared auto-filter / recommendation buttons (Apply, Also filter checked, Remove auto-filter, Apply recommendation, Run recommended workflow) now run behind the same 'Updating plot' chip the boxplot's Set-as-GF buttons already used. Pinned by `qa_gf_busy` (11 checks, fail on the previous code). Not wrapped: GF toggles that already call `update()` (it shows the chip itself when slow), the lock bar buttons, Import GF CSV.
+
 ## 2026-12-30 (v4.1) - Scatter 'Segment by' Spec / Limit / Uncertainty: steps appear, the list stays put, the last segments are reachable
 
 - **Reported:** on the Clock Leakage scatter, with values selected in the Upper Spec / Limit / Uncertainty dropdowns there were no Prev/Next buttons.
