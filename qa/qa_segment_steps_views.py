@@ -38,7 +38,7 @@ def check(desc, ok, detail=""):
 
 
 XS = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 10.53688, 11.0, 12.0, 13.0]
-VIEWS = ["stat_summary", "boxplot", "summary", "distribution", "env_coverage"]
+VIEWS = ["scatter", "stat_summary", "boxplot", "summary", "distribution", "env_coverage"]
 TEMPS = ("Room", "0.0 Deg C", "55.0 Deg C")
 
 
@@ -69,6 +69,7 @@ def make_page(tmp: Path, view: str, kind: str) -> Path:
 
 READY = "typeof _recomputeSpecSegments==='function' && typeof _specSegments!=='undefined' && document.getElementById('segKeySel')"
 STATE = "() => ({n:_specSegments.length,i:_segIdx,shown:document.getElementById('segTabBar').style.display!=='none'})"
+SPURS = "() => [...document.querySelectorAll('input[type=checkbox]')].filter(c => ['A','B','C'].includes(c.value) && c.checked).map(c => c.value).join('')"
 SETVALS = """(keep) => { const b=[...document.querySelectorAll('input[type=checkbox]')].filter(c=>['A','B','C'].includes(c.value));
   b.forEach(c=>{ const want=keep.includes(c.value); if(c.checked!==want){ c.checked=want; c.dispatchEvent(new Event('change',{bubbles:true})); } }); }"""
 
@@ -129,6 +130,39 @@ def main() -> int:
                 pg.wait_for_timeout(600)
                 back.append(pg.evaluate(STATE)["i"])
             check("SV-STABLE    %-12s Prev walks back 1,0,0" % v, back == [1, 0, 0], back)
+
+            # SV-SWITCH: after a Spec step narrowed SpurType, switching the basis (zoom or limit) and back must restore the filters and
+            # the full list -- David 2026-12-31: after Auto Zoom the filters had to be reset by hand to get the Spec steps back
+            open_page(cov)
+            win0 = pg.evaluate("() => PADB_segFreqVals()")
+            pg.evaluate("() => segTab(1)")
+            pg.wait_for_timeout(700)
+            narrowed = pg.evaluate(SPURS)
+            win1 = pg.evaluate("() => PADB_segFreqVals()")
+            other = pg.evaluate("() => [...document.getElementById('segKeySel').options].map(o=>o.value).includes('zoom') ? 'zoom' : 'limit'")
+            for k in (other, "spec"):
+                pg.evaluate("(k) => { const s=document.getElementById('segKeySel'); s.value=k; segKeyChange(); }", k)
+                pg.wait_for_timeout(1200)
+                if k == other:
+                    pg.evaluate("() => segTab(1)")     # step in the other basis too (zoom moves the window to its band)
+                    pg.wait_for_timeout(700)
+            sw = pg.evaluate(STATE)
+            win2 = pg.evaluate("() => PADB_segFreqVals()")
+            check("SV-SWITCH    %-12s a step moved the frequency window off the full range" % v, win1 != win0, (win0, win1))
+            num = lambda w: [round(float(x.split("=")[1]), 3) for x in w]   # a view may re-format the box text (13.0 -> 13.000)
+            check("SV-SWITCH    %-12s ... and after %s and back to spec the window is the full range again" % (v, other), num(win2) == num(win0), (win0, win2))
+            check("SV-SWITCH    %-12s a step narrowed SpurType to '%s'" % (v, narrowed), narrowed == "B", narrowed)
+            check("SV-SWITCH    %-12s after %s and back to spec the filters are restored (SpurType ABC)" % (v, other), pg.evaluate(SPURS) == "ABC", pg.evaluate(SPURS))
+            check("SV-SWITCH    %-12s ... and the full 3-segment list is back with the bar showing" % v, sw["n"] == 3 and sw["shown"], sw)
+            # a filter the user changed AFTER a step is never put back
+            open_page(cov)
+            pg.evaluate("() => segTab(1)")
+            pg.wait_for_timeout(700)
+            pg.evaluate(SETVALS, ["A", "B"])
+            pg.wait_for_timeout(1200)
+            pg.evaluate("(k) => { const s=document.getElementById('segKeySel'); s.value=k; segKeyChange(); }", other)
+            pg.wait_for_timeout(1000)
+            check("SV-SWITCH    %-12s a user edit made after the step is left alone on a basis change" % v, pg.evaluate(SPURS) == "AB", pg.evaluate(SPURS))
 
             open_page(flat)
             s1 = pg.evaluate(STATE)

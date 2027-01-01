@@ -1518,6 +1518,7 @@ function _defaultSegKey(){
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
   try{_stSet('seg_key',_segKey);}catch(e){}
+  if(typeof PADB_segRestore==='function') PADB_segRestore();
   _segStepSig=null;   /* a new basis must rebuild the list, not keep the previous basis' steps */
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
@@ -1609,11 +1610,13 @@ function _segFilterCondDims(seg){
 }
 function segTab(dir){
   if(!_specSegments.length) return;
+  if(typeof PADB_segSnap==='function') PADB_segSnap();
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
   if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   if(_segKey!=='bands'&&_segKey!=='zoom'){try{_segStepSig=_segSelSig();}catch(e){_segStepSig=null;}}
+  if(typeof PADB_segStamp==='function') PADB_segStamp();
   /* Real bug reported by the user (2026-08-31): a Y range pinned by
      Autoscale Y (or a manual drag-zoom) for the PREVIOUS segment's data
      silently persisted onto the NEW segment after tabbing -- correct for
@@ -1626,6 +1629,7 @@ function segTab(dir){
      configured, still overrides regardless. */
   Plotly.relayout('plot',{'yaxis.autorange':true});
   setFreqBand(seg.lo,seg.hi);
+  if(typeof PADB_segStampFreq==='function') PADB_segStampFreq();
 }
 /* Recompute segments from the group/temp/GF-filtered data but ignoring the
    freq_lo/freq_hi range itself (those are what segTab moves) -- otherwise
@@ -5424,8 +5428,59 @@ function PADB_segSelSig(){
   });
   return o.join(';');
 }
-function PADB_segStamp(){ try{_padbSegStamp=PADB_segSelSig();}catch(e){_padbSegStamp=null;} }
+function PADB_segStamp(){ try{_padbSegStamp=PADB_segSelSig(); _padbSegFreqStamp=PADB_segFreqVals();}catch(e){_padbSegStamp=null;_padbSegFreqStamp=null;} }
 function PADB_segUnstamp(){ _padbSegStamp=null; }
+function PADB_segStampFreq(){ try{ if(_padbSegStamp!==null) _padbSegFreqStamp=PADB_segFreqVals(); }catch(e){} }
+var _padbSegSnap=null,_padbSegFreqSnap=null,_padbSegFreqStamp=null;
+/* The view's frequency-window boxes (ids end freq_lo / freq_hi, with or without _txt), by id. */
+function PADB_segFreqBoxes(){
+  var r=[]; document.querySelectorAll('input').forEach(function(c){ if(/(^|_)freq_(lo|hi)(_txt)?$/.test(c.id||'')) r.push(c); });
+  return r;
+}
+function PADB_segFreqVals(){ return PADB_segFreqBoxes().map(function(c){return c.id+'='+c.value;}); }
+/* Taken just before a step (any basis) moves the window / narrows the conditions, and again whenever the selection is no longer the
+   one the last step left (a user edit starts a new baseline): every filter checkbox and the frequency window as the USER had it. */
+function PADB_segSnap(){
+  try{
+    if(_padbSegSnap!==null&&_padbSegStamp!==null&&PADB_segSelSig()===_padbSegStamp) return;
+    var s=[]; document.querySelectorAll('input[type=checkbox]').forEach(function(c){ if(/seg|auto/i.test(c.id||'')) return; s.push(c.checked); });
+    _padbSegSnap=s; _padbSegFreqSnap=PADB_segFreqBoxes().map(function(c){return [c.id,c.value];});
+  }catch(e){ _padbSegSnap=null; _padbSegFreqSnap=null; }
+}
+/* Changing the Segment-by basis (spec -> zoom -> spec ...) while the filters and window are still exactly what the last step left:
+   put them back to what the user had before stepping, so the new basis builds its list from the full selection over the full
+   window instead of from the one condition / the one band the last step narrowed to (David 2026-12-31: after Auto Zoom the filters
+   had to be reset by hand to get Spec / Limit / Uncertainty steps back, and the window stayed on the zoom band without saying so).
+   Anything the user changed after the step (a filter, the window) is never touched. Returns true when it restored something. */
+function PADB_segRestore(){
+  var snap=_padbSegSnap, fsnap=_padbSegFreqSnap, stamp=_padbSegStamp, fstamp=_padbSegFreqStamp;
+  var ok=false, fok=false;
+  try{
+    ok=(snap!==null&&stamp!==null&&PADB_segSelSig()===stamp);
+    fok=(fsnap!==null&&fstamp!==null&&PADB_segFreqVals().join('|')===fstamp.join('|'));
+  }catch(e){}
+  _padbSegSnap=null; _padbSegFreqSnap=null; _padbSegStamp=null; _padbSegFreqStamp=null;
+  var did=false, changed=[];
+  if(ok){
+    var boxes=[]; document.querySelectorAll('input[type=checkbox]').forEach(function(c){ if(/seg|auto/i.test(c.id||'')) return; boxes.push(c); });
+    if(boxes.length===snap.length) boxes.forEach(function(c,i){ if(c.checked!==snap[i]){ c.checked=snap[i]; changed.push(c); } });
+  }
+  var fch=[];
+  if(fok) fsnap.forEach(function(p){ var c=document.getElementById(p[0]); if(c&&c.value!==p[1]){ c.value=p[1]; fch.push(c); } });
+  var seen={};
+  changed.forEach(function(c){
+    var h=c.getAttribute('onchange')||'';
+    if(/toggleAll/.test(h)) return;          /* a select-all box would re-tick everything; the value boxes' own handlers fix its state */
+    var key=h||c.className; if(seen[key]) return; seen[key]=1; did=true;
+    try{ c.dispatchEvent(new Event('change',{bubbles:true})); }catch(e){}
+  });
+  if(fch.length){
+    did=true;
+    var t=fch.filter(function(c){return /_txt$/.test(c.id);}); var last=(t.length?t:fch)[(t.length?t:fch).length-1];
+    try{ last.dispatchEvent(new Event('change',{bubbles:true})); }catch(e){}
+  }
+  return did;
+}
 function PADB_segKeep(){
   if(_padbSegStamp===null||typeof _specSegments==='undefined'||_specSegments.length<2) return false;
   var now=null; try{now=PADB_segSelSig();}catch(e){}
@@ -7596,7 +7651,7 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
-  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
+  if(typeof PADB_segRestore==='function') PADB_segRestore(); else if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
@@ -7609,6 +7664,7 @@ function _segLabelText(seg,i,n){
 }
 function segTab(dir){
   if(!_specSegments.length) return;
+  if(typeof PADB_segSnap==='function') PADB_segSnap();
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
@@ -7622,12 +7678,14 @@ function segTab(dir){
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
   document.getElementById('dist_freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
   document.getElementById('dist_freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
-  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);
+  if(typeof PADB_segStamp==='function') PADB_segStamp();  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* See scatter/summary's identical segTab() fix -- a Y range pinned by
      Autoscale Y or a manual drag-zoom for the PREVIOUS segment shouldn't
      silently persist onto a genuinely different new segment. */
   Plotly.relayout('kde_plot',{'yaxis.autorange':true});
   update();
+  if(typeof PADB_segStampFreq==='function') PADB_segStampFreq();
 }
 /* Narrow the SpurType filter to only the type(s) with a real raw point in
    a segment's own frequency window -- otherwise a different SpurType with
@@ -10854,7 +10912,7 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
-  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
+  if(typeof PADB_segRestore==='function') PADB_segRestore(); else if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
@@ -10867,6 +10925,7 @@ function _segLabelText(seg,i,n){
 }
 function segTab(dir){
   if(!_specSegments.length) return;
+  if(typeof PADB_segSnap==='function') PADB_segSnap();
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
@@ -10880,7 +10939,8 @@ function segTab(dir){
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
   document.getElementById('freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
   document.getElementById('freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
-  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);
+  if(typeof PADB_segStamp==='function') PADB_segStamp();  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* Pin BOTH axes for the new segment before update(). update() reads
      _liveAxisRange('xaxis')/('yaxis') BEFORE its own Plotly.purge(), and
      buildLayout() prefers that live range over the new freq band
@@ -10897,6 +10957,7 @@ function segTab(dir){
     'yaxis.autorange':true
   });
   update();
+  if(typeof PADB_segStampFreq==='function') PADB_segStampFreq();
 }
 /* Narrow every condition-dim dropdown to only the value(s) actually
    present among dut_vals within a segment's own frequency window --
@@ -13510,7 +13571,7 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
-  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
+  if(typeof PADB_segRestore==='function') PADB_segRestore(); else if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
@@ -13523,6 +13584,7 @@ function _segLabelText(seg,i,n){
 }
 function segTab(dir){
   if(!_specSegments.length) return;
+  if(typeof PADB_segSnap==='function') PADB_segSnap();
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
@@ -13536,7 +13598,8 @@ function segTab(dir){
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
   document.getElementById('ec_freq_lo_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
   document.getElementById('ec_freq_hi_txt').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
-  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);
+  if(typeof PADB_segStamp==='function') PADB_segStamp();  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   var log=isLogX();
   /* 'yaxis.autorange':true clears any Y range pinned by Autoscale Y or a
      manual drag-zoom for the PREVIOUS segment -- see scatter/summary's
@@ -13544,6 +13607,7 @@ function segTab(dir){
      different new segment. */
   Plotly.relayout('plot',{'xaxis.range':log?[Math.log10(Math.max(seg.lo,1e-9)),Math.log10(Math.max(seg.hi,1e-9))]:[seg.lo,seg.hi],'yaxis.autorange':true});
   update();
+  if(typeof PADB_segStampFreq==='function') PADB_segStampFreq();
 }
 /* Narrow every condition-dim dropdown to only the value(s) actually present
    among conditions with real Room/ΔEnv data within a segment's own
@@ -18971,7 +19035,7 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
-  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
+  if(typeof PADB_segRestore==='function') PADB_segRestore(); else if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
@@ -19110,6 +19174,7 @@ function _segFilterCondDims(seg){
 }
 function segTab(dir){
   if(!_specSegments.length) return;
+  if(typeof PADB_segSnap==='function') PADB_segSnap();
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
@@ -19118,12 +19183,14 @@ function segTab(dir){
      doesn't filter to empty (David 2026-09-29 -- see setFreqBand). */
   document.getElementById('box_freq_lo').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.lo,'lo'):(Math.floor(seg.lo*1000)/1000).toFixed(3));
   document.getElementById('box_freq_hi').value=(typeof PADB_edgeTxt==='function'?PADB_edgeTxt(seg.hi,'hi'):(Math.ceil(seg.hi*1000)/1000).toFixed(3));
-  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);
+  if(typeof PADB_segStamp==='function') PADB_segStamp();  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* See scatter/summary's identical segTab() fix -- a Y range pinned by
      Autoscale Y or a manual drag-zoom for the PREVIOUS segment shouldn't
      silently persist onto a genuinely different new segment. */
   Plotly.relayout('plot',{'yaxis.autorange':true});
   update();
+  if(typeof PADB_segStampFreq==='function') PADB_segStampFreq();
 }
 /* Recompute segments from the condition/temp/serial/port/GF-filtered
    vals_detail points, ignoring box_freq_lo/box_freq_hi themselves (that's
@@ -22337,7 +22404,7 @@ function _defaultSegKey(){
 }
 function segKeyChange(){
   _segKey=document.getElementById('segKeySel').value;
-  if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
+  if(typeof PADB_segRestore==='function') PADB_segRestore(); else if(typeof PADB_segUnstamp==='function') PADB_segUnstamp();
   try{_stSet('seg_key',_segKey);}catch(e){}
   _segBaseColSel=null;   /* re-capture the dim baseline when the segment basis changes (avoids compounding auto-narrowing across steps -- David 2026-09-27) */
   _recomputeSpecSegments();
@@ -22350,10 +22417,12 @@ function _segLabelText(seg,i,n){
 }
 function segTab(dir){
   if(!_specSegments.length) return;
+  if(typeof PADB_segSnap==='function') PADB_segSnap();
   _segIdx=Math.max(0,Math.min(_specSegments.length-1,_segIdx+dir));
   _segIdxPinned=true;
   var seg=_specSegments[_segIdx];
-  if(_segKey!=='bands'&&_segKey!=='zoom'){ _segFilterCondDims(seg); if(typeof PADB_segStamp==='function') PADB_segStamp(); }  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
+  if(_segKey!=='bands'&&_segKey!=='zoom') _segFilterCondDims(seg);
+  if(typeof PADB_segStamp==='function') PADB_segStamp();  /* Named bands scope the FREQUENCY window only -- don't narrow the condition/serial filters, so every unit and condition in the band stays visible (David 2026-09-29). A named band is an arbitrary frequency chunk, so narrowing e.g. Serial Number to "units with a point at these exact freqs" silently drops units (looked like "removes data using the filters"). Spec/Limit/Uncertainty segments still narrow -- there a segment IS a set of conditions. Plot+table stay coupled either way (both freq-scoped). */
   /* Real bug reported by the user (2026-08-31): a Y range pinned by
      Autoscale Y (or a manual drag-zoom) for the PREVIOUS segment's data
      silently persisted onto the NEW segment after tabbing -- correct for
@@ -22366,6 +22435,7 @@ function segTab(dir){
      configured, still overrides regardless. */
   Plotly.relayout('plot',{'yaxis.autorange':true});
   setFreqBand(seg.lo,seg.hi);
+  if(typeof PADB_segStampFreq==='function') PADB_segStampFreq();
 }
 /* Narrow every condition-dim dropdown to only the value(s) actually
    present among records with a real dut_vals point within a segment's
