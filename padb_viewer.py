@@ -961,8 +961,8 @@ function _segRestorePre(){
   var keys=pre.keys; delete pre.keys;      // an exact-conditions list belongs to one curve step: never restored
   applySpecToUI(pre); return true;
 }
-async function _segChanged(){
-  var _restored=_segRestorePre();
+async function _segChanged(){
+  var _restored=_segRestorePre();
   _clearExact(false);   // an exact list belongs to one curve of one run: leaving / re-choosing the basis drops it
   // choosing a curve basis (or leaving one) changes which lines the plot draws, so redraw; the other bases only change what Prev/Next do
   await _segLoad(true);
