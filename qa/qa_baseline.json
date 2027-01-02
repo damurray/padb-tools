@@ -1,7 +1,7 @@
 {
   "suites": {
     "compile": {
-      "passed": 189,
+      "passed": 192,
       "failed": 0
     },
     "qa_padb": {
@@ -378,6 +378,18 @@
     },
     "qa_segment_steps": {
       "passed": 11,
+      "failed": 0
+    },
+    "qa_segment_steps_views": {
+      "passed": 91,
+      "failed": 0
+    },
+    "qa_gf_busy": {
+      "passed": 11,
+      "failed": 0
+    },
+    "qa_viewer_segswitch": {
+      "passed": 6,
       "failed": 0
     },
     "qa_gf_storage": {

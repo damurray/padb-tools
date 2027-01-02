@@ -41,7 +41,7 @@ _ASSESS = ["qa_assess_stage0", "qa_assess_stage1", "qa_assess_stage2", "qa_asses
 # (glob on the repo-relative path with forward slashes, suites). First match wins per file; a file may match several rules via MULTI.
 RULES: list[tuple[str, list[str]]] = [
     ("padb_palette.py", _PAGES + ["qa_palette", "qa_viewer_ui", "qa_histogram"]),
-    ("padb_plots.py", _PAGES + ["qa_viewer_ui", "qa_palette", "qa_nodata", "qa_env_pairing", "qa_webgl_fallback", "qa_label_entities", "qa_gf_storage", "qa_segment_steps"]),
+    ("padb_plots.py", _PAGES + ["qa_viewer_ui", "qa_palette", "qa_nodata", "qa_env_pairing", "qa_webgl_fallback", "qa_label_entities", "qa_gf_storage", "qa_segment_steps", "qa_segment_steps_views", "qa_gf_busy"]),
     ("padb_nodata.py", _PAGES + _VIEWER + _LOADER + ["qa_nodata"]),
     ("qa/qa_nodata.py", ["qa_nodata"]),
     ("padb_v2.py", _PAGES + ["qa_viewer_job", "qa_tiers", "qa_viewer_parity", "qa_family_check"]),
@@ -62,6 +62,9 @@ RULES: list[tuple[str, list[str]]] = [
     ("qa/qa_separate_results.py", ["qa_separate_results"]),
     ("qa/qa_gf_storage.py", ["qa_gf_storage"]),
     ("qa/qa_segment_steps.py", ["qa_segment_steps"]),
+    ("qa/qa_segment_steps_views.py", ["qa_segment_steps_views"]),
+    ("qa/qa_gf_busy.py", ["qa_gf_busy"]),
+    ("qa/qa_viewer_segswitch.py", ["qa_viewer_segswitch"]),
     ("padb_pdf_report.py", ["qa_pdf_protocol_error"]),
     ("qa/qa_pdf_protocol_error.py", ["qa_pdf_protocol_error"]),
     ("qa/qa_viewer_layout.py", ["qa_viewer_layout"]),
@@ -82,7 +85,7 @@ RULES: list[tuple[str, list[str]]] = [
     ("qa_family_check.py", ["qa_family_check"]),
     ("padb_refstats.py", _PAGES),
     ("padb_compress.py", ["qa_compress"]),
-    ("padb_viewer.py", _VIEWER + ["qa_nodata", "qa_webgl_fallback", "qa_viewer_layout"]),
+    ("padb_viewer.py", _VIEWER + ["qa_nodata", "qa_webgl_fallback", "qa_viewer_layout", "qa_viewer_segswitch"]),
     ("padb_viewsel.py", _VIEWER),
     ("padb_core/*", _VIEWER + ["qa_filters_pages", "qa_nodata"]),
     ("padb_bands.py", ["qa_viewer", "qa_truth", "qa_viewer_ui", "qa_webapp_bands"]),

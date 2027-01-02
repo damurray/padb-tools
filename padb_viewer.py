@@ -946,7 +946,23 @@ function _setExact(keys,label,ncond){
   else { ch.innerHTML=''; ch.style.display='none'; }
 }
 function _clearExact(redraw){ var had=!!_exactKeys; _setExact(null); if(had&&redraw) update(); }
-async function _segChanged(){
+// Changing the Segment-step basis while the filters and x window are still exactly what the last step left puts them back to what
+// they were before stepping (David 2026-12-31: after a band / zoom step the x window stayed on that band when Spec / Limit steps were
+// chosen again, without saying so, and Auto's narrowed conditions made the next curve list too short until Reset). Anything the user
+// changed after the step is never touched.
+var _segPre=null, _segPost=null;
+function _segSpecNow(){ return JSON.stringify(currentSpec(+document.getElementById('flo').value,+document.getElementById('fhi').value)); }
+function _segSnapPre(){ var now=_segSpecNow(); if(_segPre&&_segPost===now) return; _segPre=JSON.parse(now); }
+function _segStamp(){ _segPost=_segSpecNow(); }
+function _segRestorePre(){
+  var pre=_segPre, ok=!!(pre&&_segPost&&_segSpecNow()===_segPost);
+  _segPre=null; _segPost=null;
+  if(!ok) return false;
+  var keys=pre.keys; delete pre.keys;      // an exact-conditions list belongs to one curve step: never restored
+  applySpecToUI(pre); return true;
+}
+async function _segChanged(){
+  var _restored=_segRestorePre();
   _clearExact(false);   // an exact list belongs to one curve of one run: leaving / re-choosing the basis drops it
   // choosing a curve basis (or leaving one) changes which lines the plot draws, so redraw; the other bases only change what Prev/Next do
   await _segLoad(true);
@@ -984,14 +1000,16 @@ function _segSpecStr(s){
 }
 async function _segStep(d){
   if(!_segs.length){ if(!(await _segLoad(true))) return; }
+  _segSnapPre();
   _segIdx=(_segIdx + d + _segs.length) % _segs.length;
   const s=_segs[_segIdx];
-  if(s.curve){ _curveStep(s); return; }
+  if(s.curve){ _curveStep(s); _segStamp(); return; }
   document.getElementById('flo').value=s.lo;
   document.getElementById('fhi').value=s.hi;
   document.getElementById('seginfo').textContent='segment '+(_segIdx+1)+'/'+_segs.length+
     (s.name?(' ('+s.name+')'):'')+': '+fmtRange(s.lo,s.hi)+
     _segSpecStr(s);
+  _segStamp();
   update();
 }
 function _segAutoChanged(){ _clearExact(true); }
